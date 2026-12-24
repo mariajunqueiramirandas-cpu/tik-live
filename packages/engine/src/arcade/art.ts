@@ -720,7 +720,7 @@ export function paintSprites(a: Atlas): void {
     ctx.fillRect(12, 11, 60, 7);
   });
 
-  for (const [name, color] of [["red", RED], ["green", GREEN], ["black", BLACK]] as const) {
+  for (const [name, color] of [["red", RED], ["green", GREEN], ["black", BLACK], ["yellow", "#C98A00"]] as const) {
     a.add(`solid-${name}`, 16, 16, (ctx) => {
       ctx.fillStyle = color;
       ctx.fillRect(0, 0, 16, 16);

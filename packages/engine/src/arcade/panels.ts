@@ -4,17 +4,20 @@ import { MODE_INK } from "./art";
 
 /** Everything printed around the robot's game (ADR-0053). Each draws from its own top-left corner. */
 
-export const TITLE = { w: 560, h: 84 } as const;
+export const TITLE = { w: 640, h: 50 } as const;
 export const SCORE = { w: 400, h: 96 } as const;
 export const MENU = { w: 1080, h: 124 } as const;
+/** The room's like goal, across the top of the game; and each person's, by the host. */
+export const RACE = { w: 1080, h: 52 } as const;
+export const EACH = { w: 372, h: 48 } as const;
 export const SLIP = { w: 520, h: 112 } as const;
 export const POSTER = { w: 800, h: 380 } as const;
 
 /** Which game this is, and how the robot feels like playing. */
 export function paintTitle(ctx: Canvas2D, s: Pick<ArcadeState, "kind" | "mode" | "run">): void {
-  const title = shrinkToFit(ARCADE_INFO[s.kind].title.toUpperCase(), fat, 34, 24, TITLE.w - 30);
+  const title = shrinkToFit(ARCADE_INFO[s.kind].title.toUpperCase(), fat, 32, 22, TITLE.w - 230);
   ctx.font = title.font;
-  const w = Math.min(TITLE.w, ctx.measureText(title.text).width + 30);
+  const w = Math.min(TITLE.w - 200, ctx.measureText(title.text).width + 30);
   paper(ctx, 0, 0, w, 48, WHITE, { seed: 5, flat: true });
   ctx.fillStyle = BLACK;
   ctx.textBaseline = "alphabetic";
@@ -24,9 +27,9 @@ export function paintTitle(ctx: Canvas2D, s: Pick<ArcadeState, "kind" | "mode" |
   const mood = `ROBÔ ${BOT_MODE_LABELS[s.mode].toUpperCase()}`;
   ctx.font = slim(28);
   const mw = ctx.measureText(mood).width + 24;
-  paper(ctx, 8, 45, mw, 38, MODE_INK[s.mode], { seed: 9, flat: true, lift: 3 });
+  paper(ctx, w - 6, 6, mw, 40, MODE_INK[s.mode], { seed: 9, flat: true, lift: 3 });
   ctx.fillStyle = BLACK;
-  ctx.fillText(mood, 20, 75);
+  ctx.fillText(mood, w + 6, 37);
 }
 
 /** The score, big, and the mark to beat under it. */
@@ -108,8 +111,47 @@ export function paintMenu(ctx: Canvas2D, kind: ArcadeKind): void {
 const HURTS = ["#4A1512", "#631813", "#861C15", "#AE2118", RED];
 const HELPS = ["#0C3A24", "#0A5231", "#077040", "#05804A", "#00894B"];
 
+/** What the room's likes are about to do. The bar behind it is the layer's: it moves every frame. */
+export function paintRace(ctx: Canvas2D, kind: ArcadeKind, room: { value: number; target: number; tier: number }, close: boolean): void {
+  const left = Math.max(0, room.target - room.value);
+  const what = (ARCADE_INFO[kind].hurt[room.tier] ?? "").toUpperCase();
+  heart(ctx, 46, RACE.h / 2, 38, WHITE);
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  ctx.font = fat(34);
+  const count = left ? `${close ? "SÓ " : ""}${formatCount(left)}` : "JÁ ERA";
+  outlined(ctx, count, 76, 39, YELLOW, BLACK, 9);
+  const x = 76 + ctx.measureText(count).width + 14;
+  const rest = shrinkToFit(left ? `CURTIDAS DA SALA PRA CAIR: ${what}` : what, slim, 34, 22, RACE.w - x - 24);
+  ctx.font = rest.font;
+  outlined(ctx, rest.text, x, 26 + rest.size * 0.39, WHITE, BLACK, 8);
+}
+
+/** Everyone's own goal, or whoever is closest to theirs. */
+export function paintEach(ctx: Canvas2D, each: { goal: number; name: string; value: number; target: number }): void {
+  const { w, h } = EACH;
+  paper(ctx, 0, 0, w, h, BLACK, { seed: 3, flat: true, lift: 3 });
+  if (each.name) {
+    ctx.fillStyle = HURT;
+    ctx.fillRect(5, 5, (w - 10) * Math.min(1, each.value / each.target), h - 10);
+  }
+  heart(ctx, 28, h / 2, 26, WHITE);
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "right";
+  const count = each.name ? `${formatCount(each.value)}/${formatCount(each.target)}` : formatCount(each.goal);
+  ctx.font = fat(24);
+  const cw = ctx.measureText(count).width;
+  ctx.fillStyle = YELLOW;
+  ctx.fillText(count, w - 14, 33);
+  ctx.textAlign = "left";
+  const who = shrinkToFit(each.name ? each.name.toUpperCase() : "TUA META DE CURTIDAS", slim, 28, 18, w - 50 - cw - 26);
+  ctx.font = who.font;
+  ctx.fillStyle = WHITE;
+  ctx.fillText(who.text, 48, 34);
+}
+
 /** "ANA mandou GATO NO TOPO", torn red or clean green. */
-export function paintSlip(ctx: Canvas2D, kind: ArcadeKind, side: Side, tier: number, by: string): void {
+export function paintSlip(ctx: Canvas2D, kind: ArcadeKind, side: Side, tier: number, by: string, likes?: number): void {
   sideSlip(ctx, 0, 0, SLIP.w, SLIP.h, side, tier * 7 + by.length);
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
@@ -117,7 +159,8 @@ export function paintSlip(ctx: Canvas2D, kind: ArcadeKind, side: Side, tier: num
   ctx.font = name.font;
   ctx.fillStyle = WHITE;
   ctx.fillText(name.text, 20, 41);
-  const what = shrinkToFit((side === "hurt" ? ARCADE_INFO[kind].hurt : ARCADE_INFO[kind].help)[tier]?.toUpperCase() ?? "", slim, 32, 24, SLIP.w - 40);
+  const effect = (side === "hurt" ? ARCADE_INFO[kind].hurt : ARCADE_INFO[kind].help)[tier]?.toUpperCase() ?? "";
+  const what = shrinkToFit(likes ? `${effect}: ${formatCount(likes)} CURTIDAS` : effect, slim, 32, 24, SLIP.w - 40);
   ctx.font = what.font;
   ctx.fillStyle = side === "hurt" ? YELLOW : WHITE;
   ctx.fillText(what.text, 20, 75);

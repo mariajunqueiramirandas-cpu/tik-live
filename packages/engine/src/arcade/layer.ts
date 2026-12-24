@@ -1,4 +1,4 @@
-import type { ArcadeEvent, ArcadeKind, ArcadeState, Effect, Emotion, Garcom, Sound } from "@tik-live/shared";
+import type { ArcadeEvent, ArcadeKind, ArcadeState, Effect, Emotion, Garcom, LikeRaceView, Sound } from "@tik-live/shared";
 import { SpringVector, SPRINGS } from "../anim/spring";
 import { hexToRgb } from "../color";
 import type { Frame, Layer, StageContext } from "../stage/layer";
@@ -6,7 +6,7 @@ import { paintPanel, place } from "../text/kit";
 import { TextSprite } from "../text/sprites";
 import { paintBackdrop, paintSprites } from "./art";
 import { ArcadeClock } from "./clock";
-import { MENU, paintMenu, paintOver, paintReady, paintScore, paintSlip, paintTag, paintTitle, POSTER, SCORE, SLIP, TITLE } from "./panels";
+import { EACH, MENU, paintEach, paintMenu, paintRace, RACE, paintOver, paintReady, paintScore, paintSlip, paintTag, paintTitle, POSTER, SCORE, SLIP, TITLE } from "./panels";
 import { Atlas, Pen } from "./pen";
 import { cellX, cellY, drawWorld, eachDish, WORLD, type View } from "./worlds";
 
@@ -21,6 +21,8 @@ const WALLS: Record<ArcadeKind, [string, string, string]> = {
 const PIECES = 120;
 const SLIPS = 2;
 const SLIP_S = 2.4;
+/** The room's goal gets tense from here on. */
+const CLOSE = 0.8;
 const TAGS = 14;
 const TAG_W = 250;
 const TAG_H = 42;
@@ -67,6 +69,12 @@ export class ArcadeLayer implements Layer {
   private readonly score: TextSprite;
   private readonly menu: TextSprite;
   private readonly poster: TextSprite;
+  private readonly raceText: TextSprite;
+  private readonly each: TextSprite;
+  private race: LikeRaceView | null = null;
+  /** How full the room's bar is drawn, and since when it's been close. */
+  private full = 0;
+  private closeAt = -1;
   private readonly slips: Array<{ sprite: TextSprite; until: number }> = [];
   private nextSlip = 0;
   private readonly pieces: Piece[] = [];
@@ -79,6 +87,8 @@ export class ArcadeLayer implements Layer {
   private sounds = true;
   private loggedAt = -1;
   private keys = { backdrop: "", title: "", score: "", menu: "", poster: "" };
+  private raceKey = "";
+  private eachKey = "";
   private shake = 0;
   private fight = 0.5;
 
@@ -100,6 +110,8 @@ export class ArcadeLayer implements Layer {
     this.score = sprite();
     this.menu = sprite();
     this.poster = sprite();
+    this.raceText = sprite();
+    this.each = sprite();
     for (let i = 0; i < SLIPS; i++) this.slips.push({ sprite: sprite(), until: -1 });
     for (let i = 0; i < PIECES; i++) this.pieces.push({ sprite: "", x: 0, y: 0, vx: 0, vy: 0, turn: 0, spin: 0, scale: 1, grow: 0, life: 0, gravity: 0 });
   }
@@ -115,6 +127,11 @@ export class ArcadeLayer implements Layer {
     this.clock.set(state, now);
   }
 
+  /** How close likes are to wrecking the game. */
+  setRace(race: LikeRaceView | null): void {
+    this.race = race;
+  }
+
   setSounds(on: boolean): void {
     this.sounds = on;
   }
@@ -128,6 +145,7 @@ export class ArcadeLayer implements Layer {
     this.scale = scale;
     this.keys = { backdrop: "", title: "", score: "", menu: "", poster: "" };
     this.tagNames.fill("");
+    this.raceKey = this.eachKey = "";
   }
 
   update(dt: number, f: Frame): void {
@@ -164,7 +182,8 @@ export class ArcadeLayer implements Layer {
         piece.y = WORLD.ground - 12;
       }
     }
-    for (const sprite of [this.title, this.score, this.menu, this.poster, this.backdrop]) sprite.update(dt, f.t);
+    for (const sprite of [this.title, this.score, this.menu, this.poster, this.backdrop, this.raceText, this.each]) sprite.update(dt, f.t);
+    this.runRace(s, dt, f.t);
     for (const slip of this.slips) {
       if (slip.until > 0 && f.t > slip.until) {
         slip.sprite.opacity.target = 0;
@@ -200,6 +219,7 @@ export class ArcadeLayer implements Layer {
     this.pen.fill("solid-red", 0, WORLD.bottom + 3, cut - 4, 11);
     this.pen.fill("solid-green", cut + 4, WORLD.bottom + 3, 1080 - cut, 11);
     this.pen.flush();
+    if (this.race) this.drawRace(f.t);
     ctx.drawSprite(this.menu);
     ctx.drawSprite(this.title);
     ctx.drawSprite(this.score);
@@ -256,8 +276,8 @@ export class ArcadeLayer implements Layer {
       this.nextSlip = (spot + 1) % SLIPS;
       const slip = this.slips[spot] as (typeof this.slips)[number];
       const { sprite } = slip;
-      paintPanel(sprite, SLIP.w, SLIP.h, this.scale, (ctx) => paintSlip(ctx, s.kind, hit.side, hit.tier, hit.by));
-      place(sprite, 24, WORLD.top + 4 + spot * 118);
+      paintPanel(sprite, SLIP.w, SLIP.h, this.scale, (ctx) => paintSlip(ctx, s.kind, hit.side, hit.tier, hit.by, hit.likes));
+      place(sprite, 24, WORLD.top + 2 + (this.race ? RACE.h : 0) + spot * 118);
       sprite.opacity.snap(1);
       sprite.offsetX.snap(-SLIP.w - 60);
       sprite.offsetX.target = 0;
@@ -327,6 +347,7 @@ export class ArcadeLayer implements Layer {
   /** Repaints whatever changed. */
   private paint(s: ArcadeState): void {
     const { keys, scale } = this;
+    const down = WORLD.top + (this.race ? RACE.h : 0);
     const best = s.best[s.kind] ?? 0;
     const backdrop = `${s.kind}|${s.scene}`;
     if (backdrop !== keys.backdrop) {
@@ -339,20 +360,20 @@ export class ArcadeLayer implements Layer {
       this.colors.setTarget(wall(s.kind));
       this.view.fresh = true;
     }
-    const title = `${s.kind}|${s.mode}`;
+    const title = `${s.kind}|${s.mode}|${down}`;
     if (title !== keys.title) {
       keys.title = title;
       paintPanel(this.title, TITLE.w, TITLE.h, scale, (ctx) => paintTitle(ctx, s));
-      place(this.title, 28, WORLD.top + 10);
+      place(this.title, 28, down + 8);
       this.title.opacity.snap(1);
       this.view.fresh = true;
     }
-    const score = `${s.kind}|${s.score}|${best}`;
+    const score = `${s.kind}|${s.score}|${best}|${down}`;
     if (score !== keys.score) {
       const up = keys.score.startsWith(`${s.kind}|`) && s.score > 0;
       keys.score = score;
       paintPanel(this.score, SCORE.w, SCORE.h, scale, (ctx) => paintScore(ctx, s.kind, s.score, best));
-      place(this.score, 1080 - 28 - SCORE.w, WORLD.top + 4);
+      place(this.score, 1080 - 28 - SCORE.w, down + 2);
       this.score.opacity.snap(1);
       if (up && s.kind !== "lava") this.score.pop(1.07);
     }
@@ -376,6 +397,53 @@ export class ArcadeLayer implements Layer {
       this.poster.opacity.snap(1);
       this.poster.pop(s.phase === "ready" ? 1.12 : 1.35);
     }
+  }
+
+  /** The likes coming for it: the bar glides, and gets tense when it's close. */
+  private runRace(s: ArcadeState, dt: number, t: number): void {
+    const { race, scale } = this;
+    if (!race) {
+      this.raceText.opacity.target = 0;
+      this.each.opacity.target = 0;
+      this.full = 0;
+      return;
+    }
+    const goal = Math.min(1, race.room.value / race.room.target);
+    this.full += (goal - this.full) * Math.min(1, dt * 7);
+    const close = goal >= CLOSE;
+    if (close && this.closeAt < 0) {
+      this.closeAt = t;
+      this.hooks.feel("surprised", 2);
+      this.play("whoosh");
+    } else if (!close) this.closeAt = -1;
+    const text = `${s.kind}|${race.room.value}|${race.room.target}|${race.room.tier}`;
+    if (text !== this.raceKey) {
+      this.raceKey = text;
+      paintPanel(this.raceText, RACE.w, RACE.h, scale, (ctx) => paintRace(ctx, s.kind, race.room, close));
+      this.raceText.opacity.snap(1);
+    }
+    // From 80% on it trembles, harder the closer it gets.
+    const nerves = close ? (0.3 + ((goal - CLOSE) / (1 - CLOSE)) * 0.7) * 5 : 0;
+    place(this.raceText, Math.sin(t * 53) * nerves, WORLD.top + Math.cos(t * 47) * nerves * 0.5);
+    // Whoever is closest, and now and then the goal everyone has.
+    const { each } = race;
+    const show = each.name && t % 9 < 6.5 ? each : { ...each, name: "" };
+    const key = `${show.name}|${show.name ? `${show.value}/${show.target}` : show.goal}`;
+    if (key !== this.eachKey) {
+      this.eachKey = key;
+      paintPanel(this.each, EACH.w, EACH.h, scale, (ctx) => paintEach(ctx, show));
+      this.each.opacity.snap(1);
+    }
+    place(this.each, 48, WORLD.top - EACH.h - 14);
+  }
+
+  private drawRace(t: number): void {
+    const beat = this.closeAt >= 0 && Math.sin((t - this.closeAt) * (9 + this.full * 9)) > 0;
+    this.pen.fill("solid-black", 0, WORLD.top, 1080, RACE.h);
+    this.pen.fill(beat ? "solid-yellow" : "solid-red", 0, WORLD.top + 3, 1080 * this.full, RACE.h - 9);
+    this.pen.flush();
+    this.ctx.drawSprite(this.raceText);
+    this.ctx.drawSprite(this.each);
   }
 
   private tag(name: string, x: number, y: number, scale: number): void {

@@ -188,7 +188,7 @@ export function hitArcade(s: ArcadeState, hit: Hit): boolean {
     s.blame = { by: hit.by, at: view_.t };
   }
   s.fight[hit.side] += (hit.tier + 1) * (hit.tier + 1) * hit.power;
-  s.log = [...s.log, { at: s.tick, side: hit.side, tier: hit.tier, by: hit.by }].slice(-6);
+  s.log = [...s.log, { at: s.tick, side: hit.side, tier: hit.tier, by: hit.by, ...(hit.likes ? { likes: hit.likes } : {}) }].slice(-6);
   GAMES[s.kind].hit(view_, s.g, hit);
   return true;
 }

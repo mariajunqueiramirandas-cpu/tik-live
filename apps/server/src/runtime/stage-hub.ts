@@ -19,6 +19,7 @@ import {
   type DjTrack,
   type ArcadeState,
   type Challenge,
+  type LikeRaceView,
   type LeaderBoard,
   type LeaderRow,
   type PerksCard,
@@ -121,6 +122,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private lastHook: string | null = null;
   private lastPerks: PerksCard | null = null;
   private lastTicker: Ticker | null = null;
+  private lastRace: LikeRaceView | null = null;
   /** The robot's game: the live object, not a copy, so a stage that connects gets it as it is now. */
   private lastArcade: { state: ArcadeState; sounds: boolean } | null = null;
   /** The "dono da live" and when the reign ends (server clock), so a stage that connects counts down from now. */
@@ -155,6 +157,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
     if (this.lastStats) this.sendTo(peer, { t: "stats", ...this.lastStats });
     if (this.lastGame) this.sendTo(peer, { t: "game", scene: this.lastGame });
     if (this.lastArcade) this.sendTo(peer, { t: "arcade", ...this.lastArcade });
+    if (this.lastRace) this.sendTo(peer, { t: "arcade_likes", race: this.lastRace });
     if (this.lastSchedule?.items.length) {
       const elapsed = this.now() - this.lastSchedule.at;
       this.sendTo(peer, { t: "schedule", items: this.lastSchedule.items.map((item) => ({ ...item, inMs: Math.max(0, item.inMs - elapsed) })) });
@@ -469,6 +472,11 @@ export class StageHub implements SpeechOutput, StageNotifier {
   arcade(state: ArcadeState | null, sounds: boolean): void {
     this.lastArcade = state ? { state, sounds } : null;
     this.broadcast({ t: "arcade", state, ...(state ? { sounds } : {}) });
+  }
+
+  arcadeLikes(race: LikeRaceView | null): void {
+    this.lastRace = race;
+    this.broadcast({ t: "arcade_likes", race });
   }
 
   boss(boss: { name: string; leftMs: number } | null): void {

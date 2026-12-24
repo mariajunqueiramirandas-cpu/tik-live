@@ -34,6 +34,8 @@ export interface Hit {
   /** 1 at the bottom of a tier, growing with the gift: up to 1.5, and 2.5 past the last tier. */
   power: number;
   by: string;
+  /** How many likes it took, when it wasn't a gift. */
+  likes?: number;
 }
 
 export type ArcadePhase = "ready" | "play" | "over";
@@ -75,7 +77,7 @@ export interface ArcadeState {
   /** The last viewer who hurt the run, and when: whose fault it is if it ends now. */
   blame: { by: string; at: number } | null;
   /** What the stage calls out: the last few hits. */
-  log: Array<{ at: number; side: Side; tier: Tier; by: string }>;
+  log: Array<{ at: number; side: Side; tier: Tier; by: string; likes?: number }>;
   /** Who ended the last run, and whether it was a record. */
   end: { by: string | null; record: boolean; score: number } | null;
   /** Weight each side threw at this run. */
@@ -184,7 +186,7 @@ export const arcadeStateSchema: z.ZodType<ArcadeState> = z.object({
   scene: z.number().int().min(0),
   panic: z.number(),
   blame: z.object({ by: z.string().max(40), at: z.number() }).nullable(),
-  log: z.array(z.object({ at: z.number(), side, tier: z.number().int().min(0).max(4), by: z.string().max(40) })).max(8),
+  log: z.array(z.object({ at: z.number(), side, tier: z.number().int().min(0).max(4), by: z.string().max(40), likes: z.number().int().optional() })).max(8),
   end: z.object({ by: z.string().max(40).nullable(), record: z.boolean(), score: z.number() }).nullable(),
   fight: z.object({ hurt: z.number(), help: z.number() }),
   g: z.record(z.string(), z.unknown()),

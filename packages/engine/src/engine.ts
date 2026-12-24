@@ -492,6 +492,12 @@ export class Engine implements StageEngine {
         else void this.loadArcade().then(show);
         break;
       }
+      case "arcade_likes": {
+        const { race } = message;
+        if (this.arcade) this.arcade.setRace(race);
+        else if (race) void this.loadArcade().then((arcade) => arcade?.setRace(race));
+        break;
+      }
       case "hold":
         break;
     }

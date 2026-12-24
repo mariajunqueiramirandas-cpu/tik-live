@@ -17,6 +17,7 @@ import {
   type GoalView,
   type LeaderBoard,
   type LeaderRow,
+  type LikeRaceView,
   type LiveEvent,
   type Persona,
   RETIRED_GAME_KINDS,
@@ -107,6 +108,8 @@ export interface StageNotifier {
   raffleWinner?(name: string): void;
   /** The game the robot is playing, or null when there's none (ADR-0053). */
   arcade?(state: ArcadeState | null, sounds: boolean): void;
+  /** How close likes are to wrecking it, or null when it isn't playing (ADR-0053). */
+  arcadeLikes?(race: LikeRaceView | null): void;
 }
 
 /** Observability hooks for the studio feed and analytics. */
@@ -692,7 +695,8 @@ export class Director {
       this.hideHook();
       this.hidePerks();
     }
-    this.arcade.start(only);
+    this.arcade.start(only, this.viewers);
+    this.publishGoals();
     this.options.stage.segment(ARCADE_SEGMENT);
     this.options.hooks?.onSegment?.(ARCADE_SEGMENT);
     this.options.log?.info(`the robot starts playing (${only ?? "every game in turn"})`);
@@ -704,6 +708,7 @@ export class Director {
     const now = this.now();
     this.arcadeOff = byOwner;
     this.arcade.stop();
+    this.publishGoals();
     this.meter.endSegment(now);
     this.meter.startSegment(now);
     this.restartSegmentClock(now);
@@ -868,13 +873,17 @@ export class Director {
         // Joining a stream that already has likes (e.g. after a restart) sets
         // the baseline instead of celebrating every milestone at once.
         const joinedMidStream = this.counters.likes === 0 && (event.total ?? 0) > event.count;
+        const likesBefore = this.counters.likes;
         this.counters.likes = Math.max(this.counters.likes + event.count, event.total ?? 0);
+        // While the robot plays, likes wreck its game: a goal for each person and one for the room (ADR-0053).
+        this.arcade.like(event.viewer.id, this.boardName(event.viewer), event.count, joinedMidStream ? event.count : this.counters.likes - likesBefore);
         if (joinedMidStream) {
           this.nextMilestone = nextLikeMilestone(this.counters.likes);
           this.goals.baseline("likes", this.counters.likes);
         } else if (this.goalsOn()) {
           // The like goal takes the milestones' place: one celebration, not two.
-          this.reachGoal(this.goals.update("likes", this.counters.likes));
+          const reached = this.goals.update("likes", this.counters.likes);
+          if (!this.arcade.active()) this.reachGoal(reached);
         } else if (this.counters.likes >= this.nextMilestone) {
           let crossed = this.nextMilestone;
           while (nextLikeMilestone(crossed) <= this.counters.likes) crossed = nextLikeMilestone(crossed);
@@ -1146,7 +1155,7 @@ export class Director {
     this.clearShowExtras();
     this.likeLog = [];
     // A new stream has its own records.
-    if (this.arcade.active()) this.arcade.start(this.arcade.only());
+    if (this.arcade.active()) this.arcade.start(this.arcade.only(), this.viewers);
   }
 
   state(): DirectorState {
@@ -1261,7 +1270,7 @@ export class Director {
       stats: { viewers: this.viewers, likes: this.counters.likes, uptimeMinutes: this.stats().uptimeMinutes },
       clock: describeClock(now, this.persona.timezone),
       segmentLeftMin: Math.max(0, Math.ceil((segmentEndsAt - now) / 60_000)),
-      ...(this.goalsOn() ? { goals: this.goals.describe() } : {}),
+      ...(this.goalsOn() && !this.arcade.active() ? { goals: this.goals.describe() } : {}),
       ...(game ? { game } : {}),
       ...(this.music && this.music.endsAt > now
         ? { music: `"${this.music.title}" is playing (${Math.ceil((this.music.endsAt - now) / 1000)} s left).` }
@@ -1929,7 +1938,9 @@ export class Director {
 
   /** The stream's goals as the stage shows them; none when they're turned off. */
   goalsView(): GoalView[] {
-    return this.goalsOn() ? this.goals.view() : [];
+    if (!this.goalsOn()) return [];
+    // While the robot plays, likes have one job on screen: the room's goal against it (ADR-0053).
+    return this.arcade.active() ? this.goals.view().filter((goal) => goal.kind !== "likes") : this.goals.view();
   }
 
   /** Moves to the next segment in the rotation; the last one ends the loop, and its podium goes first. */

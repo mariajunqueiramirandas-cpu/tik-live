@@ -117,6 +117,10 @@ const lab = {
   throwGift(giftName = "Rose", diamonds = 1, by = "duda") {
     if (robot && hitArcade(robot, giftHit(giftName, diamonds, by))) sendRobot();
   },
+  /** Likes racing toward the robot's game: the room's, and whoever is closest to their own. */
+  likes(value = 1_240, target = 1_500, tier = 3, each = { goal: 250, name: "mari.souza", value: 180, target: 250 }) {
+    engine.apply({ t: "arcade_likes", race: { room: { value, target, level: 1, tier }, each } });
+  },
   robotState: () => robot,
   emotions: EMOTIONS,
   effects: EFFECTS,

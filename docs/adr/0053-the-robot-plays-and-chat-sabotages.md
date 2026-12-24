@@ -3,7 +3,7 @@
 **Status:** Proposed
 **Date:** 2026-12-24
 **Deciders:** Project owner
-**Amends:** ADR-0028 and ADR-0035 (the run of show waits while the robot plays), ADR-0039 (gift powers are off meanwhile), ADR-0051 (one more kind of moment),
+**Amends:** ADR-0036 (the like goal rests meanwhile), ADR-0028 and ADR-0035 (the run of show waits while the robot plays), ADR-0039 (gift powers are off meanwhile), ADR-0051 (one more kind of moment),
 ADR-0052 (where a sticker lands)
 
 ## Context
@@ -68,6 +68,37 @@ menu under the game shows all ten effects with their prices all the time.
 - Typing FERRA or AJUDA is free. Two bars fill as the room types (it takes
   about a fifth of the people watching), and the first to fill does
   something small, in chat's name. Then they rest for 45 seconds.
+
+### Likes wreck it too
+
+Two goals, both on screen, both following how this room is tapping
+(`runtime/arcade/likes.ts`). A fixed number would be a joke in a room of a
+thousand and out of reach in a room of ten.
+
+**The room's** is the bar across the top of the game: how many likes are left
+and what falls when it fills. Each goal is what the last three minutes' pace
+would take 2.5 minutes to do, half a minute more for each one after, up to
+five, plus a fifth on top. The effects go up with it: tiers 30, 30, 99, 99,
+199. From 80% on the bar beats and shakes and the host begs people to stop.
+
+**Everyone has their own**, the same number for all: about two minutes at the
+pace of the keenest fifth of who's tapping, higher when people get there too
+often and lower when nobody does (30 to 2,000). Each next one is half a goal
+higher and hits harder, never past the second tier. The closest person's name
+and count are shown by the host, and their name lands on the game.
+
+- A goal never goes up under somebody who's on their way to it. The room's
+  comes down when it proves too much.
+- People's goals hit at most every 20 seconds, and whoever got there
+  meanwhile lands together ("mari e mais 3"). The room's hits at most every
+  45.
+- TikTok tells the room's total reliably, but in a big room not every
+  person's likes ("not always triggered", says the connector). The room's
+  goal uses the total. Personal goals are set from the same partial counts
+  they're measured with, so they stay reachable, but somebody's number can
+  run behind their taps.
+- Meanwhile the stream's own like goal (ADR-0036) is off the screen: one
+  number for likes at a time.
 
 ### What it must never become
 

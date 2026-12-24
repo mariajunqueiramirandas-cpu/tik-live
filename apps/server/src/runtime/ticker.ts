@@ -42,7 +42,7 @@ export function arcadeTicker(push: { hurt: number; help: number; target: number 
       { way: "share", text: `Digita ${PUSH_WORDS.hurt}: ${push.hurt} de ${push.target}` },
       { way: "share", text: `Digita ${PUSH_WORDS.help}: ${push.help} de ${push.target}` },
       { way: "gift", text: "Coração ajuda, o resto ferra" },
-      { way: "follow", text: "Siga pra ver o próximo recorde" },
+      { way: "like", text: "Bata tua meta de curtidas e ferre a IA" },
     ],
   };
 }

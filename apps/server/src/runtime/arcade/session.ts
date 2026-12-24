@@ -7,17 +7,21 @@ import {
   type BotMode,
   giftHit,
   type Hit,
+  type LikeRaceView,
   hitArcade,
   newArcade,
   type RuntimeSnapshot,
   type Side,
   stepArcade,
 } from "@tik-live/shared";
+import { LikeRace, type LikeStrike } from "./likes";
 import { ChatPush, PUSH_WORDS } from "./push";
 
 export interface ArcadeStage {
   /** The game as it stands, or null when there's none. The object keeps changing: whoever keeps it sees it live. */
   arcade?(state: ArcadeState | null, sounds: boolean): void;
+  /** How close likes are to wrecking it. */
+  arcadeLikes?(race: LikeRaceView | null): void;
 }
 
 /** Something in the game worth a word from the host, for a few seconds. */
@@ -38,7 +42,13 @@ const CUE_GAP_MS = 40_000;
 /** Except for these: a record, or a run a viewer just ended. */
 const BIG_CUE_GAP_MS = 15_000;
 /** What a cue is worth on the floor (see WORTH): chat scores 25 to 125. */
-const CUE = { start: 580, record: 140, wrecked: 130, push: 100, newGame: 45, lost: 36 } as const;
+const CUE = { start: 580, record: 140, wrecked: 130, room: 135, push: 100, close: 70, likes: 60, newGame: 45, lost: 36 } as const;
+/** The likes on stage move at most this often. */
+const RACE_EVERY_MS = 500;
+/** The room is this close to its goal: time to panic, once per goal. */
+const CLOSE = 0.8;
+/** A run gets this long to start before likes hit it. */
+const LIKES_AFTER_TICKS = 3 * ARCADE_HZ;
 /** Gifts that land between two runs wait for the next one. */
 const WAITING_MAX = 12;
 /** What the host is told about a gift for this long. */
@@ -57,6 +67,7 @@ const BEATS = [
   "say out loud what's scaring you in this game, as if the pressure were getting to you",
   `dare chat to push the game for free: whoever types ${PUSH_WORDS.hurt} pushes against you, ${PUSH_WORDS.help} pushes for you, and a full bar does something small`,
   "drop the game for a second: a quick hot take or a tiny story, then get pulled back by a scare on screen",
+  "beg the room to stop tapping the screen, because every like brings the group's goal closer and that's what wrecks you",
   "explain the rule in one line for whoever just arrived: gifts with a heart help you, any other one wrecks you. Only explain it, don't ask for any",
   "ask chat one easy question while pretending you're not distracted by the game",
 ] as const;
@@ -79,6 +90,11 @@ export class ArcadeSession {
   private kind: ArcadeKind | null = null;
   private beat = 0;
   private readonly push: ChatPush;
+  private race: LikeRace | null = null;
+  private raceKey = "";
+  private raceAt = -Infinity;
+  /** The room's goal the host already panicked about. */
+  private dreaded = 0;
 
   constructor(
     private readonly options: {
@@ -96,7 +112,7 @@ export class ArcadeSession {
   }
 
   /** The robot starts playing: one game, or all of them in turn. Records start over. */
-  start(only: ArcadeKind | null = null): void {
+  start(only: ArcadeKind | null = null, viewers = 0): void {
     const { now, random } = this.options;
     const state = newArcade(Math.floor(random() * 2 ** 31), only);
     this.state = state;
@@ -106,11 +122,14 @@ export class ArcadeSession {
     this.waiting = [];
     this.lastHits = [];
     this.push.clear();
+    this.race = new LikeRace(this.zero, viewers);
+    this.raceKey = "";
+    this.dreaded = 0;
     this.cue = null;
     this.cuedAt = -Infinity;
     const info = ARCADE_INFO[state.kind];
     this.say("start", {
-      note: `You start playing games live, by yourself: first "${info.title}" (${info.about}). Say so with swagger, and the one rule: gifts with a heart help you, any other gift wrecks you, and typing ${PUSH_WORDS.hurt} or ${PUSH_WORDS.help} is free. Explain it, don't ask for gifts. Three short sentences.`,
+      note: `You start playing games live, by yourself: first "${info.title}" (${info.about}). Say so with swagger, and the one rule: gifts with a heart help you, any other gift wrecks you, and typing ${PUSH_WORDS.hurt} or ${PUSH_WORDS.help} is free. Likes wreck you too: the bar on top of the game is the whole room's goal, and everyone has a goal of their own. Explain it, don't ask for gifts. Three short sentences.`,
       line: `Agora quem joga sou eu! ${info.title}. Presente de coração me ajuda, qualquer outro me ferra!`,
       history: `You started playing "${info.title}" on stage.`,
     });
@@ -128,7 +147,9 @@ export class ArcadeSession {
     this.cue = null;
     this.waiting = [];
     this.push.clear();
+    this.race = null;
     this.options.stage.arcade?.(null, false);
+    this.options.stage.arcadeLikes?.(null);
   }
 
   /** Plays up to now. While something else is on the board, the game waits and leaves the stage to it. */
@@ -138,14 +159,20 @@ export class ArcadeSession {
     const now = this.options.now();
     if (covered !== this.covered) {
       this.covered = covered;
-      if (covered) this.options.stage.arcade?.(null, false);
-      else {
+      if (covered) {
+        this.options.stage.arcade?.(null, false);
+        this.options.stage.arcadeLikes?.(null);
+      } else {
+        this.raceKey = "";
         this.zero = now - (state.tick * 1_000) / ARCADE_HZ;
         this.publish();
       }
     }
     if (covered) return;
     this.play(now);
+    const strike = state.phase === "play" && state.tick - state.startedAt >= LIKES_AFTER_TICKS ? this.race?.strike(now) : null;
+    if (strike) this.strike(strike);
+    this.publishRace(now);
     if (now - this.sentAt >= KEYFRAME_MS) this.publish();
   }
 
@@ -153,6 +180,12 @@ export class ArcadeSession {
   gift(giftName: string, diamonds: number, by: string): string | undefined {
     if (!this.state || this.covered) return undefined;
     return this.hit(giftHit(giftName, diamonds, by), false);
+  }
+
+  /** Likes add up to this person's goal and to the room's (`room`: how much the stream's own count moved). */
+  like(viewerId: string, name: string, count: number, room: number): void {
+    if (this.covered) return;
+    this.race?.like(viewerId, name, count, room, this.options.now());
   }
 
   /** FERRA and AJUDA push the game for free. True when the message was one of them. */
@@ -206,6 +239,8 @@ export class ArcadeSession {
           ? `Now: you just lost with ${count(s, s.end.score)}${s.end.by ? `, and it was ${s.end.by}'s fault` : ", all by yourself"}${s.end.record ? ", a new record" : ""}.`
           : `Now: run ${s.run} is about to start${best ? `; your record is ${best}` : ""}.`,
     ];
+    const race = this.race?.view(now).room;
+    if (race && this.race) lines.push(`Likes wreck you too: ${race.target - race.value} more from the whole room and you get "${info.hurt[this.race.roomHit()]}"${race.value >= race.target * CLOSE ? ", any second now" : ""}.`);
     const hits = this.lastHits.filter((hit) => now - hit.at < FRESH_HIT_MS);
     if (hits.length) lines.push(`Just now: ${hits.map((hit) => `${hit.by} ${hit.what}`).join("; ")}.`);
     lines.push(
@@ -273,6 +308,47 @@ export class ArcadeSession {
     }
   }
 
+  /** Enough likes: somebody's own goal, or the room's. */
+  private strike({ room, by, tier, power, likes }: LikeStrike): void {
+    const what = this.hit({ side: "hurt", tier, power, by, likes }, true);
+    if (!what) return;
+    const name = ARCADE_INFO[(this.state as ArcadeState).kind].hurt[tier];
+    if (room) {
+      this.say("room", {
+        note: `The whole room got to ${likes} likes together and dropped "${name}" on your game. The next goal is higher and hits harder. Feel betrayed by every single person watching, in one or two short sentences.`,
+        line: `${likes} curtidas pra me ferrar? Vocês não têm coração!`,
+        history: `The room reached ${likes} likes and dropped "${name}" on your game.`,
+      });
+    } else {
+      this.say("likes", {
+        note: `${by} tapped ${likes} likes only to throw "${name}" at your game. Call them out by name in one line: all that effort, just to see you suffer.`,
+        line: `${by}, ${likes} curtidas só pra me ferrar?`,
+        history: `${by} reached ${likes} likes and threw "${name}" at your game.`,
+      });
+    }
+  }
+
+  private publishRace(now: number): void {
+    const { race } = this;
+    if (!race) return;
+    const view = race.view(now);
+    const s = this.state as ArcadeState;
+    const tier = race.roomHit();
+    if (view.room.value >= view.room.target * CLOSE && view.room.value < view.room.target && this.dreaded !== view.room.level) {
+      this.dreaded = view.room.level;
+      this.say("close", {
+        note: `Only ${view.room.target - view.room.value} likes left for the whole room to drop "${ARCADE_INFO[s.kind].hurt[tier]}" on your game. Beg everyone to take their finger off the screen, in one line.`,
+        line: "Para de curtir, gente! Por favor, tira o dedo da tela!",
+        history: "The room is about to reach its like goal against you.",
+      });
+    }
+    const key = JSON.stringify([view, tier]);
+    if (key === this.raceKey || now - this.raceAt < RACE_EVERY_MS) return;
+    this.raceKey = key;
+    this.raceAt = now;
+    this.options.stage.arcadeLikes?.({ room: { ...view.room, tier }, each: view.each });
+  }
+
   /** Lands a hit now, or on the next run when there's none going. */
   private hit(hit: Hit, room: boolean): string | undefined {
     const s = this.state as ArcadeState;
@@ -281,7 +357,7 @@ export class ArcadeSession {
     this.play(now);
     const info = ARCADE_INFO[s.kind];
     const name = (hit.side === "hurt" ? info.hurt : info.help)[hit.tier];
-    let what = `${hit.side === "hurt" ? "hit your game with" : "helped your game with"} "${name}"`;
+    let what = hit.likes ? `got to ${hit.likes} likes and hit your game with "${name}"` : `${hit.side === "hurt" ? "hit your game with" : "helped your game with"} "${name}"`;
     if (hitArcade(s, hit)) this.publish();
     else {
       if (room || this.waiting.length >= WAITING_MAX) return undefined;

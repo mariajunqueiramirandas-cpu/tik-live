@@ -67,6 +67,27 @@ for (const kind of ["garcom", "pinguim", "lava", "capivara", "goleiro"]) {
   });
 }
 
+test("the room's likes fill the bar over the game, and it comes down with the race", async ({ page }) => {
+  await open(page);
+  await play(page, "goleiro", 5);
+  const bar = async (value: number | null, from: number) => {
+    await page.evaluate(
+      ([v, start]) => {
+        const lab = (window as any).__lab;
+        if (v === null) lab.apply({ t: "arcade_likes", race: null });
+        else lab.likes(v, 1_000, 3);
+        for (let at = start as number; at < (start as number) + 2; at += 0.1) lab.frame(at);
+      },
+      [value, from] as const,
+    );
+    return count(page, [700, 460, 800, 464], "red");
+  };
+  expect(await bar(300, 5.1), "a third full").toBeLessThan(0.1);
+  expect(await bar(750, 7.2), "three quarters full").toBeGreaterThan(0.5);
+  expect(await bar(null, 9.4), "gone").toBeLessThan(0.1);
+  expect(await error(page)).toBeNull();
+});
+
 test("the robot's game waits under a chat minigame, and leaves when it stops", async ({ page }) => {
   await open(page);
   await play(page, "lava", 5);

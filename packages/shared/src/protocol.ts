@@ -190,6 +190,22 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
    * chat) and every few seconds to keep both in step.
    */
   z.object({ v, t: z.literal("arcade"), state: arcadeStateSchema.nullable(), sounds: z.boolean().optional() }),
+  /**
+   * Likes on their way to wrecking the robot's game (ADR-0053), or null when
+   * it isn't playing: the room's goal and what it does (a tier of
+   * `ARCADE_INFO`), and the goal each person has, with whoever is closest to
+   * theirs (`name` is empty when nobody's tapping).
+   */
+  z.object({
+    v,
+    t: z.literal("arcade_likes"),
+    race: z
+      .object({
+        room: z.object({ value: z.number().int().min(0), target: z.number().int().min(1), level: z.number().int().min(1), tier: z.number().int().min(0).max(4) }),
+        each: z.object({ goal: z.number().int().min(1), name: z.string().max(40), value: z.number().int().min(0), target: z.number().int().min(1) }),
+      })
+      .nullable(),
+  }),
   /** A gift just powered up the game round on screen, for everyone (ADR-0029). */
   z.object({ v, t: z.literal("boost"), boost: z.enum(BOOST_KINDS), by: z.string().max(40) }),
   /** Chat's vote on the last segment's game, with the live tally, or null when it closes (ADR-0029). */
@@ -237,6 +253,8 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
 ]);
 
 export type StageServerMessage = z.infer<typeof stageServerMessageSchema>;
+/** The likes racing toward the robot's game. */
+export type LikeRaceView = NonNullable<Extract<StageServerMessage, { t: "arcade_likes" }>["race"]>;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 export type StageServerPayload = DistributiveOmit<StageServerMessage, "v">;
 
