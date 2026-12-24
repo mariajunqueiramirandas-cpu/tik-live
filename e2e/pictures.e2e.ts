@@ -105,6 +105,35 @@ test("pictures of each step of the gift ladder, once its sticker is on the wall"
   await shoot(page, "ladder-in-a-game");
 });
 
+test("pictures of a visit from the robot: announced, playing, and the prizes back", async ({ page }) => {
+  await open(page);
+  const at = async (from: number, to: number) => {
+    for (let t = from; t <= to; t += 0.1) await page.evaluate((time) => (window as any).__lab.frame(time), t);
+  };
+  await page.evaluate(() => (window as any).__lab.apply({ t: "hook", text: "O ROBÔ VAI JOGAR · PRESENTE AJUDA OU FERRA ELE" }));
+  await at(4.1, 6);
+  await shoot(page, "visit-1-announced");
+  await page.evaluate(() => {
+    const lab = (window as any).__lab;
+    lab.apply({ t: "hook", text: null });
+    lab.apply({ t: "segment", title: "A IA joga" });
+    lab.robot("lava");
+  });
+  await page.waitForTimeout(1_000);
+  await at(6.1, 13);
+  await shoot(page, "visit-2-playing");
+  await page.evaluate(() => {
+    const lab = (window as any).__lab;
+    lab.robot(false);
+    lab.apply({ t: "segment", title: "Pode perguntar" });
+    lab.perks(true, 0);
+  });
+  await at(13.1, 13.5);
+  await shoot(page, "visit-3-leaving");
+  await at(13.6, 16);
+  await shoot(page, "visit-4-prizes-back");
+});
+
 test("pictures of the stage dressed up for Christmas", async ({ page }) => {
   await open(page);
   await page.evaluate(() => (window as any).__lab.natal());

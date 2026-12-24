@@ -1,9 +1,10 @@
-import { ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, djOn, GAME_KINDS, GAME_LABELS, type ArcadeKind, type GameKind, type GameStatus, type DjMood, type DjStatus, type LoopRankingStatus, type RuntimeSnapshot, type StudioCommand } from "@tik-live/shared";
+import { ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, djOn, GAME_KINDS, GAME_LABELS, type ArcadeKind, type GameKind, type GameStatus, type DjMood, type DjStatus, type LoopRankingStatus, type RuntimeSnapshot, SHOW_MODES, type ShowMode, type StudioCommand } from "@tik-live/shared";
 import { Bot, Disc3, Gamepad2, Gift, Heart, Pause, Play, RotateCcw, Send, SkipForward, Square, Target, Trophy, Vote } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { clock, plural } from "../../lib/format";
 import { ANSWER_WORD, GAME_HOW, gamePhase } from "../../lib/games";
+import { SHOW_MODE_TEXT } from "../../lib/show-modes";
 import { useHotkeys } from "../../lib/hotkeys";
 import { useUpdateChannel } from "../../lib/query";
 import { useStudio, type StudioStore } from "../../lib/studio";
@@ -300,7 +301,7 @@ function Games({ store, game, ranking, disabled }: { store: StudioStore; game: G
 }
 
 /** The robot that plays by itself while gifts wreck or help it (ADR-0053). */
-function Arcade({ store, arcade, disabled }: { store: StudioStore; arcade: RuntimeSnapshot["arcade"]; disabled: boolean }) {
+function Arcade({ store, arcade, mode, inSec, disabled }: { store: StudioStore; arcade: RuntimeSnapshot["arcade"]; mode: ShowMode; inSec: number | null; disabled: boolean }) {
   const [game, setGame] = useState<ArcadeKind | "all">("all");
   const [busy, setBusy] = useState(false);
   const start = async (event: FormEvent) => {
@@ -310,18 +311,43 @@ function Arcade({ store, arcade, disabled }: { store: StudioStore; arcade: Runti
     await send(store, { kind: "arcade_start", ...(game === "all" ? {} : { game }) }, undefined, "Não deu para o robô começar a jogar");
     setBusy(false);
   };
+  const change = async (mode: ShowMode) => {
+    setBusy(true);
+    await send(store, { kind: "show_mode", mode }, { showMode: mode }, "Não deu para trocar o modo");
+    setBusy(false);
+  };
   const stop = async () => {
     setBusy(true);
-    await send(store, { kind: "arcade_stop" }, { arcade: null }, "Não deu para parar o robô");
+    await send(store, { kind: "arcade_stop" }, { arcade: null, robotInSec: null }, "Não deu para parar o robô");
     setBusy(false);
   };
   return (
     <section className={s.games} aria-labelledby="arcade-heading">
       <div className={s.paneHead}>
         <h2 id="arcade-heading">A IA joga, o chat sabota</h2>
-        {arcade && <span className={s.paneHint}>{arcade.rotating ? "Trocando de jogo sozinha" : "Só este jogo"}</span>}
+        {arcade && <span className={s.paneHint}>{mode === "mixed" ? "Joga uns minutos e o normal volta" : arcade.rotating ? "Trocando de jogo sozinha" : "Só este jogo"}</span>}
       </div>
-      {arcade ? (
+      <Field label="Modo desta live" hint={`${SHOW_MODE_TEXT[mode].hint} O modo das próximas lives fica em Personagem.`}>
+        {(props) => (
+          <Select {...props} value={mode} disabled={disabled || busy} onChange={(e) => void change(e.target.value as ShowMode)}>
+            {SHOW_MODES.map((option) => (
+              <option key={option} value={option}>
+                {SHOW_MODE_TEXT[option].label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {inSec !== null && !arcade ? (
+        <div className={s.game}>
+          <p className={s.gamePhase}>O robô está entrando</p>
+          <div className={s.gameActions}>
+            <Button size="sm" variant="quietDanger" icon={<Square aria-hidden />} busy={busy} disabled={disabled} onClick={() => void stop()}>
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      ) : arcade ? (
         <div className={s.game}>
           <p className={s.gamePhase}>
             {ARCADE_INFO[arcade.kind].title} · robô {BOT_MODE_LABELS[arcade.mode].toLowerCase()}
@@ -356,9 +382,9 @@ function Arcade({ store, arcade, disabled }: { store: StudioStore; arcade: Runti
               </Select>
             )}
           </Field>
-          <p className={s.paneHint}>O preço do presente decide: 1 ajuda, 2 atrapalha, 5 ajuda, 10 atrapalha e assim por diante. Quanto mais caro, mais muda. O roteiro espera o robô parar.</p>
+          <p className={s.paneHint}>O preço do presente decide: 1 ajuda, 2 atrapalha, 5 ajuda, 10 atrapalha e assim por diante. Quanto mais caro, mais muda. {mode === "mixed" ? "Ele avisa antes de entrar, e o quadro continua de onde parou." : "O roteiro espera o robô parar."}</p>
           <Button type="submit" size="sm" variant="primary" icon={<Bot aria-hidden />} busy={busy} disabled={disabled}>
-            Começar a jogar
+            {mode === "mixed" ? "Chamar o robô agora" : "Começar a jogar"}
           </Button>
         </form>
       )}
@@ -632,7 +658,7 @@ export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean 
 
       {snapshot && onAir && snapshot.vote && <FinalVote vote={snapshot.vote} />}
 
-      {snapshot && <Arcade store={store} arcade={snapshot.arcade ?? null} disabled={!usable} />}
+      {snapshot && <Arcade store={store} arcade={snapshot.arcade ?? null} mode={snapshot.showMode ?? "normal"} inSec={snapshot.robotInSec ?? null} disabled={!usable} />}
 
       {snapshot && <Games store={store} game={snapshot.game ?? null} ranking={snapshot.ranking ?? { rows: [], games: 0, revealing: false }} disabled={!usable} />}
 

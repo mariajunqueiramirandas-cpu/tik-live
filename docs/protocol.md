@@ -729,6 +729,16 @@ The robot stops and the run of show goes on from where it was. On a channel
 that starts it by itself (`persona.arcade`), it stays off until the next
 stream. Rejected when it isn't playing.
 
+##### `show_mode`
+
+`{ "kind": "show_mode", "mode": "mixed" }`: how the rest of this stream runs
+(ADR-0060): `normal`, `mixed` (the normal show with visits from the robot) or
+`robot` (only its games). The next stream goes by the persona again. The
+snapshot's `showMode` says which one is on, and `robotInSec` counts down once
+a visit is announced. In `mixed`, `arcade_start` calls the robot for one visit
+and fails while a game, a vote, a challenge or a viewer's pick is on;
+`arcade_stop` ends the visit, or cancels it before it starts.
+
 ##### `dj_skip`
 
 `{ "kind": "dj_skip" }` moves the DJ on to another track now;

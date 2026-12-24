@@ -9,6 +9,7 @@ import {
   type Hit,
   type LikeRaceView,
   hitArcade,
+  OVER_TICKS,
   newArcade,
   type RuntimeSnapshot,
   type Side,
@@ -51,6 +52,8 @@ const CLOSE = 0.8;
 const LIKES_AFTER_TICKS = 3 * ARCADE_HZ;
 /** Gifts that land between two runs wait for the next one. */
 const WAITING_MAX = 12;
+/** The bill about the last run stays up almost to its end before the robot goes. */
+const GOES_AFTER_TICKS = OVER_TICKS - ARCADE_HZ;
 /** What the host is told about a gift for this long. */
 const FRESH_HIT_MS = 20_000;
 
@@ -95,6 +98,9 @@ export class ArcadeSession {
   private raceAt = -Infinity;
   /** The room's goal the host already panicked about. */
   private dreaded = 0;
+  /** Between visits (ADR-0060): its records, the games it has left, and gifts meant for it that came too late. */
+  private left: Pick<ArcadeState, "best" | "deck" | "kind"> | undefined;
+  private owed: Hit[] = [];
 
   constructor(
     private readonly options: {
@@ -111,15 +117,16 @@ export class ArcadeSession {
     return this.state !== null;
   }
 
-  /** The robot starts playing: one game, or all of them in turn. Records start over. */
-  start(only: ArcadeKind | null = null, viewers = 0): void {
+  /** The robot starts playing: one game, or all of them in turn. Records start over, except on a visit (ADR-0060). */
+  start(only: ArcadeKind | null = null, viewers = 0, visit = false): void {
     const { now, random } = this.options;
-    const state = newArcade(Math.floor(random() * 2 ** 31), only);
+    const state = newArcade(Math.floor(random() * 2 ** 31), only, visit ? this.left : undefined);
     this.state = state;
     this.kind = state.kind;
     this.zero = now();
     this.covered = false;
-    this.waiting = [];
+    this.waiting = visit ? this.owed : [];
+    this.owed = [];
     this.lastHits = [];
     this.push.clear();
     this.race = new LikeRace(this.zero, viewers);
@@ -143,6 +150,10 @@ export class ArcadeSession {
 
   stop(): void {
     if (!this.state) return;
+    const { best, deck, kind } = this.state;
+    this.left = { best, deck, kind };
+    // Stopped by hand with gifts waiting for a run: they wait for the next visit.
+    this.owed = [...this.owed, ...this.waiting].slice(-WAITING_MAX);
     this.state = null;
     this.cue = null;
     this.waiting = [];
@@ -150,6 +161,28 @@ export class ArcadeSession {
     this.race = null;
     this.options.stage.arcade?.(null, false);
     this.options.stage.arcadeLikes?.(null);
+  }
+
+  /** A gift meant for the robot that came just after it left: it lands when it plays again. */
+  owe(diamonds: number, count: number, by: string): void {
+    this.owed = [...this.owed, giftHit(diamonds, count, by)].slice(-WAITING_MAX);
+  }
+
+  /** A new stream: nothing of the last one stays. */
+  forget(): void {
+    this.left = undefined;
+    this.owed = [];
+  }
+
+  /** The run is over, everybody saw how it ended, and no gift is waiting for the next one. */
+  betweenRuns(): boolean {
+    const s = this.state;
+    return s !== null && !this.covered && s.phase === "over" && s.tick - s.phaseAt >= GOES_AFTER_TICKS && !this.waiting.length;
+  }
+
+  /** A minigame is over it: gifts can't reach its game. */
+  isCovered(): boolean {
+    return this.covered;
   }
 
   /** Plays up to now. While something else is on the board, the game waits and leaves the stage to it. */

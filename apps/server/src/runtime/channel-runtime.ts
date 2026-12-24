@@ -4,6 +4,7 @@ import {
   injectEventSchema,
   isUnlimited,
   runOfShow,
+  showMode,
   viewerName,
   type InjectEvent,
   type LiveEvent,
@@ -433,10 +434,12 @@ export class ChannelRuntime {
         this.games.stop();
         return { ok: true };
       case "arcade_start":
-        this.director.startArcade(command.game ?? null);
-        return { ok: true };
+        return this.director.startArcade(command.game ?? null) ? { ok: true } : { ok: false, error: "Tem um jogo, uma votação ou um prêmio rolando. Chame o robô quando acabar." };
       case "arcade_stop":
         return this.director.stopArcade() ? { ok: true } : { ok: false, error: "O robô não está jogando." };
+      case "show_mode":
+        this.director.setShowMode(command.mode);
+        return { ok: true };
       case "dj_skip":
         if (!this.dj) return { ok: false, error: "A música está desligada. Ligue no estúdio ou em Personagem." };
         return this.dj.skip(command.mood) ? { ok: true } : { ok: false, error: "Ainda não tem outra faixa pronta no servidor." };
@@ -576,6 +579,8 @@ export class ChannelRuntime {
       segments: segments.map((s) => ({ id: s.id, title: s.title, ...(s.game ? { game: s.game.kind } : {}) })),
       game: this.games?.status() ?? null,
       arcade: this.director?.arcadeStatus() ?? null,
+      showMode: this.director?.showMode() ?? showMode(this.channel.persona),
+      robotInSec: this.director?.robotInSec() ?? null,
       upNext: (this.director?.upNext() ?? []).map((item) => ({ kind: item.kind, title: item.title, inSec: Math.max(0, Math.ceil((item.at - this.now()) / 1000)) })),
       leaders: this.director?.leaders() ?? { likes: [], gifts: [] },
       ranking: this.ranking?.status() ?? { rows: [], games: 0, revealing: false },

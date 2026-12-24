@@ -5,7 +5,7 @@ import { GAME_KINDS, type GameKind } from "@tik-live/shared";
  * of speech, the way effects are: `[vote: Pizza ou hambúrguer? | Pizza |
  * Hambúrguer]`. Reading a tag decides nothing: `HostControls` does.
  */
-export const CONTROL_NAMES = ["start", "vote", "game", "challenge", "show", "stay", "next", "later"] as const;
+export const CONTROL_NAMES = ["start", "vote", "game", "challenge", "show", "stay", "next", "later", "robot", "back"] as const;
 export type ControlName = (typeof CONTROL_NAMES)[number];
 
 export type HostControl =
@@ -20,10 +20,13 @@ export type HostControl =
   | { name: "show"; id: number }
   | { name: "stay" }
   | { name: "next" }
-  | { name: "later"; idea: string };
+  | { name: "later"; idea: string }
+  /** The robot comes in to play, and goes after the run it's on (ADR-0060). */
+  | { name: "robot" }
+  | { name: "back" };
 
 /** What the host just told viewers would happen: if it can't, the line can't air either. */
-export const ANNOUNCED: ReadonlySet<ControlName> = new Set(["start", "vote", "game", "challenge"]);
+export const ANNOUNCED: ReadonlySet<ControlName> = new Set(["start", "vote", "game", "challenge", "robot", "back"]);
 
 /** The longest a tag may be; past it, an open bracket is just a bracket. */
 export const TAG_MAX = 240;
@@ -32,10 +35,12 @@ const OPTION_MAX = 22;
 const IDEA_MAX = 160;
 
 /** Small models slip: another bracket, no colon, a stray space. Each of these still says what it means. */
-const NAMES = CONTROL_NAMES.join("|");
-const TAG = new RegExp(`\\[\\s*(${NAMES})\\b\\s*:?\\s*([^\\]]*)\\]|[({]\\s*(${NAMES})\\s*:\\s*([^)}\\]]*)[)}\\]]`, "i");
+const NAMES = [...CONTROL_NAMES, "rob[oô]"].join("|");
+/** Where a name ends: `\b` doesn't know that "ô" is a letter. */
+const END = "(?![a-zà-ú0-9_])";
+const TAG = new RegExp(`\\[\\s*(${NAMES})${END}\\s*:?\\s*([^\\]]*)\\]|[({]\\s*(${NAMES})\\s*:\\s*([^)}\\]]*)[)}\\]]`, "i");
 /** Every tag in a text, whole or cut short, right or wrong: none of it is ever spoken. */
-const ANY_TAG = new RegExp(`${TAG.source}|\\[\\s*(?:${NAMES})\\b[^\\]]*$|[({]\\s*(?:${NAMES})\\s*:[^)}\\]]*$`, "gi");
+const ANY_TAG = new RegExp(`${TAG.source}|\\[\\s*(?:${NAMES})${END}[^\\]]*$|[({]\\s*(?:${NAMES})\\s*:[^)}\\]]*$`, "gi");
 const OPENS = new RegExp(`^(?:\\[|[({]\\s*(?:${NAMES})\\s*:)`, "i");
 
 /** How each control is written, as the brief shows it: a small model copies better than it remembers. */
@@ -79,7 +84,7 @@ export function tagEnd(text: string, at: number): number | undefined {
 export function controlTag(raw: string): HostControl | { name: ControlName; unreadable: true } | undefined {
   const tag = TAG.exec(raw);
   if (!tag) return undefined;
-  const name = (tag[1] ?? tag[3] ?? "").toLowerCase() as ControlName;
+  const name = (tag[1] ?? tag[3] ?? "").toLowerCase().replace(/^rob[oô]$/, "robot") as ControlName;
   return read(name, plain(tag[2] ?? tag[4] ?? "")) ?? { name, unreadable: true };
 }
 
@@ -87,6 +92,8 @@ function read(name: ControlName, text: string): HostControl | undefined {
   switch (name) {
     case "stay":
     case "next":
+    case "robot":
+    case "back":
       return { name };
     case "start": {
       const option = /^\d{1,2}$/.test(text) ? Number(text) : 0;

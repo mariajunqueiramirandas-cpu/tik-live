@@ -133,6 +133,11 @@ export const personaSchema = z.object({
    * also start and stop it from the studio. Off when unset.
    */
   arcade: z.boolean().optional(),
+  /**
+   * The normal show, and now and then the robot comes in to play for a few
+   * minutes (ADR-0060). `arcade` wins when both are on. Off when unset.
+   */
+  arcadeMixed: z.boolean().optional(),
   /** Chat votes which minigame the run of show's last segment plays (ADR-0029). On when unset. */
   finalVote: z.boolean().optional(),
   /** Every few minutes a challenge for the room: a like rush, a comment rush or a free raffle (ADR-0040). On when unset. */
@@ -184,6 +189,14 @@ export const personaSchema = z.object({
 });
 
 export type Persona = z.infer<typeof personaSchema>;
+
+/** How a live runs (ADR-0060): the normal show, the robot's games all along, or the show with visits from the robot. */
+export const SHOW_MODES = ["normal", "mixed", "robot"] as const;
+export type ShowMode = (typeof SHOW_MODES)[number];
+
+export function showMode(persona: Pick<Persona, "arcade" | "arcadeMixed">): ShowMode {
+  return persona.arcade ? "robot" : persona.arcadeMixed ? "mixed" : "normal";
+}
 
 /** The DJ plays on this host's lives. */
 export function djOn(persona: Pick<Persona, "sound">): boolean {
