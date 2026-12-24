@@ -12,7 +12,7 @@ export const FONT_FAMILY = '"Anton", "Impact", "Arial Narrow", system-ui, sans-s
 
 type Canvas2D = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 
-function makeCanvas(width: number, height: number): { canvas: OffscreenCanvas | HTMLCanvasElement; ctx: Canvas2D } {
+export function makeCanvas(width: number, height: number): { canvas: OffscreenCanvas | HTMLCanvasElement; ctx: Canvas2D } {
   const w = Math.max(1, Math.ceil(width));
   const h = Math.max(1, Math.ceil(height));
   if (typeof OffscreenCanvas !== "undefined") {
@@ -269,4 +269,3 @@ export function withAlpha(hex: string, alpha: number): string {
 export function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
-export const INK = "#F4F0FF"; export const HAZE = "#A397D6"; export const GOLD = "#FFD15C"; // TEMP

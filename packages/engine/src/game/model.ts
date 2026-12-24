@@ -7,27 +7,29 @@ import { layoutCaption, type Measure } from "../text/layout";
  */
 
 export interface Palette {
-  /** Atmosphere colors the stage blends toward. */
+  /** The LED rings and the lights. */
   primary: string;
   secondary: string;
+  /** The paint on the wall. */
   background: string;
-  /** Board accent: labels, timer, glows. */
+  /** The tape of the clock. */
   accent: string;
 }
 
+/** Every game repaints the paredão, so a glance at the wall says which one is on (ADR-0052). */
 export const PALETTES: Record<GameSceneKind, Palette> = {
-  trivia: { primary: "#6C8CFF", secondary: "#B66CFF", background: "#070A2A", accent: "#9DB4FF" },
-  poll: { primary: "#FF5FA2", secondary: "#FF9F45", background: "#1F0518", accent: "#FF8CC0" },
-  scramble: { primary: "#7CFF6B", secondary: "#2FD9C0", background: "#03140F", accent: "#A6FF8A" },
-  number: { primary: "#FFB53D", secondary: "#FF5E57", background: "#1C0A04", accent: "#FFC65C" },
-  truefalse: { primary: "#36E0B0", secondary: "#FF5C7A", background: "#04161A", accent: "#6CF2CC" },
-  math: { primary: "#4DD9A0", secondary: "#E8F07A", background: "#04140E", accent: "#E8F07A" },
-  riddle: { primary: "#A46CFF", secondary: "#4FC3FF", background: "#0D0626", accent: "#C7A6FF" },
-  fastest: { primary: "#FFE14D", secondary: "#FF4D6A", background: "#190A00", accent: "#FFE14D" },
-  tug: { primary: "#FF5FA2", secondary: "#4FC3FF", background: "#120B24", accent: "#FFE08A" },
-  potato: { primary: "#FF7A2E", secondary: "#FF3D3D", background: "#1E0702", accent: "#FFB347" },
-  scoreboard: { primary: "#FFD15C", secondary: "#B16CFF", background: "#130722", accent: "#FFD15C" },
-  podium: { primary: "#FFD15C", secondary: "#FF5FA2", background: "#140518", accent: "#FFD15C" },
+  trivia: { primary: "#FFDD00", secondary: "#6FD6FF", background: "#1C46E0", accent: "#FFDD00" },
+  poll: { primary: "#6FD6FF", secondary: "#FFDD00", background: "#7A1FD6", accent: "#FF7DB2" },
+  scramble: { primary: "#FFE98A", secondary: "#FF7A1A", background: "#0B8A4B", accent: "#FFDD00" },
+  number: { primary: "#FFFFFF", secondary: "#FFDD00", background: "#F2780C", accent: "#FFFFFF" },
+  truefalse: { primary: "#FFFFFF", secondary: "#FFDD00", background: "#CFC4A8", accent: "#FFFFFF" },
+  math: { primary: "#FFC873", secondary: "#FF7A1A", background: "#A8281C", accent: "#FFC873" },
+  riddle: { primary: "#FF9CC4", secondary: "#FFDD00", background: "#0E8F93", accent: "#FF9CC4" },
+  fastest: { primary: "#FFB000", secondary: "#FF3B2F", background: "#20304A", accent: "#FFB000" },
+  tug: { primary: "#FFFFFF", secondary: "#FFDD00", background: "#8F5A2A", accent: "#FFDD00" },
+  potato: { primary: "#FF7A1A", secondary: "#FF3B2F", background: "#8C1610", accent: "#FF7A1A" },
+  scoreboard: { primary: "#FFDD00", secondary: "#FF3D8A", background: "#1534B8", accent: "#FFDD00" },
+  podium: { primary: "#FFDD00", secondary: "#FF3D8A", background: "#1D1A17", accent: "#FFDD00" },
 };
 
 export type RoundScene = Exclude<GameScene, { kind: "scoreboard" | "podium" }>;
