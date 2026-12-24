@@ -505,6 +505,12 @@ export default function Character() {
                 {(props) => <ColorField id={props.id} label="Água" value={persona.look.background} onChange={(background) => setLook({ background })} />}
               </Field>
             </div>
+            <Switch
+              label="Visual de Natal"
+              hint="Nos dias 24 e 25 de dezembro, o palco ganha pisca-pisca e neve, e o apresentador bota o gorro e entra no clima. Liga e desliga sozinho nessas datas, no fuso horário do apresentador."
+              checked={persona.christmas ?? true}
+              onChange={(christmas) => set("christmas", christmas)}
+            />
             {persona.look.character === "orb" && <ProfilePicture name={persona.name || channel.name} look={persona.look} />}
           </Tabs.Content>
 

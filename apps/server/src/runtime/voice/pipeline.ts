@@ -86,7 +86,7 @@ export interface EnqueueOptions {
   stillFits?: () => boolean;
   /** The line was dropped because it no longer fit. */
   onStale?: () => void;
-  /** Words the line puts on stage besides its caption: the safety gate judges them together (ADR-0056). */
+  /** Words the line puts on stage besides its caption: the safety gate judges them together (ADR-0059). */
   onScreen?: string;
   /** The line is going on stage now. */
   onAir?: () => void;

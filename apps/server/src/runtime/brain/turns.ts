@@ -65,7 +65,7 @@ export interface TurnEngineOptions {
   /** What the host has said about itself on this channel; the conversation's head carries it. */
   hostFacts?: HostFacts;
   actions?: HostActions;
-  /** Decides on what the host asks the show to do (ADR-0056): ready to go with its line, or null. Unset: nothing is open. */
+  /** Decides on what the host asks the show to do (ADR-0059): ready to go with its line, or null. Unset: nothing is open. */
   controls?(control: NonNullable<Utterance["control"]>, offered: readonly ControlName[], message: (id: number) => LiveEvent | undefined): ReadyControl | null;
   /** Reviews words for the stage that came without a line to go with. */
   reviewOnScreen?(text: string): Promise<boolean>;

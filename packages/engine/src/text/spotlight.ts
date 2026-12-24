@@ -103,7 +103,7 @@ function balanced(text: string): string[] {
  * A big, bright call to people scrolling past (ADR-0037), under a tab that
  * speaks to them ("ACABOU DE CHEGAR?"). Long calls wrap to two lines
  * instead of being cut. The host can put what a viewer wrote here too
- * (ADR-0056): then the tab says who.
+ * (ADR-0059): then the tab says who.
  */
 export class HookBanner {
   readonly sprite: TextSprite;

@@ -29,6 +29,8 @@ export interface TurnPlan {
   goals?: string;
   /** The minigame in progress, as the host should see it (never an open round's answer). */
   game?: string;
+  /** The day the show is dressed up for, in a line (ADR-0056). */
+  festive?: string;
   /** The track playing on stage, if any. */
   music?: string;
   /** How the segment that's starting does on this channel, when its record says something (ADR-0044). */
@@ -39,7 +41,7 @@ export interface TurnPlan {
   note?: string;
   /** Something to fold in at the end, e.g. a like milestone during a busy stretch. */
   also?: string;
-  /** What the host may do to the show in this turn (ADR-0056), when it's up to it. */
+  /** What the host may do to the show in this turn (ADR-0059), when it's up to it. */
   controls?: readonly ControlName[];
   /** The ways the host may open the show, when that's up to it. */
   opening?: string;
@@ -50,6 +52,9 @@ export interface TurnPlan {
   /** Asked again right before each line airs: false once what the turn is about is over (ADR-0051). */
   stillTrue?: () => boolean;
 }
+
+/** The turns that carry the festive line. */
+const FESTIVE_TURNS: ReadonlySet<TurnKind> = new Set(["opening", "filler", "segment_change"]);
 
 /** A turn as the host brain gets it: the plan plus the show so far. */
 export type TurnRequest = Omit<TurnPlan, "originAt" | "stillTrue"> & { context: TurnContext };
@@ -265,6 +270,8 @@ export function buildBrief(plan: Omit<TurnPlan, "originAt" | "stillTrue">, refs:
   lines.push(`Segment: "${segment.title}"${plan.kind !== "segment_change" && plan.segmentLeftMin !== undefined ? `, ${plan.segmentLeftMin} min left` : ""}.`);
   if (plan.game) lines.push(`Game:\n${plan.game}`);
   if (plan.music) lines.push(`Music: ${plan.music}`);
+  // Only where the host picks the subject: answers to viewers stay about them.
+  if (plan.festive && FESTIVE_TURNS.has(plan.kind)) lines.push(plan.festive);
   if (plan.insight) lines.push(`Track record: ${plan.insight}`);
   if (options.stillSpeaking) lines.push("Your previous line is still playing; this reply comes right after it, so don't repeat it.");
   lines.push(`Now: ${task(plan, refs, options)}`);

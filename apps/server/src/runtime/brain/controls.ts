@@ -6,7 +6,7 @@ import { ANNOUNCED, plain, type ControlName, type HostControl } from "./control-
 import { displayName, type TurnKind, type TurnPlan } from "./prompt";
 
 /**
- * The host's hand on its own show (ADR-0056). It asks with a tag in a line of
+ * The host's hand on its own show (ADR-0059). It asks with a tag in a line of
  * speech; this decides. Every request is looked at twice: when the line is
  * written, and again as it goes on stage, which is when it takes effect. One
  * that can't happen anymore takes the line that announced it with it, so the

@@ -1,4 +1,4 @@
-# ADR-0056: The host has a hand on its own show
+# ADR-0059: The host has a hand on its own show
 
 **Status:** Proposed
 **Date:** 2026-12-24

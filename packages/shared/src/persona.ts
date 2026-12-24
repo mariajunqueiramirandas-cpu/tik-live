@@ -138,7 +138,7 @@ export const personaSchema = z.object({
   /** Every few minutes a challenge for the room: a like rush, a comment rush or a free raffle (ADR-0040). On when unset. */
   challenges: z.boolean().optional(),
   /**
-   * The host has a hand on its own show (ADR-0056): how it opens, quick
+   * The host has a hand on its own show (ADR-0059): how it opens, quick
    * votes, games and challenges, a viewer's message on screen, staying on a
    * subject or leaving it. The show's own rules still decide when. On when unset.
    */
@@ -164,6 +164,8 @@ export const personaSchema = z.object({
     })
     .optional(),
   look: lookSchema.default({ ...DEFAULT_LOOK }),
+  /** The show dresses up for Christmas by itself on December 24 and 25, where the host lives (ADR-0056). On when unset. */
+  christmas: z.boolean().optional(),
   /** What the stage may play besides the voice. All of it is on when unset. */
   sound: z
     .object({

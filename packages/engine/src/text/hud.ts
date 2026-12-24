@@ -684,7 +684,7 @@ export class LeaderCard {
     const total = vote.tally.reduce((sum, n) => sum + n, 0);
     const lead = total ? vote.tally.indexOf(Math.max(...vote.tally)) : -1;
     const shown = this.compact ? [Math.max(0, lead)] : all.map((_, i) => i);
-    // A question the host asked may need a second line (ADR-0056); a cut one says nothing.
+    // A question the host asked may need a second line (ADR-0059); a cut one says nothing.
     const title = wrapToFit(vote.title, slim, 38, 32, width - PAD * 2, 2);
     const head = this.compact ? 64 : 112 + (title.lines.length - 1) * TITLE_LINE;
     const rowH = 66;

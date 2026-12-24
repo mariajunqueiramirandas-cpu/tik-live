@@ -184,7 +184,7 @@ export class Conversation {
     });
   }
 
-  /** The viewer message the model knows as `e<id>`, if it's one it can read (ADR-0056). */
+  /** The viewer message the model knows as `e<id>`, if it's one it can read (ADR-0059). */
   message(id: number, draft?: Draft): LiveEvent | undefined {
     if (!this.seen.has(id) && !draft?.shown.has(id)) return undefined;
     const pending = this.pending.find((item) => item.id === id)?.entry;
@@ -456,7 +456,7 @@ function spoken(text: string): string {
     .trim();
 }
 
-/** Brackets are how the host writes its tags (ADR-0056): a viewer's never look like one, so there's none to copy. */
+/** Brackets are how the host writes its tags (ADR-0059): a viewer's never look like one, so there's none to copy. */
 function unbracketed(text: string): string {
   return text.replace(/[[［【]/g, "(").replace(/[\]］】]/g, ")");
 }

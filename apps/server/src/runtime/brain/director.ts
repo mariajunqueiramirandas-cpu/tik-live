@@ -23,6 +23,8 @@ import {
   type LiveEvent,
   type Persona,
   RETIRED_GAME_KINDS,
+  festiveAt,
+  festiveNote,
   giftSound,
   type PerksCard,
   runOfShow,
@@ -95,7 +97,7 @@ export interface StageNotifier {
   goals?(goals: GoalView[]): void;
   /** A viewer just reached a new fan level (ADR-0037). */
   fanLevel?(name: string, level: number): void;
-  /** A big call to people scrolling past, or null to take it down (ADR-0037). With `by`, what that viewer wrote (ADR-0056). */
+  /** A big call to people scrolling past, or null to take it down (ADR-0037). With `by`, what that viewer wrote (ADR-0059). */
   hook?(text: string | null, by?: string): void;
   /** What each gift unlocks, big under the character, or null to take it down (ADR-0039, ADR-0041). */
   perks?(card: PerksCard | null): void;
@@ -179,9 +181,9 @@ export interface DirectorOptions {
   giftPerks?: () => boolean;
   /** Whether a name a viewer wrote for the host may go on stage and be spoken (ADR-0054). Unset: none may. */
   reviewNick?: (nick: string) => Promise<boolean>;
-  /** Whether a viewer's message may be printed on stage (ADR-0056). Unset: none may. */
+  /** Whether a viewer's message may be printed on stage (ADR-0059). Unset: none may. */
   reviewMessage?: (text: string) => Promise<boolean>;
-  /** The safety gate for words the host puts on stage without saying them (ADR-0056). */
+  /** The safety gate for words the host puts on stage without saying them (ADR-0059). */
   reviewOnScreen?: (text: string) => Promise<boolean>;
   /** Draws raffle winners and the games a viewer picks from; Math.random when unset. */
   random?: () => number;
@@ -254,7 +256,7 @@ const IDEAS_MAX = 4;
 /** Turns whose last lines give way when someone's waiting. */
 const YIELDING: ReadonlySet<string> = new Set(["react", "show", "filler", "thread", "milestone", "segment_change"]);
 const CHAT_SAMPLE = 12;
-/** An automatic show may open with any of its first segments (ADR-0056). */
+/** An automatic show may open with any of its first segments (ADR-0059). */
 const OPENING_SEGMENTS = 3;
 /** A ranking goes to the stage at most this often. */
 const LEADERS_EVERY_MS = 1_000;
@@ -642,7 +644,7 @@ export class Director {
   private arcadeOff = false;
   private pushSentAt = -Infinity;
   private readonly random: () => number;
-  /** What the host asks its own show to do (ADR-0056). */
+  /** What the host asks its own show to do (ADR-0059). */
   private readonly controls: HostControls;
   private challengedAt = -Infinity;
   private readonly engine: TurnEngine;
@@ -1054,7 +1056,7 @@ export class Director {
           this.options.hooks?.onEvent?.(event, { queued: false, reason: "pick" });
           return;
         }
-        // Or a ballot in a vote the host opened (ADR-0056).
+        // Or a ballot in a vote the host opened (ADR-0059).
         if (this.controls.cast(event.viewer.id, event.text)) {
           this.options.hooks?.onEvent?.(event, { queued: false, reason: "vote" });
           return;
@@ -1374,6 +1376,7 @@ export class Director {
       undefined;
     const segment = this.segment();
     const segmentEndsAt = this.segmentEndsAt();
+    const festive = festiveAt(this.persona, now);
     const base = {
       segment,
       stats: { viewers: this.viewers, likes: this.counters.likes, uptimeMinutes: this.stats().uptimeMinutes },
@@ -1381,6 +1384,7 @@ export class Director {
       segmentLeftMin: Math.max(0, Math.ceil((segmentEndsAt - now) / 60_000)),
       ...(this.goalsOn() && !this.arcade.active() ? { goals: this.goals.describe() } : {}),
       ...(game ? { game } : {}),
+      ...(festive ? { festive: festiveNote(festive, now, this.persona.timezone) } : {}),
       ...(this.dj && this.dj.endsAt > now ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` } : {}),
       originAt: now,
     };
@@ -1401,7 +1405,7 @@ export class Director {
     return this.controls.offer(takeFloor(this.moments(now, base)));
   }
 
-  // ---- the host's own calls (ADR-0056) ------------------------------------------------
+  // ---- the host's own calls (ADR-0059) ------------------------------------------------
 
   private controlsOn(): boolean {
     return this.persona.hostControls !== false;

@@ -111,7 +111,7 @@ TikTok LIVE ──(chat, gifts, likes, follows, joins)──► Triage
   vote on what chat is arguing about, starts a game or a challenge, puts a
   viewer's message on screen, stays on a good subject or leaves a dead one,
   and keeps ideas for later; the show's rules decide when it may
-  ([ADR-0056](docs/adr/0056-the-host-runs-its-own-show.md)).
+  ([ADR-0059](docs/adr/0059-the-host-runs-its-own-show.md)).
 - **Fan levels and calls to passers-by**: every viewer climbs fan levels by
   coming back, chatting, following, sharing and gifting, across streams;
   level-ups get an alert and a shout-out. Every few minutes, and after a

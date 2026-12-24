@@ -381,7 +381,7 @@ function UpNextRow({ item }: { item: RuntimeSnapshot["upNext"][number] }) {
   );
 }
 
-/** Chat's vote on the last segment's game (ADR-0029), or one the host opened itself (ADR-0056). */
+/** Chat's vote on the last segment's game (ADR-0029), or one the host opened itself (ADR-0059). */
 function FinalVote({ vote }: { vote: NonNullable<RuntimeSnapshot["vote"]> }) {
   const left = useCountdown(vote.closesInSec, vote.title ?? vote.segment, true);
   const total = vote.options.reduce((sum, option) => sum + option.votes, 0);

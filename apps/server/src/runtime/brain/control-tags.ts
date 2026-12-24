@@ -1,7 +1,7 @@
 import { GAME_KINDS, type GameKind } from "@tik-live/shared";
 
 /**
- * What the host can do to its own show (ADR-0056), written as a tag in a line
+ * What the host can do to its own show (ADR-0059), written as a tag in a line
  * of speech, the way effects are: `[vote: Pizza ou hambúrguer? | Pizza |
  * Hambúrguer]`. Reading a tag decides nothing: `HostControls` does.
  */

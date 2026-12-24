@@ -13,7 +13,7 @@ import { HUD, SCENES, tick } from "./samples";
  * (the "apoie a live" card), `?goals` (the stream's goals), `?hook` (the call
  * to people scrolling past), `?perks` (the gift showcase), `?ticker` (the
  * always-on support ticker), `?boss` (the "dono
- * da live"), `?pick` (one viewer's choice), `?challenge=likes|chat|raffle|
+ * da live"), `?natal` (dressed up for Christmas), `?pick` (one viewer's choice), `?challenge=likes|chat|raffle|
  * likes-won|likes-lost|raffle-won` (a challenge or the raffle), `?bare` (no
  * control panel). `?robot=lava` (or `?robot` for all of them in turn): the
  * robot plays (ADR-0053), with gifts thrown at it now and then.
@@ -199,7 +199,7 @@ const lab = {
   goals: (on = true) => engine.apply(on ? HUD.goals : { t: "goals", goals: [] }),
   /** Shows (or with false, takes down) the call to people scrolling past. */
   hook: (on = true) => engine.apply({ t: "hook", text: on ? "Comenta seu nome e ganha um apelido" : null }),
-  /** A viewer's message, and a vote, both put up by the host (ADR-0056). */
+  /** A viewer's message, and a vote, both put up by the host (ADR-0059). */
   message: (text = "pizza doce é crime e eu posso provar", by = "leo.martins") => engine.apply({ t: "hook", text, by }),
   hostVote: (tally = [14, 9]) => engine.apply({ t: "vote", vote: { title: "Pizza ou hambúrguer?", options: ["Pizza", "Hambúrguer"], tally } }),
   /** Shows (or with false, hides) a page of the gift ladder's menu. */
@@ -214,6 +214,8 @@ const lab = {
   },
   /** What gifts are changing, or null for nothing. */
   powers: (powers: GiftPowers | null) => engine.apply({ t: "powers", powers }),
+  /** The Christmas dress-up (ADR-0056), or the everyday look. */
+  natal: (on = true) => engine.apply({ t: "festive", festive: on ? "natal" : null }),
   /** The room's party for reaching the gift goal. */
   roomParty: () => engine.apply({ t: "powers", powers: { party: { by: "duda, caio e +7", room: true, leftMs: 60_000 }, legends: [] } }),
   /** Someone who gifted before comes back. */
@@ -272,6 +274,7 @@ const emotion = params.get("emotion");
 if (emotion && (EMOTIONS as readonly string[]).includes(emotion)) lab.emotion(emotion as Emotion);
 const music = params.get("music");
 if (music) lab.music(music);
+if (params.has("natal")) lab.natal();
 if (params.has("hud")) lab.hud();
 if (params.has("support")) lab.support();
 if (params.has("goals")) lab.goals();

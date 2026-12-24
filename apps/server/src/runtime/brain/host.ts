@@ -13,7 +13,7 @@ export interface HostActions {
   playMusic?(mood: DjMood): void;
   /** The host has more to say on this and would like the floor again ([more], ADR-0051). */
   keepThread?(): void;
-  /** A control tag that came with no words of its own (ADR-0056). */
+  /** A control tag that came with no words of its own (ADR-0059). */
   control?(control: NonNullable<Utterance["control"]>): void;
 }
 

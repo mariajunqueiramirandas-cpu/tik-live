@@ -95,6 +95,44 @@ test("the AI notice stays readable at rest, in a game and during a big gift", as
   expect(await letters(), "under a big gift").toBeGreaterThan(60);
 });
 
+test("Christmas puts a hat on the host, gives way to a gift's outfit, and leaves the AI notice alone", async ({ page }) => {
+  // The hat's red, above the eyes.
+  const red = async () => {
+    let n = 0;
+    for (let y = 230; y <= 320; y += 6) for (let x = 440; x <= 600; x += 8) {
+      const [r, g, b] = await probe(page, x, y);
+      if (r > 190 && g < 80 && b < 80) n++;
+    }
+    return n;
+  };
+  const show = async (festive: boolean, t: number) => {
+    await page.evaluate((on) => (window as any).__lab.natal(on), festive);
+    // Its code loads the first time.
+    await page.waitForTimeout(500);
+    await page.evaluate((at) => (window as any).__lab.frame(at), t);
+  };
+  await page.evaluate(() => (window as any).__lab.frame(2));
+  const before = await red();
+  await show(true, 6);
+  expect(await red(), "the hat").toBeGreaterThan(before + 60);
+  let letters = 0;
+  for (let y = 172; y <= 204; y += 2) for (let x = 50; x <= 200; x += 4) if (brightness(await probe(page, x, y)) > 620) letters++;
+  expect(letters, "the AI notice").toBeGreaterThan(60);
+  await page.evaluate(() => {
+    (window as any).__lab.ladder("20", false);
+    (window as any).__lab.frame(9);
+  });
+  const dressed = await red();
+  await page.evaluate(() => {
+    (window as any).__lab.powers(null);
+    (window as any).__lab.frame(12);
+  });
+  expect(await red(), "the hat is back").toBeGreaterThan(dressed + 40);
+  await show(false, 16);
+  expect(await red(), "the everyday look").toBeLessThan(before + 10);
+  expect(await page.evaluate(() => (window as any).__lab.telemetry().error)).toBeNull();
+});
+
 test("up next and the rankings show under the badge, and leave when emptied", async ({ page }) => {
   // The panel's top-left corner area, clear of the orb and the alerts.
   const lit = async () => {

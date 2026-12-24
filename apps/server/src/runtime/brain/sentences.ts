@@ -8,7 +8,7 @@ export interface Utterance {
   emotion: Emotion;
   /** Reactions cued in the line with tags like [confetti]; played when it starts. */
   fx?: Effect[];
-  /** Something the host wants the show to do, asked for in this line (ADR-0056). */
+  /** Something the host wants the show to do, asked for in this line (ADR-0059). */
   control?: HostControl | { name: ControlName; unreadable: true };
 }
 

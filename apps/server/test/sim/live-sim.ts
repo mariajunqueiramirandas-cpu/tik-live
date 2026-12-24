@@ -12,7 +12,7 @@
  * of the other one. It measures behavior, not wit: the stand-in model obeys
  * the brief's length and says nothing in particular. With `--controls
  * scripted` it also uses what the brief says is open, at random and sometimes
- * when it isn't (ADR-0056): that shows what the code lets through and what it
+ * when it isn't (ADR-0059): that shows what the code lets through and what it
  * does to the show, not when a real model would ask. Latencies and tokens
  * per character are assumptions (see ASSUMED), so read its costs as estimates.
  */
@@ -92,7 +92,7 @@ export interface SimOptions {
   /** The robot plays its games the whole time (ADR-0053). */
   arcade?: boolean;
   /**
-   * The host's hand on its show (ADR-0056): "scripted" uses it at random,
+   * The host's hand on its show (ADR-0059): "scripted" uses it at random,
    * "quiet" may and never does (the default), "off" is the creator turning it off.
    */
   controls?: "scripted" | "quiet" | "off";
@@ -127,7 +127,7 @@ export interface SimResult {
    * once, and the share of the show with a giver's change on it.
    */
   rewards: { unlockedPerHour: number; deliveredPct: Record<string, number>; atOnce: { p50: number; p90: number }; onStagePct: number };
-  /** What the host asked for and got, and what the code turned down (ADR-0056). */
+  /** What the host asked for and got, and what the code turned down (ADR-0059). */
   controls: Record<string, { used: number; refused: number }>;
   /** Lines that announced something and aired though it never happened. Must be 0. */
   brokenPromises: number;

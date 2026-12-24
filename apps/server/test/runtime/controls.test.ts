@@ -153,7 +153,7 @@ describe("control tags", () => {
   });
 });
 
-describe("the host's own calls (ADR-0056)", () => {
+describe("the host's own calls (ADR-0059)", () => {
   it("opens a vote as the line airs, counts it, and tells the host how it went", async () => {
     const { host, write, step, says, got, director, aired } = await setup();
     await write(VOTE);
