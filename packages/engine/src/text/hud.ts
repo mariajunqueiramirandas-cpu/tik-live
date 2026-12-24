@@ -25,6 +25,7 @@ import {
   type Mark,
   meter,
   ORANGE,
+  outlined,
   paintPanel,
   paper,
   pickHeader,
@@ -97,8 +98,11 @@ function rightX(compact: boolean): number {
 
 // ---- the title and its chips ---------------------------------------------------
 
-/** The AI badge has to be read, not just be there. */
-export const BADGE_HEIGHT = 54;
+/**
+ * The AI notice: small and quiet, but whoever looks for it can read it on a
+ * phone, over any wall. Never smaller, dimmer or covered.
+ */
+const NOTICE = { size: 26, height: 42, edge: 5 };
 const TITLE = { size: 42, minSize: 28, maxWidth: HUD.right - HUD.margin - 48, height: 56 };
 
 /** The segment's title, and the AI-disclosure badge under it (a legal requirement: always on). */
@@ -157,18 +161,16 @@ export class Chrome {
     });
   }
 
-  /** The AI badge: white on black tape, plain and always there. */
+  /** The AI notice: white with a thin dark edge, straight on the wall. */
   private paintBadge(scale: number): void {
-    const f = slim(38);
+    const f = slim(NOTICE.size);
     const text = this.badgeText;
-    const height = BADGE_HEIGHT;
-    const width = measureWith(f)(text) + 34;
-    place(this.badge, LEFT, HUD.chipsTop - 2);
+    const { height } = NOTICE;
+    const width = measureWith(f)(text) + 12;
+    place(this.badge, LEFT, HUD.chipsTop + 5);
     paintPanel(this.badge, width, height, scale, (ctx) => {
-      paper(ctx, 0, 0, width, height, BLACK, { seed: 5, flat: true, lift: 3 });
       ctx.font = f;
-      ctx.fillStyle = WHITE;
-      ctx.fillText(text, 17, height / 2 + 16);
+      outlined(ctx, text, 6, height / 2 + 10, WHITE, BLACK, NOTICE.edge);
     });
   }
 }

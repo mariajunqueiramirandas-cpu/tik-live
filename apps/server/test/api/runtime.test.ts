@@ -37,7 +37,7 @@ describe("running a channel end to end", () => {
     const channel = await newChannel();
     const stage = await programStage(channel);
     const hello = await stage.next((m) => m.t === "hello");
-    expect(hello).toMatchObject({ v: 1, name: "Blip", disclosure: "Blip é uma IA" });
+    expect(hello).toMatchObject({ v: 1, name: "Blip", disclosure: "Isso é uma IA" });
 
     const studio = await server.socket(`/ws/studio/${channel.id}`, "streamer");
     const snapshot = await studio.next<{ state: RuntimeSnapshot }>((m) => m.t === "snapshot");

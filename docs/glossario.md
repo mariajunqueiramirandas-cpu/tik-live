@@ -119,4 +119,4 @@ No palco: "Rodada 2/5", "14 s", "Tempo esgotado", "digite A, B, C ou D",
 
 ## Aviso de IA
 
-Sempre no palco, em todos os planos: **"{nome} é uma IA"**.
+Sempre no palco, em todos os planos: **"Isso é uma IA"**.

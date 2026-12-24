@@ -136,7 +136,11 @@ showing less at once:
 - The gift wall keeps four stickers at a readable size, not six.
 - A vote drops its percentages before it cuts an option's name: the bars
   already say it.
-- The AI badge is 38 px type (was 26).
+- The AI notice says "Isso é uma IA" in 26 px type with a thin edge and no
+  slip behind it, small by the owner's choice. It's the one line allowed
+  under 30 px. It stays on all the time, white on the dark wall, and nothing
+  is drawn over it: TikTok asks for the disclosure, and people send this host
+  money.
 - "Dedo mais rápido": lit lamps touch and are brighter, unlit ones almost
   disappear, so the word is the brightest thing on the board.
 
