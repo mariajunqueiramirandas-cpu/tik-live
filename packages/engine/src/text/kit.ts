@@ -297,6 +297,10 @@ export function sideSlip(ctx: Canvas2D, x: number, y: number, w: number, h: numb
 
 // ---- type --------------------------------------------------------------------
 
+export function measureText(font: string, text: string): number {
+  return measureWith(font)(text);
+}
+
 /** Sets `text` to fill `w` × `h` exactly, the way posters do: the type that needs the least squeezing, then stretched the rest. */
 export function setLine(ctx: Canvas2D, text: string, x: number, y: number, w: number, h: number, ink: string | CanvasGradient = BLACK, face?: "fat" | "slim"): void {
   if (!text) return;

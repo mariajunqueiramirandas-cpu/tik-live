@@ -411,10 +411,11 @@ export class Engine implements StageEngine {
         break;
       case "alert": {
         const { kind, name } = message;
-        this.text.alerts.push(kind, name, alertDetail(message), this.time, this.scale);
+        // A gift's sticker is its alert; everything else gets a slip by the character.
+        if (kind !== "gift") this.text.alerts.push(kind, name, alertDetail(message), this.time, this.scale);
         if (kind === "gift") this.character.face.lookAt(0.7, -0.4, this.time + 2.2);
         else this.character.kick(-4);
-        this.whenLoaded(() => this.fx?.alert(kind, name, message.giftName ?? "", message.diamonds ?? 0, this.time));
+        this.whenLoaded(() => this.fx?.alert(kind, name, message.giftName ?? "", message.diamonds ?? 0, this.time, message.count ?? 1));
         break;
       }
       case "segment":
@@ -629,6 +630,8 @@ export class Engine implements StageEngine {
     if (game) this.layers.push(game);
     if (fx) this.layers.push(fx.ahead);
     this.layers.push(text);
+    // A gift's moment covers the HUD; it stays clear of the AI badge.
+    if (fx) this.layers.push(fx.top);
   }
 
   /** Runs now if effects and games are loaded, otherwise once they are. */
@@ -737,8 +740,6 @@ export class Engine implements StageEngine {
       f.secondary[i] = game ? s + (game.colors.get(3 + i) - s) * tint : s;
       f.background[i] = game ? b + (game.colors.get(6 + i) - b) * tint : b;
     }
-    for (let i = 0; i < 3; i++) f.led[i] = f.primary[i] as number;
-    f.push = f.amplitude * 0.8;
     const updates = this.updates;
     for (let i = 0; i < updates.length; i++) (updates[i] as Layer).update(dt, f);
   }

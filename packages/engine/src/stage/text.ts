@@ -117,7 +117,7 @@ export class TextLayer implements Layer {
     this.boss.update(dt, f.t, this.card.bottom(this.upNext.columnHeight), f.game, f.scale);
   }
 
-  draw(): void {
+  draw(f: Frame): void {
     const { ctx } = this;
     ctx.drawSprite(this.chrome.title);
     ctx.drawSprite(this.card.sprite);
@@ -135,7 +135,8 @@ export class TextLayer implements Layer {
     // The disclosure badge is a legal requirement: it's drawn last but one and never hidden.
     ctx.drawSprite(this.chrome.badge);
     this.alerts.forEachSprite(ctx.drawSprite);
-    ctx.drawSprite(this.caption.sprite);
+    // The caption waits while a big gift has the middle of the stage.
+    if (f.cover < 0.5) ctx.drawSprite(this.caption.sprite);
   }
 
   repaint(scale: number): void {

@@ -1,31 +1,36 @@
 import { Spring, SPRINGS } from "../anim/spring";
-import type { Program } from "../gl/gl";
-import { RECT_VERTEX } from "../gl/shaders";
-import { FONT_FAMILY, measureWith, TextSprite } from "../text/sprites";
-import { STAGE_HEIGHT, STAGE_WIDTH } from "./atmosphere";
-import { LASER_FRAGMENT, LASER_VERTEX, RGB_EDGE_FRAGMENT } from "./fx-shaders";
+import { BLACK, fat, ORANGE, paper, PINK, setLine, SKY, splitFountain, YELLOW } from "../text/kit";
+import { measureWith, TextSprite } from "../text/sprites";
+import { STAGE_WIDTH } from "./atmosphere";
 import type { Frame, StageContext } from "./layer";
+import { GOLD_LIGHT, type Tier } from "./stickers";
 
 /** How long each part of hype mode lasts (seconds; 0 = not at all), and how much of it there is. */
 export interface HypeLevel {
-  /** The RGB LED strip around the stage. */
+  /** The LED rings run and change color, and the moving lights go wild. */
   lights: number;
-  /** Laser beams sweeping from the corners. */
-  lasers: number;
   /** "Deal with it" sunglasses dropping onto the host's face. */
   glasses: number;
-  /** Meme stamps slammed onto the stage ("MITOU!", "+1000 DE AURA"). */
+  /** Shouts pasted onto the wall ("MITOU!", "+1000 DE AURA"). */
   stamps: number;
   /** Hitmarkers popping around the host. */
   hits: number;
+  /** The whole wall in gold leaf. Only money does that. */
+  gold: number;
 }
 
-/** Hype by gift tier (giftTier in fx.ts): even a single rose gets lights, sunglasses and a hitmarker or three. */
+/**
+ * Hype by gift tier (giftTier in stickers.ts). Every step brings something
+ * the one below doesn't have, so what a dearer gift gets is plain to see: a
+ * rose lands and the lights answer; a shiny one puts the sunglasses on; a
+ * holographic one gets the wall shouting; gold and up turn the wall to gold.
+ */
 const HYPE: readonly HypeLevel[] = [
-  { lights: 3.5, lasers: 0, glasses: 3, stamps: 1, hits: 3 },
-  { lights: 5.5, lasers: 3.5, glasses: 4.5, stamps: 2, hits: 5 },
-  { lights: 8.5, lasers: 7, glasses: 7, stamps: 3, hits: 9 },
-  { lights: 13, lasers: 12, glasses: 11, stamps: 4, hits: 14 },
+  { lights: 2, glasses: 0, stamps: 0, hits: 0, gold: 0 },
+  { lights: 5, glasses: 4.5, stamps: 1, hits: 3, gold: 0 },
+  { lights: 9, glasses: 8, stamps: 3, hits: 8, gold: 0 },
+  { lights: 16, glasses: 14, stamps: 4, hits: 12, gold: 45 },
+  { lights: 30, glasses: 28, stamps: 4, hits: 16, gold: 120 },
 ];
 
 const STAMP_SLOTS = 4;
@@ -34,15 +39,16 @@ const COMBO_SECONDS = 0.6;
 const COMBO_CAP_SECONDS = 6;
 
 /** Hype mode for a gift of this tier, made bigger by a combo of gifts in a row (ADR-0046). */
-export function hypeFor(tier: 0 | 1 | 2 | 3, combo = 1): HypeLevel {
+export function hypeFor(tier: Tier, combo = 1): HypeLevel {
   const base = HYPE[tier] as HypeLevel;
   const extra = Math.min(COMBO_CAP_SECONDS, Math.max(0, combo - 1) * COMBO_SECONDS);
   return {
     lights: base.lights + extra,
-    lasers: base.lasers > 0 ? base.lasers + extra : combo >= 3 ? 2 + extra : 0,
-    glasses: base.glasses + extra,
+    // Three roses in a row earn the sunglasses, five a shout.
+    glasses: base.glasses > 0 ? base.glasses + extra : combo >= 3 ? 2 + extra : 0,
     stamps: Math.min(STAMP_SLOTS, base.stamps + (combo >= 5 ? 1 : 0)),
     hits: base.hits + Math.min(8, Math.max(0, combo - 1)),
+    gold: base.gold,
   };
 }
 
@@ -65,19 +71,17 @@ export const STAMPS = [
 ] as const;
 const SMALL_STAMPS = 5;
 
-/** Where stamps land: around the character, clear of the caption and the gift banner. */
+/** Where stamps land: on the wall around the host, clear of its face, the moment stage and the caption. */
 const SPOTS: ReadonlyArray<readonly [number, number]> = [
-  [540, 300],
-  [250, 560],
-  [835, 600],
-  [290, 1370],
-  [790, 1530],
+  [215, 560],
+  [865, 600],
+  [300, 1240],
+  [800, 1230],
 ];
 /** During a game: beside and above the smaller character, never on the board. */
 const GAME_SPOTS: ReadonlyArray<readonly [number, number]> = [
-  [540, 150],
-  [215, 330],
-  [865, 340],
+  [230, 380],
+  [850, 390],
 ];
 /** Stamps keep this far inside the stage's edges once they've landed. */
 const STAMP_MARGIN = 24;
@@ -96,16 +100,6 @@ const GLASSES_HEIGHT = GLASSES.length * GLASSES_PIXEL;
 /** How long the sunglasses take to slide down onto the face. */
 const GLASSES_DROP_S = 0.6;
 
-const EDGE = 150;
-const LASERS: ReadonlyArray<{ x: number; y: number; angle: number; speed: number; phase: number }> = [
-  { x: 0, y: STAGE_HEIGHT, angle: -Math.PI / 4, speed: 1.7, phase: 0 },
-  { x: STAGE_WIDTH, y: STAGE_HEIGHT, angle: (-3 * Math.PI) / 4, speed: 1.9, phase: 2.1 },
-  { x: 0, y: 0, angle: Math.PI / 4, speed: 1.3, phase: 4.2 },
-  { x: STAGE_WIDTH, y: 0, angle: (3 * Math.PI) / 4, speed: 1.5, phase: 1.2 },
-];
-const LASER_LENGTH = 2300;
-const LASER_WIDTH = 64;
-
 /** A color around the color wheel (0..1), written into `out`. */
 export function hueRgb(h: number, out: [number, number, number]): [number, number, number] {
   const f = h - Math.floor(h);
@@ -117,21 +111,18 @@ export function hueRgb(h: number, out: [number, number, number]): [number, numbe
 }
 
 /**
- * Hype mode (ADR-0046): what every gift sets off on top of its tier's
- * particles. An RGB LED strip runs around the stage, lasers sweep from the
- * corners, pixel "deal with it" sunglasses slide down onto the host's face
- * and meme stamps slam onto the stage. A bigger gift (or a combo) makes it
- * longer and louder. Part of the effects layer: it updates and draws when
- * that layer does, and allocates nothing per frame.
+ * Hype mode (ADR-0046, ADR-0052): what a gift sets off around its sticker.
+ * The paredão's own LEDs run in every color, pixel "deal with it"
+ * sunglasses slide down onto the host's face and shouts get pasted on the
+ * wall. A bigger gift (or a combo) makes it longer and louder. Part of the
+ * effects layer: it updates and draws when that layer does, and allocates
+ * nothing per frame.
  */
 export class Hype {
-  private readonly edge: Program | null;
-  private readonly laser: Program | null;
   private readonly lights = new Spring(0, SPRINGS.snappy);
   private lightsUntil = -1;
-  private lightsLevel = 0;
-  private readonly lasers = new Spring(0, SPRINGS.gentle);
-  private lasersUntil = -1;
+  private readonly leaf = new Spring(0, SPRINGS.gentle);
+  private goldUntil = -1;
   private readonly tint: [number, number, number] = [0, 0, 0];
 
   private readonly glasses: TextSprite;
@@ -147,7 +138,7 @@ export class Hype {
   private readonly stampH = new Float32Array(STAMP_SLOTS);
   private readonly stampSize = new Float32Array(STAMP_SLOTS);
   private readonly stampTilt = new Float32Array(STAMP_SLOTS);
-  private readonly stampHue = new Float32Array(STAMP_SLOTS);
+  private readonly stampInk = new Uint8Array(STAMP_SLOTS);
   private readonly stampShown = new Uint8Array(STAMP_SLOTS);
   private readonly stampText: string[] = [];
   private nextSlot = 0;
@@ -162,8 +153,6 @@ export class Hype {
     private readonly ctx: StageContext,
     private readonly random: () => number,
   ) {
-    this.edge = ctx.program("rgb-edge", RECT_VERTEX, RGB_EDGE_FRAGMENT);
-    this.laser = ctx.program("laser", LASER_VERTEX, LASER_FRAGMENT);
     this.glasses = new TextSprite(ctx.gl);
     for (let i = 0; i < STAMP_SLOTS; i++) {
       this.stamps.push(new TextSprite(ctx.gl));
@@ -176,12 +165,8 @@ export class Hype {
 
   /** Sets hype mode off (or keeps it going longer): `big` stamps draw from the whole list, not just the small gifts' words. */
   trigger(level: HypeLevel, big: boolean, now: number): void {
-    if (level.lights > 0) {
-      // Brighter for a big gift; a small one never dims lights a big one turned up.
-      this.lightsLevel = Math.max(now < this.lightsUntil ? this.lightsLevel : 0, big ? 1 : 0.7);
-      this.lightsUntil = Math.max(this.lightsUntil, now + level.lights);
-    }
-    if (level.lasers > 0) this.lasersUntil = Math.max(this.lasersUntil, now + level.lasers);
+    this.lightsUntil = Math.max(this.lightsUntil, now + level.lights);
+    if (level.gold > 0) this.goldUntil = Math.max(this.goldUntil, now + level.gold);
     if (level.glasses > 0) {
       // Already on: they stay on longer. Off: they drop again.
       if (now >= this.glassesUntil) this.glassesAt = now;
@@ -199,11 +184,23 @@ export class Hype {
   update(dt: number, f: Frame): void {
     const t = f.t;
     this.game = f.game;
-    // A gentle two-beats-a-second pulse (never a strobe).
-    this.lights.target = t < this.lightsUntil ? this.lightsLevel * (0.82 + 0.18 * Math.sin(t * Math.PI * 4)) : 0;
+    this.lights.target = t < this.lightsUntil ? 1 : 0;
     this.lights.step(dt);
-    this.lasers.target = t < this.lasersUntil ? 1 : 0;
-    this.lasers.step(dt);
+    this.leaf.target = t < this.goldUntil ? 1 : 0;
+    this.leaf.step(dt);
+    const on01 = Math.max(0, Math.min(1, this.lights.value));
+    const gold = Math.max(0, Math.min(1, this.leaf.value));
+    f.gold = gold;
+    f.party = Math.max(f.bass * 0.5, on01);
+    f.ledRun = on01 > 0.02 ? 9 : 0;
+    f.ledLevel = 0.5 + 0.3 * f.bass + 0.5 * on01;
+    // The rings go round the color wheel during a gift, and stay gold while the wall is.
+    const wheel = hueRgb(t * 0.45, this.tint);
+    for (let i = 0; i < 3; i++) {
+      const own = f.primary[i] as number;
+      const lit = own + ((wheel[i] as number) - own) * on01;
+      f.led[i] = lit + ((GOLD_LIGHT[i] as number) - lit) * gold;
+    }
 
     // The sunglasses slide down onto the eyes (or the middle of a voice line) and stay there.
     const g = this.glasses;
@@ -244,37 +241,6 @@ export class Hype {
     }
   }
 
-  /** The lights and lasers, added to what's below them. */
-  drawLights(f: Frame): void {
-    const amount = this.lights.value;
-    const beams = this.lasers.value;
-    if (amount < 0.003 && beams < 0.003) return;
-    const gl = this.ctx.gl.gl;
-    gl.blendFunc(gl.ONE, gl.ONE);
-    if (this.edge && amount >= 0.003) {
-      const edge = this.edge.use().v2("u_res", STAGE_WIDTH, STAGE_HEIGHT).f("u_time", f.t).f("u_amount", amount);
-      edge.v4("u_rect", 0, 0, STAGE_WIDTH, EDGE);
-      this.ctx.quad.draw();
-      edge.v4("u_rect", 0, STAGE_HEIGHT - EDGE, STAGE_WIDTH, EDGE);
-      this.ctx.quad.draw();
-      edge.v4("u_rect", 0, EDGE, EDGE, STAGE_HEIGHT - 2 * EDGE);
-      this.ctx.quad.draw();
-      edge.v4("u_rect", STAGE_WIDTH - EDGE, EDGE, EDGE, STAGE_HEIGHT - 2 * EDGE);
-      this.ctx.quad.draw();
-    }
-    if (this.laser && beams >= 0.003) {
-      const laser = this.laser.use().v2("u_res", STAGE_WIDTH, STAGE_HEIGHT).v2("u_size", LASER_LENGTH, LASER_WIDTH).f("u_amount", beams * 0.85);
-      for (let i = 0; i < LASERS.length; i++) {
-        const beam = LASERS[i] as (typeof LASERS)[number];
-        const angle = beam.angle + Math.sin(f.t * beam.speed + beam.phase) * 0.55;
-        const tint = hueRgb(f.t * 0.3 + i * 0.25, this.tint);
-        laser.v2("u_origin", beam.x, beam.y).v2("u_dir", Math.cos(angle), Math.sin(angle)).v3("u_color", tint[0], tint[1], tint[2]);
-        this.ctx.quad.draw();
-      }
-    }
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  }
-
   drawGlasses(): void {
     this.ctx.drawSprite(this.glasses);
   }
@@ -284,10 +250,10 @@ export class Hype {
   }
 
   /** What's on right now (tests and the lab). */
-  get active(): { lights: boolean; lasers: boolean; glasses: boolean; stamps: number } {
+  get active(): { lights: boolean; gold: boolean; glasses: boolean; stamps: number } {
     let stamps = 0;
     for (let i = 0; i < STAMP_SLOTS; i++) if ((this.stampAt[i] as number) >= 0) stamps++;
-    return { lights: this.lights.target > 0, lasers: this.lasers.target > 0, glasses: this.glasses.opacity.target > 0, stamps };
+    return { lights: this.lights.target > 0, gold: this.leaf.target > 0, glasses: this.glasses.opacity.target > 0, stamps };
   }
 
   private stamp(big: boolean, at: number): void {
@@ -298,13 +264,13 @@ export class Hype {
     const spot = spots[this.nextSpot++ % spots.length] as readonly [number, number];
     this.stampText[i] = text;
     // Smaller beside a game board, where there's less room.
-    this.stampSize[i] = (big ? 92 : 76) * (this.game > 0.5 ? 0.68 : 1);
-    this.stampTilt[i] = (this.random() - 0.5) * 0.5;
-    this.stampHue[i] = this.random();
+    this.stampSize[i] = (big ? 104 : 84) * (this.game > 0.5 ? 0.62 : 1);
+    this.stampTilt[i] = (this.random() - 0.5) * 0.3;
+    this.stampInk[i] = this.nextSpot % 4;
     this.stampX[i] = spot[0] + (this.random() - 0.5) * 60;
     this.stampY[i] = spot[1] + (this.random() - 0.5) * 50;
     this.stampAt[i] = at;
-    this.stampUntil[i] = at + (big ? 1.6 : 1.3);
+    this.stampUntil[i] = at + (big ? 3.4 : 2);
     this.stampShown[i] = 0;
     (this.stamps[i] as TextSprite).opacity.snap(0);
     this.paintStamp(i, this.scale);
@@ -317,36 +283,23 @@ export class Hype {
     const text = this.stampText[i] as string;
     const size = this.stampSize[i] as number;
     const tilt = this.stampTilt[i] as number;
-    const hue = this.stampHue[i] as number;
-    const font = `800 ${size}px ${FONT_FAMILY}`;
-    const w = Math.min(980, measureWith(font)(text) + size * 0.5);
-    const h = size * 1.35;
+    const ink = this.stampInk[i] as number;
+    const w = Math.min(400, measureWith(fat(size))(text) * 0.86 + size * 0.5);
+    const h = size * 1.12;
     const cos = Math.abs(Math.cos(tilt));
     const sin = Math.abs(Math.sin(tilt));
-    const bw = w * cos + h * sin;
-    const bh = w * sin + h * cos;
+    const margin = 16;
+    const bw = w * cos + h * sin + margin * 2;
+    const bh = w * sin + h * cos + margin * 2;
     this.stampW[i] = bw;
     this.stampH[i] = bh;
-    const rgb: [number, number, number] = [0, 0, 0];
     (this.stamps[i] as TextSprite).draw(bw, bh, scale, (ctx) => {
       ctx.translate(bw / 2, bh / 2);
       ctx.rotate(tilt);
-      ctx.font = font;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.lineJoin = "round";
-      ctx.lineWidth = size * 0.17;
-      ctx.strokeStyle = "#0B0420";
-      ctx.strokeText(text, 0, 0, w - size * 0.3);
-      const rainbow = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
-      for (let k = 0; k <= 6; k++) {
-        hueRgb(hue + k / 6, rgb);
-        rainbow.addColorStop(k / 6, `rgb(${Math.round(rgb[0] * 255)},${Math.round(rgb[1] * 255)},${Math.round(rgb[2] * 255)})`);
-      }
-      ctx.shadowColor = "rgba(255,255,255,0.55)";
-      ctx.shadowBlur = size * 0.2;
-      ctx.fillStyle = rainbow;
-      ctx.fillText(text, 0, 0, w - size * 0.3);
+      ctx.translate(-w / 2, -h / 2);
+      const sheet = ink === 0 ? YELLOW : ink === 1 ? PINK : ink === 2 ? SKY : splitFountain(ctx, 0, 0, w, h, [PINK, ORANGE, YELLOW]);
+      paper(ctx, 0, 0, w, h, sheet, { seed: 200 + i, torn: true });
+      setLine(ctx, text, size * 0.2, h * 0.24, w - size * 0.4, h * 0.52, BLACK);
     });
   }
 

@@ -71,6 +71,8 @@ export class Frame {
   readonly led: Rgb = [1, 1, 1];
   ledLevel = 0.6;
   ledRun = 0;
+  /** 0..1: a big gift has the middle of the stage; the caption waits. */
+  cover = 0;
   /** 0..1: the wall in gold leaf, for the biggest gifts. */
   gold = 0;
   /** 1 = orb, 0 = voice line. */

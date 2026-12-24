@@ -197,18 +197,6 @@ void main() {
   o = vec4(col * body, alpha) * u_level.w;
 }`;
 
-export const GLOW_DOT_FRAGMENT = /* glsl */ `#version 300 es
-precision mediump float;
-in vec2 v_uv;
-in float v_alpha;
-out vec4 o;
-uniform vec3 u_color;
-void main() {
-  float d = length(v_uv) * 2.0;
-  float a = (smoothstep(0.35, 0.0, d) + smoothstep(1.0, 0.0, d) * 0.35) * v_alpha;
-  o = vec4(u_color * a, a);
-}`;
-
 export const ORB_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 v_uv;
