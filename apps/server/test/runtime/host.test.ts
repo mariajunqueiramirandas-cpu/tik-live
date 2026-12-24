@@ -256,8 +256,8 @@ describe("ClaudeHost", () => {
     });
     const out = await collect(host);
     expect(out).toHaveLength(BEAT_SENTENCES + 1);
-    // Cut off before the API reported output: estimated from the 3 sentences streamed (81 characters).
-    expect(usage).toEqual([{ kind: "turn", source: "host", model: "claude-haiku-5-5", inputTokens: 40, cacheReadTokens: 2_000, cacheWriteTokens: 300, outputTokens: 27 }]);
+    // Cut off before the API reported output: estimated from the 4 pieces streamed (a sentence is out once the next piece shows no tag follows it).
+    expect(usage).toEqual([{ kind: "turn", source: "host", model: "claude-haiku-5-5", inputTokens: 40, cacheReadTokens: 2_000, cacheWriteTokens: 300, outputTokens: 36 }]);
     expect(host.contextStats()).toEqual({ tokens: 2_340, cachedPct: 85 });
   });
 

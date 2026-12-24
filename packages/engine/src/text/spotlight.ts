@@ -1,4 +1,4 @@
-import type { Challenge, GoalKind, GoalView, LeaderBoard, LeaderRow, PerksCard, SupportCard } from "@tik-live/shared";
+import { type Challenge, clip, type GoalKind, type GoalView, type LeaderBoard, type LeaderRow, type PerksCard, type SupportCard } from "@tik-live/shared";
 import { Spring, SPRINGS } from "../anim/spring";
 import type { Gl } from "../gl/gl";
 import {
@@ -86,6 +86,11 @@ function bob(sprite: TextSprite, now: number, since: number, amount = 4): void {
 
 const HOOK = { label: "ACABOU DE CHEGAR?", tab: 52 };
 
+/** Who wrote the message on the banner. */
+export function messageTab(by: string): string {
+  return `${clip(by, 20).toUpperCase()} DISSE`;
+}
+
 /** Splits a long call in two lines as even as its words allow. */
 function balanced(text: string): string[] {
   const middle = text.length / 2;
@@ -97,19 +102,22 @@ function balanced(text: string): string[] {
 /**
  * A big, bright call to people scrolling past (ADR-0037), under a tab that
  * speaks to them ("ACABOU DE CHEGAR?"). Long calls wrap to two lines
- * instead of being cut.
+ * instead of being cut. The host can put what a viewer wrote here too
+ * (ADR-0056): then the tab says who.
  */
 export class HookBanner {
   readonly sprite: TextSprite;
   private text: string | null = null;
+  private label = HOOK.label;
   private shownAt = 0;
 
   constructor(gl: Gl) {
     this.sprite = new TextSprite(gl);
   }
 
-  set(text: string | null, now: number, scale: number): void {
+  set(text: string | null, now: number, scale: number, by?: string): void {
     this.text = text;
+    if (text) this.label = by ? messageTab(by) : HOOK.label;
     if (!text) {
       this.sprite.opacity.target = 0;
       return;
@@ -156,14 +164,14 @@ export class HookBanner {
       lines.forEach((line, i) => setLine(ctx, line, 28, top + i * (lineH + gap), room, lineH, BLACK));
       // The tab on top, speaking to whoever just arrived.
       const label = slim(40);
-      const labelW = measureWith(label)(HOOK.label) + 36;
+      const labelW = measureWith(label)(this.label) + 36;
       ctx.save();
       ctx.translate(26 + labelW / 2, HOOK.tab / 2);
       ctx.rotate(-0.022);
       paper(ctx, -labelW / 2, -HOOK.tab / 2, labelW, HOOK.tab, BLACK, { seed: 92, flat: true });
       ctx.font = label;
       ctx.fillStyle = WHITE;
-      ctx.fillText(HOOK.label, -labelW / 2 + 18, 17);
+      ctx.fillText(this.label, -labelW / 2 + 18, 17);
       ctx.restore();
     });
   }

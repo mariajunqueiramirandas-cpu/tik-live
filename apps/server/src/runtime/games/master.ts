@@ -253,6 +253,7 @@ export class GameMaster {
   private dirty = false;
   private publishedAt = 0;
   private endedAt = -Infinity;
+  private latestKind: GameKind | null = null;
   /** Rounds played this stream, so games don't repeat themselves. */
   private played: RoundContent[] = [];
   private readonly now: () => number;
@@ -270,6 +271,11 @@ export class GameMaster {
   /** When the last game ended (for spacing out segment games). */
   lastEndedAt(): number {
     return this.endedAt;
+  }
+
+  /** The game played last, or on now. */
+  lastKind(): GameKind | null {
+    return this.latestKind;
   }
 
   source(): GameSource | null {
@@ -295,6 +301,7 @@ export class GameMaster {
     this.game = game;
     this.cues = [];
     const kind = config.kind;
+    this.latestKind = kind;
     if (isGenerated(kind)) {
       game.readyAt = now;
     } else {

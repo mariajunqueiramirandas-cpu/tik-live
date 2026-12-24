@@ -60,6 +60,7 @@ interface Pending {
   abort: AbortController;
   stillFits: (() => boolean) | undefined;
   onStale: (() => void) | undefined;
+  onAir: (() => void) | undefined;
 }
 
 /** A line that was taken off the queue before it aired. */
@@ -85,6 +86,10 @@ export interface EnqueueOptions {
   stillFits?: () => boolean;
   /** The line was dropped because it no longer fit. */
   onStale?: () => void;
+  /** Words the line puts on stage besides its caption: the safety gate judges them together (ADR-0056). */
+  onScreen?: string;
+  /** The line is going on stage now. */
+  onAir?: () => void;
 }
 
 export interface SpeechPipelineEvents {
@@ -155,9 +160,10 @@ export class SpeechPipeline {
       abort,
       stillFits: options.stillFits,
       onStale: options.onStale,
+      onAir: options.onAir,
       prepared: Promise.resolve(null),
     };
-    pending.prepared = this.prepare(utterance, operator, options.meta, options.context, abort.signal).then((cue) => {
+    pending.prepared = this.prepare(utterance, operator, options.meta, options.context, options.onScreen, abort.signal).then((cue) => {
       pending.ready = cue;
       return cue;
     });
@@ -251,11 +257,11 @@ export class SpeechPipeline {
     return cut;
   }
 
-  private async prepare(utterance: Utterance, trusted: boolean, meta: CueMeta | undefined, context: string | undefined, signal: AbortSignal): Promise<SpeechCue | null> {
+  private async prepare(utterance: Utterance, trusted: boolean, meta: CueMeta | undefined, context: string | undefined, onScreen: string | undefined, signal: AbortSignal): Promise<SpeechCue | null> {
     const id = randomUUID();
     const tts = this.tts;
     const [verdict, audio] = await Promise.all([
-      trusted ? Promise.resolve({ safe: true as const }) : this.safety.check(utterance.text, context),
+      trusted ? Promise.resolve({ safe: true as const }) : this.safety.check(onScreen ? `${utterance.text} (${onScreen})` : utterance.text, context),
       tts.synthesize(utterance.text, utterance.emotion, signal).catch((err: unknown) => {
         if (!signal.aborted) {
           this.events.log?.warn("TTS failed; falling back to captions", err);
@@ -305,6 +311,7 @@ export class SpeechPipeline {
           continue;
         }
         this.current = cue;
+        next.onAir?.();
         // The next line is often ready already: let the stage load it now.
         const upcoming = this.queue[0]?.ready;
         if (upcoming?.audio) this.output.prefetch?.(upcoming);

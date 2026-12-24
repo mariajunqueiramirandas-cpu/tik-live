@@ -120,7 +120,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private readonly lastLeaders = new Map<LeaderBoard, { rows: LeaderRow[]; windowMin: number }>();
   private lastVote: VoteView | null = null;
   private lastSupport: SupportCard | null = null;
-  private lastHook: string | null = null;
+  private lastHook: { text: string; by?: string } | null = null;
   private lastPerks: PerksCard | null = null;
   /** What gifts are changing and when it was sent, so a stage that connects gets what is left of each (ADR-0054). */
   private lastPowers: { powers: GiftPowers; at: number } | null = null;
@@ -168,7 +168,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
     for (const [board, last] of this.lastLeaders) if (last.rows.length) this.sendTo(peer, { t: "leaders", board, ...last });
     if (this.lastVote) this.sendTo(peer, { t: "vote", vote: this.lastVote });
     if (this.lastSupport) this.sendTo(peer, { t: "support", card: this.lastSupport });
-    if (this.lastHook) this.sendTo(peer, { t: "hook", text: this.lastHook });
+    if (this.lastHook) this.sendTo(peer, { t: "hook", ...this.lastHook });
     if (this.lastPerks) this.sendTo(peer, { t: "perks", card: this.lastPerks });
     if (this.lastTicker) this.sendTo(peer, { t: "ticker", ticker: this.lastTicker });
     if (this.lastBoss && this.lastBoss.endsAt > this.now()) {
@@ -443,9 +443,9 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.broadcast({ t: "vote", vote });
   }
 
-  hook(text: string | null): void {
-    this.lastHook = text;
-    this.broadcast({ t: "hook", text });
+  hook(text: string | null, by?: string): void {
+    this.lastHook = text === null ? null : { text, ...(by ? { by } : {}) };
+    this.broadcast({ t: "hook", text, ...(text !== null && by ? { by } : {}) });
   }
 
   fanLevel(name: string, level: number): void {

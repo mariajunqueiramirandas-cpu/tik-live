@@ -4,7 +4,7 @@ import type { ViewerMemory } from "./memory";
 import { displayName } from "./prompt";
 
 /** Why one of the host's own lines never made it to air. */
-export type UnsaidReason = "cut" | "blocked" | "skipped" | "repeat" | "stale";
+export type UnsaidReason = "cut" | "blocked" | "skipped" | "repeat" | "stale" | "closed";
 
 /** The reply a turn commits when the host chose to stay quiet: it saw that room, so the next turn doesn't show it again. */
 export const PASS = "[pass]";
@@ -75,6 +75,7 @@ const UNSAID_WHY: Record<UnsaidReason, string> = {
   skipped: "skipped by the channel owner",
   repeat: "you'd said this already, so it was dropped",
   stale: "its moment had passed by the time it was ready",
+  closed: "never aired, and what it announced didn't happen: that control wasn't open",
 };
 
 export interface ConversationOptions {
@@ -178,9 +179,21 @@ export class Conversation {
     const from = this.exchanges.findIndex((exchange) => exchange.ids.includes(id));
     if (from === -1) return false;
     return this.exchanges.slice(from).some((exchange) => {
-      const reply = ` ${spoken(exchange.reply)} `;
+      const reply = ` ${spoken(spokenLine(exchange.reply))} `;
       return forms.some((form) => reply.includes(` ${form} `));
     });
+  }
+
+  /** The viewer message the model knows as `e<id>`, if it's one it can read (ADR-0056). */
+  message(id: number, draft?: Draft): LiveEvent | undefined {
+    if (!this.seen.has(id) && !draft?.shown.has(id)) return undefined;
+    const pending = this.pending.find((item) => item.id === id)?.entry;
+    if (pending?.kind === "viewer") return pending.event;
+    // Only the last few rooms: an older message isn't what anyone is talking about.
+    for (const exchange of this.exchanges.slice(-6)) {
+      for (const entry of exchange.entries) if (entry.kind === "viewer" && this.ids.get(entry.event) === id) return entry.event;
+    }
+    return undefined;
   }
 
   /** Moments waiting for the next turn. */
@@ -339,7 +352,7 @@ export class Conversation {
         if (entry.kind === "viewer") {
           const who = name(entry.event.viewer);
           recap.viewers = [...recap.viewers.filter((v) => v !== who), who];
-          if (entry.event.kind === "question") recap.questions = [...recap.questions, `${who}: ${clip(entry.event.text, RECAP_MAX.text)}`].slice(-RECAP_MAX.questions);
+          if (entry.event.kind === "question") recap.questions = [...recap.questions, `${who}: ${clip(unbracketed(entry.event.text), RECAP_MAX.text)}`].slice(-RECAP_MAX.questions);
         } else if (entry.kind === "support" && entry.event.kind === "gift") {
           const who = name(entry.event.viewer);
           const key = `${who}\u0000${entry.event.giftName}`;
@@ -380,16 +393,16 @@ export class Conversation {
   private renderEvent(id: number, event: Extract<RoomEntry, { event: LiveEvent }>["event"], described: Map<string, string>): string {
     const viewer = event.viewer;
     const about = this.options.memory.describe(viewer.id);
-    let who = `id="e${id}" from="${attr(displayName(viewer, this.options.blocklist()))}"`;
+    let who = `id="e${id}" from="${attr(unbracketed(displayName(viewer, this.options.blocklist())))}"`;
     if (this.described.get(viewer.id) !== about && described.get(viewer.id) !== about) {
       who += ` about="${attr(about)}"`;
       described.set(viewer.id, about);
     }
     switch (event.kind) {
       case "chat":
-        return `<chat ${who}>${escapeForPrompt(event.text)}</chat>`;
+        return `<chat ${who}>${viewerText(event.text)}</chat>`;
       case "question":
-        return `<question ${who}>${escapeForPrompt(event.text)}</question>`;
+        return `<question ${who}>${viewerText(event.text)}</question>`;
       case "gift":
         return `<gift ${who} gift="${attr(event.giftName)}" count="${event.count}" diamonds="${event.diamonds}"/>`;
       case "follow":
@@ -429,9 +442,9 @@ function renderRecap(recap: Recap): string {
   return `<earlier turns="${recap.turns}">\n${escapeForPrompt(lines.join("\n") || "Nothing worth keeping.")}\n</earlier>`;
 }
 
-/** A line of a reply as it was spoken: without its emotion and effect tags. */
+/** A reply as it was spoken: without its emotion, effect and control tags. */
 function spokenLine(line: string): string {
-  return line.replace(/\[[a-z_]+\]\s*/gi, "").replace(/\s{2,}/g, " ").trim();
+  return line.replace(/\[[^\]]*\]\s*/g, "").replace(/\s{2,}/g, " ").trim();
 }
 
 /** Words only, lowercase, one space apart: how a name is matched against what the host said. */
@@ -441,6 +454,15 @@ function spoken(text: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+
+/** Brackets are how the host writes its tags (ADR-0056): a viewer's never look like one, so there's none to copy. */
+function unbracketed(text: string): string {
+  return text.replace(/[[［【]/g, "(").replace(/[\]］】]/g, ")");
+}
+
+function viewerText(text: string): string {
+  return escapeForPrompt(unbracketed(text));
 }
 
 function attr(value: string | number): string {

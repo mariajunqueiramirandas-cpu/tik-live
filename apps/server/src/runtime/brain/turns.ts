@@ -7,6 +7,8 @@ import { asksForShoutout } from "../safety/sounds";
 import type { CueMeta, SpeechPipeline } from "../voice/pipeline";
 import type { Chronicler } from "./chronicle";
 import { Conversation, PASS, type Draft, type UnsaidReason } from "./conversation";
+import { ANNOUNCED, type ControlName, type HostControl } from "./control-tags";
+import type { ReadyControl } from "./controls";
 import type { HostActions, HostBrain } from "./host";
 import type { HostFacts } from "./host-facts";
 import type { ViewerMemory } from "./memory";
@@ -63,6 +65,10 @@ export interface TurnEngineOptions {
   /** What the host has said about itself on this channel; the conversation's head carries it. */
   hostFacts?: HostFacts;
   actions?: HostActions;
+  /** Decides on what the host asks the show to do (ADR-0056): ready to go with its line, or null. Unset: nothing is open. */
+  controls?(control: NonNullable<Utterance["control"]>, offered: readonly ControlName[], message: (id: number) => LiveEvent | undefined): ReadyControl | null;
+  /** Reviews words for the stage that came without a line to go with. */
+  reviewOnScreen?(text: string): Promise<boolean>;
   /** How the last stream went, for the first turn of this one. */
   lastStream?: string;
   /** When to fold the conversation, and how many turns to keep word for word (tests shrink it). */
@@ -122,6 +128,11 @@ export class TurnEngine {
     return this.current?.kind ?? null;
   }
 
+  /** The conversation opens with how the last stream went. */
+  get recallsLastStream(): boolean {
+    return this.lastStream !== "";
+  }
+
   /** The show summary so far (from the chronicler). */
   get showSummary(): string {
     return this.summary;
@@ -167,28 +178,72 @@ export class TurnEngine {
     let emotion: Emotion | undefined;
     let error: unknown;
     let more = false;
-    const actions: HostActions = { ...this.options.actions, keepThread: () => (more = true) };
+    // Something the host announced can't happen: that line and the rest of the turn, which builds on it, don't air.
+    let fell = false;
+    let announced: { done: boolean } | null = null;
+    const closed: string[] = [];
+    let asked = false;
+    /** A gift's thank-you always airs (ADR-0046): a tag in it that does nothing is just left out. */
+    const promises = (name: ControlName) => ANNOUNCED.has(name) && !plan.items.some((item) => item.event.kind === "gift");
+    /** One control a turn: the first. */
+    const ask = (control: NonNullable<Utterance["control"]>): ReadyControl | null => {
+      const ready = asked ? null : (this.options.controls?.(control, plan.controls ?? [], (id) => this.conversation.message(id, draft)) ?? null);
+      asked = true;
+      return ready;
+    };
+    const actions: HostActions = {
+      ...this.options.actions,
+      keepThread: () => (more = true),
+      control: (control) => {
+        const ready = ask(control);
+        if (ready) void this.runBare(ready);
+        else if (promises(control.name)) {
+          fell = true;
+          this.unsaid("closed", speech.drop((meta) => meta?.turnId === turnId));
+        }
+      },
+    };
     const stillFits = () => stillTrue?.() !== false && !(LOOSE.has(plan.kind) && this.now() - startedAt > STALE_LINE_MS);
     try {
       for await (const utterance of host.generate(request, abort.signal, actions)) {
         if (abort.signal.aborted) break;
         const text = withoutRefs(utterance.text);
         if (!/[\p{L}\p{N}]/u.test(text)) continue;
-        if (plan.kind !== "game" && this.isRepeat(text, persona)) {
+        const announces = utterance.control !== undefined && promises(utterance.control.name);
+        if (!fell && plan.kind !== "game" && this.isRepeat(text, persona)) {
           repeats.push(text);
+          if (announces) fell = true;
+          continue;
+        }
+        const control = utterance.control && !fell ? ask(utterance.control) : null;
+        if (announces && !control) fell = true;
+        if (fell) {
+          closed.push(text);
           continue;
         }
         const line: Utterance = { ...utterance, text };
         const context = moderationContext(plan, said);
+        // What comes after an announcement only makes sense if it happened (its line may be blocked, dropped or too late).
+        const before: { done: boolean } | null = announced;
+        const doing = control?.announced ? { done: false } : null;
+        if (doing) announced = doing;
+        const fits = () => before?.done !== false && stillFits() && (!doing || control?.stillOpen() === true);
         const meta: CueMeta = { turnId, turnKind: plan.kind, originAt, first: said.length === 0, startedAt, writtenAt: this.now(), ...(said.length < plan.items.length ? { keep: true } : {}) };
         speech.enqueue(line, {
           meta,
-          stillFits,
-          onStale: () => this.unsaid("stale", [{ text, meta }]),
+          stillFits: fits,
+          onStale: () => this.unsaid(stillFits() ? "closed" : "stale", [{ text, meta }]),
+          ...(control?.onScreen ? { onScreen: control.onScreen } : {}),
+          ...(control ? {
+                onAir: () => {
+                  const done = control.run();
+                  if (doing) doing.done = done;
+                },
+              } : {}),
           ...(context ? { context } : {}),
         });
         this.remember(text);
-        reply.push(transcriptLine(line, emotion));
+        reply.push(transcriptLine(line, emotion, control !== null));
         emotion = line.emotion;
         said.push(text);
       }
@@ -209,6 +264,7 @@ export class TurnEngine {
     }
     const at = this.now();
     if (repeats.length) this.conversation.add({ at, kind: "unsaid", why: "repeat", lines: repeats });
+    if (closed.length) this.conversation.add({ at, kind: "unsaid", why: "closed", lines: closed });
     // Even a failed or interrupted turn commits what it got out: those lines are on their way to air. A turn that
     // finished in silence ([pass], or only lines it had said already) read its room too: left uncommitted, the next
     // turn would show those messages again as new, and the host would answer them late.
@@ -220,6 +276,12 @@ export class TurnEngine {
     if (error !== undefined) return { ok: false, error, scrolledBy };
     const thread = more && !abort.signal.aborted ? said.at(-1) : undefined;
     return { ok: true, lines: said.length, scrolledBy, ...(thread ? { thread } : {}) };
+  }
+
+  /** A control with no line of its own happens as soon as its words, if it has any, have passed. */
+  private async runBare(control: ReadyControl): Promise<void> {
+    if (control.onScreen && !(await (this.options.reviewOnScreen?.(control.onScreen) ?? Promise.resolve(false)).catch(() => false))) return;
+    control.run();
   }
 
   /** The host's own lines that never aired go into the next room, so it doesn't build on them. */
@@ -428,11 +490,18 @@ function withoutRefs(text: string): string {
     .trim();
 }
 
-/** A line as it goes in the transcript: the emotion tag when it changes, effects after the words. */
-function transcriptLine(line: Utterance, previous: Emotion | undefined): string {
+/** A line as it goes in the transcript: the emotion tag when it changes, effects and the control it used after the words. */
+function transcriptLine(line: Utterance, previous: Emotion | undefined, used: boolean): string {
   const tag = line.emotion !== (previous ?? "neutral") ? `[${line.emotion}] ` : "";
   const fx = line.fx?.length ? ` ${line.fx.map((effect) => `[${effect}]`).join(" ")}` : "";
-  return `${tag}${line.text}${fx}`;
+  return `${tag}${line.text}${fx}${used && line.control ? ` ${tagOf(line.control)}` : ""}`;
+}
+
+/** A control as the host wrote it, so it sees what it already did. */
+function tagOf(control: NonNullable<Utterance["control"]>): string {
+  const { name, ...rest } = control as HostControl;
+  const value = "options" in rest ? [rest.title, ...rest.options].join(" | ") : "id" in rest ? `e${rest.id}` : Object.values(rest).join(" ");
+  return value ? `[${name}: ${value}]` : `[${name}]`;
 }
 
 function normalize(text: string): string {

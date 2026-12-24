@@ -5,6 +5,7 @@ import { THINKING_OFF_MODELS } from "../safety/gate";
 import type { UsageReport } from "../usage";
 import { PLAY_MUSIC_TOOL, PLAY_MUSIC_TOOL_NAME, readMusicCall } from "./music-tool";
 import { beatSentences, buildSystemPrompt, displayName, type BriefLayout, type TurnRequest } from "./prompt";
+import { controlTag } from "./control-tags";
 import { asksForMore, effectTags, SentenceSplitter, toUtterance, type Emotion, type Utterance } from "./sentences";
 
 /** Things the host can do besides talking. */
@@ -13,6 +14,8 @@ export interface HostActions {
   playMusic?(track: MusicTrack): void;
   /** The host has more to say on this and would like the floor again ([more], ADR-0051). */
   keepThread?(): void;
+  /** A control tag that came with no words of its own (ADR-0056). */
+  control?(control: NonNullable<Utterance["control"]>): void;
 }
 
 /** How big the conversation is and how much of it came from the prompt cache, over recent turns. */
@@ -252,6 +255,8 @@ export class ClaudeHost implements HostBrain {
         if (asksForMore(sentence)) actions.keepThread?.();
         const utterance = toUtterance(sentence, emotion);
         if (!utterance) {
+          const control = controlTag(sentence);
+          if (control) actions.control?.(control);
           orphanFx = [...orphanFx, ...effectTags(sentence)].slice(0, 2);
           continue;
         }

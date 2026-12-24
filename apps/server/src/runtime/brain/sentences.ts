@@ -1,4 +1,5 @@
 import { EFFECTS, EMOTIONS, type Effect, type Emotion } from "@tik-live/shared";
+import { type ControlName, controlTag, type HostControl, isControlName, TAG_MAX } from "./control-tags";
 
 export { EMOTIONS, type Emotion };
 
@@ -7,6 +8,8 @@ export interface Utterance {
   emotion: Emotion;
   /** Reactions cued in the line with tags like [confetti]; played when it starts. */
   fx?: Effect[];
+  /** Something the host wants the show to do, asked for in this line (ADR-0056). */
+  control?: HostControl | { name: ControlName; unreadable: true };
 }
 
 const MAX_FX_PER_LINE = 2;
@@ -38,7 +41,7 @@ export class SentenceSplitter {
   }
 
   flush(): string[] {
-    const rest = `${this.carry} ${this.buffer}`.trim();
+    const rest = `${this.carry} ${this.buffer.trim()}`.trim();
     this.buffer = "";
     this.carry = "";
     return rest ? [rest] : [];
@@ -56,8 +59,9 @@ export class SentenceSplitter {
   }
 
   /**
-   * Effect tags right after a sentence ("What a gift! [confetti]") belong to
-   * it. Emotion tags there start the next sentence, so only effects are kept.
+   * Effect and control tags right after a sentence ("What a gift! [confetti]",
+   * "Bora votar! [vote: ...]") belong to it. Emotion tags there start the next
+   * sentence, so they're left alone.
    * Returns -1 while a tag is still arriving.
    */
   private withTrailingEffects(end: number): number {
@@ -65,10 +69,11 @@ export class SentenceSplitter {
     let at = end;
     for (;;) {
       const rest = text.slice(at);
-      const tag = rest.match(/^\s*\[([a-z]*)(\])?/i);
-      if (!tag) return at;
-      if (!tag[2]) return tag[0].length === rest.length ? -1 : at; // "[conf" mid-stream: wait
-      if (!(EFFECTS as readonly string[]).includes((tag[1] ?? "").toLowerCase())) return at;
+      const tag = rest.match(/^\s*\[([a-z]*)(\s*:[^\]\n]*)?(\])?/i);
+      if (!tag) return /^\s*$/.test(rest) ? -1 : at; // the next token may be a tag: it's a moment away
+      if (!tag[3]) return tag[0].length === rest.length && tag[0].length <= TAG_MAX ? -1 : at; // "[conf" mid-stream: wait
+      const name = (tag[1] ?? "").toLowerCase();
+      if (!(EFFECTS as readonly string[]).includes(name) && !isControlName(name)) return at;
       at += tag[0].length;
       if (at >= text.length) return -1; // more tags (or the next sentence) may follow
     }
@@ -80,6 +85,13 @@ export class SentenceSplitter {
     for (let i = 0; i < text.length; i++) {
       const ch = text[i];
       if (ch === "\n") return i + 1;
+      // A question inside a tag ("[vote: Pizza ou hambúrguer? | ...]") doesn't end the sentence around it.
+      if (ch === "[") {
+        const close = text.slice(i, i + TAG_MAX).search(/[\]\n]/);
+        if (close === -1 && text.length - i < TAG_MAX) return -1;
+        if (close !== -1 && text[i + close] === "]") i += close;
+        continue;
+      }
       if (ch !== "." && ch !== "!" && ch !== "?" && ch !== "…") continue;
       let end = i + 1;
       while (end < text.length && /[.!?…"'”’)\]]/.test(text[end] as string)) end++;
@@ -127,8 +139,10 @@ export function toUtterance(raw: string, fallback: Emotion = "neutral"): Utteran
     if ((EMOTIONS as readonly string[]).includes(candidate)) emotion = candidate;
   }
   const fx = effectTags(raw);
+  const control = controlTag(raw);
   const text = raw
     .replace(/\[[^\]]*\]/g, " ") // emotion tags and any other bracketed directions
+    .replace(/\[[a-z]+\s*:[^\]]*$/i, " ") // a tag the reply ended in the middle of
     .replace(/(\*\*|__)(.+?)\1/g, "$2") // **bold** keeps its words
     .replace(/\*[^*]+\*/g, " ") // *laughs*
     .replace(/[*_#`>|~]/g, " ")
@@ -137,5 +151,5 @@ export function toUtterance(raw: string, fallback: Emotion = "neutral"): Utteran
     .replace(/\s+([,.!?;:])/g, "$1") // "Joe 🎮, hi" -> "Joe, hi"
     .trim();
   if (!/[\p{L}\p{N}]/u.test(text)) return undefined;
-  return fx.length ? { text, emotion, fx } : { text, emotion };
+  return { text, emotion, ...(fx.length ? { fx } : {}), ...(control ? { control } : {}) };
 }

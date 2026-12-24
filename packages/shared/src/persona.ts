@@ -137,6 +137,12 @@ export const personaSchema = z.object({
   /** Every few minutes a challenge for the room: a like rush, a comment rush or a free raffle (ADR-0040). On when unset. */
   challenges: z.boolean().optional(),
   /**
+   * The host has a hand on its own show (ADR-0056): how it opens, quick
+   * votes, games and challenges, a viewer's message on screen, staying on a
+   * subject or leaving it. The show's own rules still decide when. On when unset.
+   */
+  hostControls: z.boolean().optional(),
+  /**
    * Now and then the stage shows how viewers can support the show (like,
    * follow, share, gifts) and the host explains it in a quiet moment
    * (ADR-0032). On when unset.

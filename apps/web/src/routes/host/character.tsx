@@ -531,6 +531,12 @@ export default function Character() {
               onChange={(challenges) => set("challenges", challenges)}
             />
             <Switch
+              label="O apresentador comanda a live"
+              hint="Ele escolhe como abrir a live, abre votação com o que o chat está discutindo, puxa jogo ou desafio, coloca a mensagem de alguém na tela e fica mais num papo bom ou sai de um que morreu. As regras do programa decidem se é hora. Seus próprios quadros ele nunca corta. Presentes, prêmios, metas e segurança ficam fora."
+              checked={persona.hostControls ?? true}
+              onChange={(hostControls) => set("hostControls", hostControls)}
+            />
+            <Switch
               label="A IA joga e o chat sabota"
               hint="Toda live já começa com um robô jogando cinco joguinhos sem parar, sozinho e sem gastar IA para jogar. O preço do presente decide se ele ajuda ou atrapalha, um degrau de cada, e quanto mais caro, mais muda. O roteiro e os poderes de presente esperam. Dá para ligar e desligar também no estúdio."
               checked={persona.arcade ?? false}

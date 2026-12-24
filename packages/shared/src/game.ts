@@ -237,7 +237,7 @@ export const gameSceneSchema = z.discriminatedUnion("kind", [
 export type GameScene = z.infer<typeof gameSceneSchema>;
 export type GameSceneKind = GameScene["kind"];
 
-export const GAME_SOURCES = ["segment", "studio", "pick"] as const;
+export const GAME_SOURCES = ["segment", "studio", "pick", "host"] as const;
 export type GameSource = (typeof GAME_SOURCES)[number];
 
 /** The game as the studio sees it. */
