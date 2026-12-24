@@ -28,6 +28,7 @@ charging other people.
 | 13 | [Voice provider and voice rights](#13-voice-provider-and-voice-rights) | Fish Audio Drama 3 through OpenRouter, six designed voices from Fish's public library (Bia by default) | Paid launch |
 | 14 | [Gift powers, challenges and "sem filtro"](#14-gift-powers-challenges-and-sem-filtro) | Gift powers and challenges on; "sem filtro" off | Nothing |
 | 15 | [The automatic DJ's music](#15-the-automatic-djs-music) | 34 CC BY tracks by Kevin MacLeod, off until a creator turns it on | Nothing |
+| 16 | [Whose turn when gifts and chat compete](#16-whose-turn-when-gifts-and-chat-compete) | Every gift goes first | Nothing |
 
 ## 1. Prices, hours and AI models per plan
 
@@ -337,3 +338,19 @@ from incompetech.com the first time each plays and keeps them on disk.
 
 **Recommendation:** keep the catalog, turn the DJ on in one real stream first
 and check that TikTok doesn't flag any track, then offer it on every plan.
+
+## 16. Whose turn when gifts and chat compete
+
+**Today:** every gift goes ahead of everything, at once
+([ADR-0046](adr/0046-gifts-first-and-hype-mode.md)). Since
+[ADR-0051](adr/0051-a-host-that-lives-in-the-moment.md) each creator can pick
+"Dividir com o chat" on the safety page: gifts of 30 diamonds or more still
+go first, and small ones share the floor.
+
+**To decide:** which one new channels start with (`giftFloor` in
+`packages/shared/src/channel.ts`).
+
+**Recommendation:** keep gifts first. In the simulation both answer about as
+many people, and gifts first thanks a gift two to three times sooner. Sharing
+the floor pays off only on streams flooded with small gifts, where
+thank-yous drop from about half of the talking to a third.
