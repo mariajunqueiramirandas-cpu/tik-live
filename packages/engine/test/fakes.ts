@@ -25,7 +25,7 @@ export class FakeEngine implements StageEngine {
   setEmotion(_emotion: Emotion): void {}
   renderAt(): void {}
   telemetry(): Telemetry {
-    return { fps: 60, frameP95: 2.5, quality: 0, renderer: "fake", error: null };
+    return { fps: 60, frameP95: 2.5, quality: 0, renderer: "fake", error: null, dj: null };
   }
   on<K extends keyof EngineEvents>(event: K, listener: EngineEvents[K]): () => void {
     const set = this.listeners[event] as Set<EngineEvents[K]>;

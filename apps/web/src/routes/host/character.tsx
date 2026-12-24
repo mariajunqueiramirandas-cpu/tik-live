@@ -1,4 +1,4 @@
-import { EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, type VoiceSettings } from "@tik-live/shared";
+import { djOn, EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, type VoiceSettings } from "@tik-live/shared";
 import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
@@ -13,7 +13,8 @@ import { Button, ButtonLink } from "../../ui/Button";
 import { Banner, Panel, Skeleton } from "../../ui/Display";
 import { Chips, ColorField, Field, Input, Segmented, Select, Slider, Switch, TextArea } from "../../ui/Field";
 import { toast } from "../../ui/toast-store";
-import { useHost } from "./context";
+import { stageKeyOf, useHost } from "./context";
+import { DjTracks } from "./DjTracks";
 import s from "./character.module.css";
 
 const TABS = [
@@ -430,23 +431,32 @@ export default function Character() {
             <div className={s.stack}>
               <p className={s.subhead}>Som no palco</p>
               <Switch
-                label={`Deixar ${persona.name || channel.name} compor e tocar músicas curtas`}
-                hint="Batidas originais criadas na hora, tocando por baixo da voz. Você também pode pedir uma pelo estúdio."
-                checked={persona.sound?.music ?? true}
-                onChange={(music) => set("sound", { ...persona.sound, music, effects: persona.sound?.effects ?? true })}
-              />
-              <Switch
                 label="Efeitos sonoros para presentes, seguidores e jogos"
-                hint="Sininhos e fanfarras curtas, gerados no palco. Sem gravações."
+                hint="Sininhos e fanfarras curtas, gerados no palco."
                 checked={persona.sound?.effects ?? true}
                 onChange={(effects) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects })}
               />
               <Switch
-                label="DJ automático: música eletrônica sem parar"
-                hint="Faixas eletrônicas gravadas, de Kevin MacLeod, com licença Creative Commons (CC BY 4.0): pode tocar em live, com o crédito que aparece no palco. Não são hits famosos: esses têm direitos autorais e o TikTok silencia a live."
-                checked={persona.sound?.dj ?? false}
-                onChange={(dj) => set("sound", { music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, dj })}
+                label="Música na live, sem parar"
+                hint="Faixas gravadas por músicos, com licença que permite tocar em live. O crédito aparece no palco. Hits famosos não entram: têm direitos autorais e o TikTok silencia a live."
+                checked={djOn(persona)}
+                onChange={(dj) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, dj })}
               />
+              {djOn(persona) && (
+                <>
+                  <Switch
+                    label={`Deixar ${persona.name || channel.name} trocar a música`}
+                    hint="Quando o chat pede, num prêmio ou no hino de quem mandou presente. Só escolhe entre as faixas abaixo."
+                    checked={persona.sound?.music ?? true}
+                    onChange={(music) => set("sound", { ...persona.sound, music, effects: persona.sound?.effects ?? true })}
+                  />
+                  <DjTracks
+                    stageKey={stageKeyOf(channel.stageUrl)}
+                    styles={persona.sound?.styles}
+                    onChange={(styles) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, styles })}
+                  />
+                </>
+              )}
             </div>
           </Tabs.Content>
 

@@ -1,16 +1,14 @@
 import { Mistral } from "@mistralai/mistralai";
 import {
+  djOn,
   injectEventSchema,
   isUnlimited,
-  MUSIC_LIBRARY,
-  musicTrackSchema,
-  passSeconds,
   runOfShow,
   viewerName,
   type InjectEvent,
   type LiveEvent,
   type LiveEventSummary,
-  type MusicTrack,
+  type DjMood,
   type Plan,
   type RuntimeSnapshot,
   type RuntimeStatus,
@@ -61,8 +59,8 @@ export interface RuntimeContext {
   mistral: Mistral | null;
   log: Logger;
   now?: () => number;
-  /** Warms the automatic DJ's next track on disk (ADR-0045). */
-  djCache?: Pick<DjCache, "warm">;
+  /** The DJ's tracks on disk (ADR-0055). Without it there's no music. */
+  djCache?: DjCache;
 }
 
 export interface ChannelRuntimeOptions {
@@ -83,7 +81,7 @@ const FLUSH_MS = 5_000;
 const USAGE_FLUSH_EVERY = 3; // flush ticks
 const SAY_LIMIT_PER_MINUTE = 10;
 const BUDGET_WARN_RATIO = 0.8;
-/** The host composes at most one piece of music this often. */
+/** The host puts on a track itself at most this often. */
 const HOST_MUSIC_GAP_MS = 90_000;
 /** The owner hears about a failing voice at most this often. */
 const VOICE_NOTICE_GAP_MS = 10 * 60_000;
@@ -115,11 +113,10 @@ export class ChannelRuntime {
   private director!: Director;
   private games!: GameMaster;
   private ranking!: LoopRanking;
-  /** The piece of music on stage, if any. */
-  private music: { title: string; endsAt: number; byHost: boolean } | null = null;
   private hostMusicAt = -Infinity;
-  /** The automatic DJ (ADR-0045), while it's turned on. */
+  /** The DJ (ADR-0055), while it's turned on. */
   private dj: Dj | null = null;
+  private djStyles = "";
   private source!: EventSource;
   private recorder!: StreamRecorder;
   private readonly meter: UsageMeter;
@@ -283,7 +280,7 @@ export class ChannelRuntime {
             }),
           }
         : {}),
-      actions: { playMusic: (track) => void this.playMusic(track, true) },
+      actions: { playMusic: (mood) => this.hostMusic(mood) },
       blocklist: () => this.channel.safety.blocklist,
       ...(lastStream ? { lastStream } : {}),
       giftAsks: () => this.channel.safety.giftAsks ?? "light",
@@ -342,9 +339,9 @@ export class ChannelRuntime {
     this.inactivityTimer = undefined;
     this.director?.stop();
     this.speech?.stop();
-    this.stopMusic();
     this.dj?.stop();
     this.dj = null;
+    this.options.stage.setDjListener(null);
     this.options.stage.setCueListener(null);
     await this.source?.stop().catch((err) => this.log.warn("source stop failed", err));
     this.accrue();
@@ -440,105 +437,85 @@ export class ChannelRuntime {
         return { ok: true };
       case "arcade_stop":
         return this.director.stopArcade() ? { ok: true } : { ok: false, error: "O robô não está jogando." };
-      case "music_play": {
-        if (this.channel.persona.sound?.music === false) return { ok: false, error: "A música está desligada para este apresentador. Ligue em Personagem." };
-        if (command.library) {
-          const track = musicTrackSchema.parse(MUSIC_LIBRARY[command.library]);
-          void this.playMusic(track, false);
-          return { ok: true };
-        }
-        if (command.prompt && !(this.host instanceof MistralHost)) {
-          // The offline host can't compose; play something from the library instead.
-          const ids = Object.keys(MUSIC_LIBRARY);
-          const pick = ids[Math.floor(Math.random() * ids.length)] as string;
-          void this.playMusic(musicTrackSchema.parse(MUSIC_LIBRARY[pick]), false);
-          return { ok: true };
-        }
-        if (command.prompt) {
-          this.director.request(
-            `Compose and play a short original piece with the play_music tool, in this style: "${command.prompt}". Introduce it in one short line first.`,
-          );
-          return { ok: true };
-        }
-        return { ok: false, error: "Escolha uma música ou descreva uma." };
-      }
-      case "music_stop":
-        this.stopMusic();
-        return { ok: true };
       case "dj_skip":
-        return this.dj?.skip() ? { ok: true } : { ok: false, error: "O DJ está desligado. Ligue no estúdio ou em Personagem." };
+        if (!this.dj) return { ok: false, error: "A música está desligada. Ligue no estúdio ou em Personagem." };
+        return this.dj.skip(command.mood) ? { ok: true } : { ok: false, error: "Ainda não tem outra faixa pronta no servidor." };
       case "reset":
-        // Clears what's on stage without ending the stream: the line being said, any game or podium, the music,
+        // Clears what's on stage without ending the stream: the line being said, any game or podium,
         // and the counters and leaderboards of this stream session (viewer memory is kept).
         this.speech.stop();
         this.games.stop();
         this.ranking.stop();
-        this.stopMusic();
         this.director.resetSession();
         this.notice("info", "reset", "Live reiniciada: palco limpo e placares zerados.");
         return { ok: true };
     }
   }
 
-  /** Starts or stops the automatic DJ to match the persona's switch (ADR-0045). */
+  /** Starts, stops or restyles the DJ to match the persona (ADR-0055). */
   private syncDj(): void {
-    const on = this.channel.persona.sound?.dj === true;
-    if (on && !this.dj) {
-      const stage = this.options.stage;
-      const cache = this.options.ctx.djCache;
-      this.dj = new Dj({
-        stage: {
-          dj: (track, startedAt, next) => {
-            stage.dj(track, startedAt, next);
-            this.director?.noteDj(track && startedAt !== undefined ? { title: track.title, artist: track.artist, endsAt: startedAt + track.seconds * 1000 } : null);
-          },
-        },
-        ...(cache ? { warm: (track) => cache.warm(track) } : {}),
-        now: this.now,
-      });
-      this.dj.start();
-      this.log.info("dj on");
-    } else if (!on && this.dj) {
+    const cache = this.options.ctx.djCache;
+    const { persona } = this.channel;
+    if (!cache || !djOn(persona)) {
+      if (!this.dj) return;
       this.dj.stop();
       this.dj = null;
+      this.options.stage.setDjListener(null);
       this.log.info("dj off");
+      return;
     }
+    const styles = persona.sound?.styles;
+    const key = JSON.stringify(styles ?? []);
+    if (this.dj) {
+      if (key !== this.djStyles) this.dj.setStyles(styles);
+      this.djStyles = key;
+      return;
+    }
+    const stage = this.options.stage;
+    const dj = new Dj({
+      stage: {
+        dj: (track, startedAt, next) => {
+          stage.dj(track, startedAt, next);
+          this.director?.noteDj(track && startedAt !== undefined ? { title: track.title, artist: track.artist, endsAt: startedAt + track.seconds * 1000 } : null);
+        },
+      },
+      stock: cache,
+      mood: () => this.musicMood(),
+      ...(styles ? { styles } : {}),
+      now: this.now,
+    });
+    this.dj = dj;
+    this.djStyles = key;
+    stage.setDjListener((id, sound) => {
+      if (sound === "failed") this.log.warn(`dj: the stage couldn't play ${id}`);
+      dj.hear(id, sound);
+    });
+    dj.start();
+    this.log.info("dj on");
   }
 
-  /** Puts a piece of music on stage. The host's own pieces are rate-limited and checked like speech. */
-  private async playMusic(track: MusicTrack, byHost: boolean): Promise<void> {
-    if (this.channel.persona.sound?.music === false) return;
+  /** What the show feels like now: waiting for the live, a game (ours or the robot's), or the ordinary show. */
+  private musicMood(): DjMood {
+    if (this.status === "standby") return "calm";
+    return this.games?.isActive() || this.director?.arcadeStatus() ? "hype" : "groove";
+  }
+
+  /** The host puts on a track: a viewer asked, a prize, a gift's anthem. */
+  private hostMusic(mood: DjMood): void {
     const now = this.now();
-    if (byHost) {
-      if (now - this.hostMusicAt < HOST_MUSIC_GAP_MS) {
-        this.log.info("skipped the host's music: it played some a moment ago");
-        return;
-      }
-      if (this.games.status()?.phase === "open") {
-        this.log.info("skipped the host's music: a game round is open");
-        return;
-      }
-      this.hostMusicAt = now;
-      // The title is shown on stage, so it passes the same gate as speech.
-      const verdict = await this.gate.check(track.title, "The title of a short piece of music the host composed.");
-      if (!verdict.safe) {
-        this.log.warn(`blocked the host's music title (${verdict.reason})`);
-        return;
-      }
+    if (now - this.hostMusicAt < HOST_MUSIC_GAP_MS) {
+      this.log.info("skipped the host's music: it put some on a moment ago");
+      return;
     }
-    if (this.status === "stopped" || this.status === "stopping") return;
-    const endsAt = this.now() + passSeconds(track.bpm, track.bars) * track.repeat * 1000;
-    this.music = { title: track.title, endsAt, byHost };
-    this.options.stage.music(track, endsAt);
-    this.director.noteMusic({ title: track.title, endsAt, byHost });
-    this.log.info(`playing "${track.title}" (${byHost ? "composed by the host" : "from the library"})`);
-  }
-
-  private stopMusic(): void {
-    if (!this.music) return;
-    this.music = null;
-    this.options.stage.music(null);
-    this.director?.noteMusic(null);
+    if (this.games.status()?.phase === "open") {
+      this.log.info("skipped the host's music: a game round is open");
+      return;
+    }
+    const track = this.dj?.skip(mood);
+    if (!track) return;
+    this.hostMusicAt = now;
+    this.director.noteHostMusic(track);
+    this.log.info(`the host put on "${track.title}" (${mood})`);
   }
 
   /** Called once a minute by the manager: accrues live time and enforces the AI budgets. */
@@ -604,10 +581,7 @@ export class ChannelRuntime {
       ranking: this.ranking?.status() ?? { rows: [], games: 0, revealing: false },
       goals: this.director?.goalsView() ?? [],
       vote: this.director?.voteStatus() ?? null,
-      music: this.music && this.music.endsAt > this.now()
-        ? { title: this.music.title, endsInSec: Math.ceil((this.music.endsAt - this.now()) / 1000), byHost: this.music.byHost }
-        : null,
-      dj: this.djStatus(),
+      dj: this.dj?.status() ?? null,
       stats: {
         viewers: stats?.viewers ?? 0,
         likes: stats?.likes ?? 0,
@@ -647,13 +621,6 @@ export class ChannelRuntime {
   }
 
   // ---- internals ----------------------------------------------------------
-
-  private djStatus(): RuntimeSnapshot["dj"] {
-    const playing = this.dj?.nowPlaying();
-    if (!playing) return null;
-    const { track, endsAt } = playing;
-    return { id: track.id, title: track.title, artist: track.artist, endsInSec: Math.max(0, Math.ceil((endsAt - this.now()) / 1000)) };
-  }
 
   private setStatus(status: RuntimeStatus, detail: string): void {
     if (status !== this.status) this.since = this.now();
@@ -746,6 +713,8 @@ export class ChannelRuntime {
       await this.recorder.begin().catch((err) => this.log.warn("could not open a stream session", err));
       this.lastTickAt = this.now();
       this.setStatus("live", `Ao vivo no TikTok como @${this.channel.tiktokUsername}`);
+      // The live opens with energy, not with the end of the waiting music.
+      if (this.dj?.nowPlaying()?.track.mood === "calm") this.dj.skip();
     }
   }
 

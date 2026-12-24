@@ -452,6 +452,8 @@ export function giftCameIn(before: readonly LeaderRow[], after: readonly LeaderR
   return total(after) > total(before);
 }
 
+/** Between the lines of a vote's question. */
+const TITLE_LINE = 38;
 /** The vote's tab: what to type. */
 export function voteTab(options: number): string {
   return options <= 2 ? "VOTE: DIGITE 1 OU 2" : `VOTE: DIGITE 1 A ${options}`;
@@ -682,7 +684,9 @@ export class LeaderCard {
     const total = vote.tally.reduce((sum, n) => sum + n, 0);
     const lead = total ? vote.tally.indexOf(Math.max(...vote.tally)) : -1;
     const shown = this.compact ? [Math.max(0, lead)] : all.map((_, i) => i);
-    const head = this.compact ? 64 : 112;
+    // A question the host asked may need a second line (ADR-0056); a cut one says nothing.
+    const title = wrapToFit(vote.title, slim, 38, 32, width - PAD * 2, 2);
+    const head = this.compact ? 64 : 112 + (title.lines.length - 1) * TITLE_LINE;
     const rowH = 66;
     const height = head + shown.length * rowH + 10;
     this.draw(
@@ -692,13 +696,12 @@ export class LeaderCard {
         paper(ctx, 0, 0, width, height, YELLOW, { seed: 42 });
         setLine(ctx, voteTab(all.length), PAD, 15, width - PAD * 2, 36, BLACK, "slim");
         if (!this.compact) {
-          const title = shrinkToFit(vote.title, slim, 38, 34, width - PAD * 2);
           ctx.font = title.font;
           ctx.fillStyle = BLACK;
-          ctx.fillText(title.text, PAD, 97);
+          title.lines.forEach((line, i) => ctx.fillText(line, PAD, 97 + i * TITLE_LINE));
         }
         // The bars already say the share: the numbers go before a name gets cut.
-        const roomy = shown.every((index) => measureWith(slim(32))(all[index] ?? "") <= width - PAD * 2 - 134);
+        const roomy = shown.every((index) => measureWith(slim(32))(all[index] ?? "") <= width - PAD * 2 - 68 - measureWith(slim(36))("100%"));
         shown.forEach((index, row) => {
           const portion = total ? (vote.tally[index] ?? 0) / total : 0;
           this.option(ctx, index, all[index] ?? "", head + row * rowH, width, rowH, total && roomy ? `${Math.round(portion * 100)}%` : "", portion, index === lead);

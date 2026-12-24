@@ -1,9 +1,9 @@
-import { DISCLOSURE, type GiftPowers, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
+import { DISCLOSURE, type DjSound, type GiftPowers, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
 import { QualityGovernor } from "./anim/governor";
 import { createRandom } from "./anim/random";
 import { Spring, SpringVector, SPRINGS } from "./anim/spring";
 import { AudioEngine, type PlaybackHandle } from "./audio/audio";
-import type { MusicPlayer } from "./audio/music";
+import type { EffectsPlayer } from "./audio/effects";
 import type { DjDeck } from "./audio/dj";
 import { FrameCapture, type CaptureOptions, type CaptureStats } from "./capture";
 import { hexToRgb, wallPaint } from "./color";
@@ -13,7 +13,7 @@ import { Gl, ShaderError, type Program, type QuadGeometry, type RenderTarget } f
 import { FULLSCREEN_VERTEX, RECT_VERTEX, SPRITE_FRAGMENT, SPRITE_SINGLE_FRAGMENT, YUV_CHROMA_FRAGMENT, YUV_LUMA_FRAGMENT } from "./gl/shaders";
 import { AtmosphereLayer, STAGE_HEIGHT, STAGE_WIDTH } from "./stage/atmosphere";
 import { CharacterLayer } from "./stage/character";
-import type { FxLayer, NowPlayingSource } from "./stage/fx";
+import type { FxLayer } from "./stage/fx";
 import type { PowersLayer } from "./stage/powers";
 import { Frame, type Layer, type StageContext } from "./stage/layer";
 import { TextLayer } from "./stage/text";
@@ -35,6 +35,8 @@ export interface Telemetry {
   quality: number;
   renderer: string | null;
   error: string | null;
+  /** What this stage hears of the DJ's track (ADR-0055); null without one, or muted. */
+  dj: { id: string; sound: DjSound } | null;
 }
 
 export interface EngineOptions {
@@ -293,9 +295,9 @@ export class Engine implements StageEngine {
   private layers: Layer[] = [];
   private extras: Promise<void> | null = null;
   private waiting: Array<() => void> = [];
-  /** Music and sound effects (ADR-0024); ducks itself under the voice. Loads with the extras. */
-  private music: MusicPlayer | null = null;
-  /** The automatic DJ (ADR-0045); steps aside while a piece of music plays. Loads with the extras. */
+  /** Sound effects; they duck under the voice. Load with the extras. */
+  private effects: EffectsPlayer | null = null;
+  /** The show's music (ADR-0055). Loads with the extras. */
   private dj: DjDeck | null = null;
 
   private look: Look = DEFAULT_LOOK;
@@ -395,9 +397,8 @@ export class Engine implements StageEngine {
 
   /** Applies a protocol message from the server (or the demo driver). */
   apply(message: StageServerPayload): void {
-    // `music` and `sfx` go to the music player.
-    if (message.t === "music" || message.t === "sfx") {
-      this.whenLoaded(() => this.music?.handle(message));
+    if (message.t === "sfx") {
+      this.whenLoaded(() => this.effects?.handle(message));
       return;
     }
     if (message.t === "dj") {
@@ -530,7 +531,7 @@ export class Engine implements StageEngine {
       ([{ ArcadeLayer }]) => {
         if (this.destroyed) return null;
         this.arcade = new ArcadeLayer(this.ctx, {
-          sound: (sound) => this.music?.handle({ t: "sfx", sound }),
+          sound: (sound) => this.effects?.handle({ t: "sfx", sound }),
           // What it's saying has its own face: the game only shows on it in between.
           feel: (emotion, seconds) => {
             if (!this.speaker.current) this.character.setEmotion(emotion, this.time, seconds);
@@ -607,19 +608,13 @@ export class Engine implements StageEngine {
 
   /** Resolves once effects and game scenes are loaded (tests render after it). */
   ready(): Promise<void> {
-    this.extras ??= Promise.all([import("./stage/fx"), import("./game/scene"), import("./audio/music"), import("./audio/dj"), import("./stage/powers")]).then(
-      ([fx, game, music, dj, powers]) => {
+    this.extras ??= Promise.all([import("./stage/fx"), import("./game/scene"), import("./audio/effects"), import("./audio/dj"), import("./stage/powers")]).then(
+      ([fx, game, effects, dj, powers]) => {
         if (this.destroyed) return;
-        const player = new music.MusicPlayer(this.audio);
-        const deck = new dj.DjDeck(this.audio, { musicPlaying: () => player.nowPlaying() !== null });
-        this.music = player;
+        this.effects = new effects.EffectsPlayer(this.audio);
+        const deck = new dj.DjDeck(this.audio, { onSound: () => this.events.emit("telemetry", this.telemetry()) });
         this.dj = deck;
-        // The chip shows the host's piece when one plays, otherwise the DJ's track.
-        const nowPlaying: NowPlayingSource = {
-          nowPlaying: () => player.nowPlaying() ?? deck.nowPlaying(),
-          bands: (out) => (player.nowPlaying() ? player.bands(out) : deck.bands(out)),
-        };
-        this.fx = new fx.FxLayer(this.ctx, this.character, nowPlaying, this.random);
+        this.fx = new fx.FxLayer(this.ctx, this.character, deck, this.random);
         this.game = new game.GameLayer(this.ctx);
         this.powers = new powers.PowersLayer(this.ctx, this.character, this.fx);
         this.stack();
@@ -679,6 +674,7 @@ export class Engine implements StageEngine {
       quality: this.governor.level,
       renderer: this.renderer,
       error: this.error,
+      dj: this.dj?.sound() ?? null,
     };
   }
 
@@ -714,7 +710,7 @@ export class Engine implements StageEngine {
     this.stop();
     for (const off of this.observers) off();
     this.speaker.stop();
-    this.music?.destroy();
+    this.effects?.destroy();
     this.dj?.destroy();
     this.audio.destroy();
     this.events.clear();
@@ -1046,7 +1042,7 @@ class FallbackEngine implements StageEngine {
   }
 
   telemetry(): Telemetry {
-    return { fps: 0, frameP95: 0, quality: 0, renderer: null, error: "webgl2-unavailable" };
+    return { fps: 0, frameP95: 0, quality: 0, renderer: null, error: "webgl2-unavailable", dj: null };
   }
 
   get failed(): string {

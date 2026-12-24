@@ -1,5 +1,5 @@
 import { Mistral } from "@mistralai/mistralai";
-import { wellFormedDeep, type Effect, type MusicTrack, type Persona, type SafetySettings } from "@tik-live/shared";
+import { hostPicksMusic, wellFormedDeep, type DjMood, type Effect, type Persona, type SafetySettings } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import type { UsageReport } from "../usage";
 import { PLAY_MUSIC_TOOL, PLAY_MUSIC_TOOL_NAME, readMusicCall } from "./music-tool";
@@ -9,8 +9,8 @@ import { asksForMore, effectTags, SentenceSplitter, toUtterance, type Emotion, t
 
 /** Things the host can do besides talking. */
 export interface HostActions {
-  /** The host composed a piece of music (validated). */
-  playMusic?(track: MusicTrack): void;
+  /** The host asked the DJ for another track. */
+  playMusic?(mood: DjMood): void;
   /** The host has more to say on this and would like the floor again ([more], ADR-0051). */
   keepThread?(): void;
   /** A control tag that came with no words of its own (ADR-0056). */
@@ -125,7 +125,7 @@ export class MistralHost implements HostBrain {
   }
 
   requestOverheadBytes(): number {
-    const music = this.options.persona.sound?.music !== false;
+    const music = hostPicksMusic(this.options.persona);
     return Buffer.byteLength(JSON.stringify({ system: this.system, ...(music ? { tools: [PLAY_MUSIC_TOOL] } : {}) }));
   }
 
@@ -151,7 +151,7 @@ export class MistralHost implements HostBrain {
 
   private async *attempt(turn: TurnRequest, signal: AbortSignal, actions: HostActions): AsyncGenerator<Utterance> {
     const { client, model, persona, log } = this.options;
-    const music = persona.sound?.music !== false;
+    const music = hostPicksMusic(persona);
     const local = new AbortController();
     const abort = () => local.abort();
     signal.addEventListener("abort", abort, { once: true });
@@ -273,14 +273,9 @@ export class MistralHost implements HostBrain {
 
       for (const tc of toolCalls) {
         if (tc.name !== PLAY_MUSIC_TOOL_NAME) continue;
-        try {
-          const input = JSON.parse(tc.arguments);
-          const call = readMusicCall(input);
-          if (call.ok) actions.playMusic?.(call.track);
-          else log?.warn(`the host wrote music that doesn't parse (${call.error})`);
-        } catch {
-          log?.warn("the host wrote music with invalid JSON");
-        }
+        const mood = readMusicCall(tc.arguments);
+        if (mood) actions.playMusic?.(mood);
+        else log?.warn("the host asked for music without saying which mood");
       }
     } catch (err) {
       if (stalled && !signal.aborted) throw new HostStalledError(this.options.stallMs ?? STREAM_STALL_MS);

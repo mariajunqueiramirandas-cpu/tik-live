@@ -4,8 +4,8 @@ import type { LiveStudioProbe } from "./broadcast";
 import { RUNTIME_STATUSES } from "./channel";
 import { injectEventSchema } from "./events";
 import { BOOST_KINDS, gameConfigSchema, gameSceneSchema, type GameStatus, type LoopRankingStatus, type SegmentGame } from "./game";
-import { djStageTrackSchema } from "./dj";
-import { MUSIC_LIBRARY, musicTrackSchema, SOUNDS } from "./music";
+import { DJ_MOODS, DJ_SOUND, djStageTrackSchema, type DjStatus } from "./dj";
+import { SOUNDS } from "./music";
 import { giftPowersSchema } from "./powers";
 import { effectSchema, emotionSchema, lookSchema } from "./persona";
 
@@ -177,12 +177,10 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("look"), name: z.string(), look: lookSchema }),
   /** A reaction on its own (a game win, a like milestone). `intensity` 1 is normal; up to 3 for big moments. */
   z.object({ v, t: z.literal("fx"), fx: effectSchema, intensity: z.number().min(0.25).max(3).optional() }),
-  /** Music the stage synthesizes from its score, or null to stop (ADR-0024). Ducks under speech. */
-  z.object({ v, t: z.literal("music"), track: musicTrackSchema.nullable() }),
   /** A short synthesized sound for a show moment. */
   z.object({ v, t: z.literal("sfx"), sound: z.enum(SOUNDS) }),
   /**
-   * The automatic DJ (ADR-0045): play this track from `offsetMs` in (a stage that connects mid-track
+   * The DJ (ADR-0055): play this track from `offsetMs` in (a stage that connects mid-track
    * catches up), crossfading from the one before, or fade out with null. `next` is the track after it,
    * to start loading early.
    */
@@ -292,6 +290,8 @@ export const stageClientMessageSchema = z.discriminatedUnion("t", [
     quality: z.number().int().min(0).max(3),
     renderer: z.string().max(200).optional(),
     error: z.string().max(500).optional(),
+    /** What this stage hears of the DJ's track (ADR-0055); absent without one, or when muted. */
+    dj: z.object({ id: z.string().max(60), sound: z.enum(DJ_SOUND) }).optional(),
   }),
 ]);
 
@@ -334,10 +334,8 @@ export interface RuntimeSnapshot {
   goals: GoalView[];
   /** Chat's vote on the last segment's game, while it's open; with `title`, one the host opened itself (ADR-0056). */
   vote: { title?: string; segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null;
-  /** The piece of music playing on stage, if any. */
-  music: { title: string; endsInSec: number; byHost: boolean } | null;
-  /** The automatic DJ's track, when it's on (ADR-0045). */
-  dj: { id: string; title: string; artist: string; endsInSec: number } | null;
+  /** The DJ, when it's on: its track, whether the stage hears it and what's on the server's disk (ADR-0055). */
+  dj: DjStatus | null;
   stats: { viewers: number; likes: number; diamonds: number; messages: number; follows: number; uptimeSec: number };
   nowSaying: { text: string; emotion: string } | null;
   queue: QueueItemSummary[];
@@ -439,15 +437,8 @@ export const studioCommandSchema = z.discriminatedUnion("kind", [
   /** The robot starts playing (ADR-0053): one game, or all of them in turn. */
   z.object({ kind: z.literal("arcade_start"), game: z.enum(ARCADE_KINDS).optional() }),
   z.object({ kind: z.literal("arcade_stop") }),
-  /** Plays a piece from the library, or asks the host to compose one from a prompt. */
-  z.object({
-    kind: z.literal("music_play"),
-    library: z.string().refine((id) => id in MUSIC_LIBRARY, "Música desconhecida").optional(),
-    prompt: z.string().trim().min(1).max(120).optional(),
-  }),
-  z.object({ kind: z.literal("music_stop") }),
-  /** The automatic DJ moves on to its next track (ADR-0045). */
-  z.object({ kind: z.literal("dj_skip") }),
+  /** The DJ moves on to another track, of this mood if one is given (ADR-0055). */
+  z.object({ kind: z.literal("dj_skip"), mood: z.enum(DJ_MOODS).optional() }),
   /** Clears the stage (speech, game, podium, music) and restarts the stream's counters and leaderboards. */
   z.object({ kind: z.literal("reset") }),
   /** Reloads the stage page in every connected OBS source. Works with the host off the air. */

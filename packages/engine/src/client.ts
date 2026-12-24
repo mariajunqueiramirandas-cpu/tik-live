@@ -110,6 +110,7 @@ export function connectStage(options: StageConnectionOptions): StageConnection {
       quality: t.quality,
       ...(t.renderer ? { renderer: t.renderer.slice(0, 200) } : {}),
       ...(t.error ? { error: t.error.slice(0, 500) } : {}),
+      ...(t.dj ? { dj: t.dj } : {}),
     });
   };
 

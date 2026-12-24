@@ -21,14 +21,17 @@ export function stageApiRoutes(deps: AppDeps) {
       if (!clip) return c.body(null, 404);
       return c.body(new Uint8Array(clip.data), 200, { "content-type": clip.mime, "cache-control": "private, max-age=120, immutable" });
     })
-    // The automatic DJ's tracks (ADR-0045), with byte ranges: the stage streams them and seeks to catch up.
+    // The DJ's tracks (ADR-0055), with byte ranges: the stage streams them and seeks to catch up.
     .get("/:stageKey/dj/:trackId", async (c) => {
       const track = djTrack(c.req.param("trackId"));
       if (!track) return c.body(null, 404);
       const channel = await channelForStageKey(deps, c.req.param("stageKey"));
       if (!channel) return c.body(null, 404);
-      const path = await deps.djCache.file(track);
-      if (!path) return c.body(null, 503, { "retry-after": "60" });
+      const path = deps.djCache.file(track);
+      if (!path) {
+        deps.djCache.stock([track]);
+        return c.body(null, 503, { "retry-after": "30" });
+      }
       const file = Bun.file(path);
       const size = file.size;
       const headers: Record<string, string> = { "content-type": "audio/mpeg", "accept-ranges": "bytes", "cache-control": "private, max-age=86400" };
