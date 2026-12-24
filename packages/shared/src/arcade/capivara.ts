@@ -202,11 +202,11 @@ export const capivara: ArcadeGame<Capivara> = {
           send(at + 1, 0, 0, 260 * p);
           break;
         case 1:
-          send(at, 1, 0, 270 * p);
+          send(at, 1, 0, 340 * p);
+          send(at + 1, 2, 60, 300 * p);
           break;
         case 2:
-          send(at, 3, 0, 300 * p);
-          send(at + 1, 3, 160, 280 * p);
+          for (let i = 0; i < 3; i++) send(at + i, 3, i * 110, (400 - i * 30) * p);
           break;
         case 3:
           for (let i = -1; i <= 2; i++) send(at + i, 4, (i + 1) * 90, 310 * p);

@@ -68,7 +68,7 @@ const BEATS = [
   `dare chat to push the game for free: whoever types ${PUSH_WORDS.hurt} pushes against you, ${PUSH_WORDS.help} pushes for you, and a full bar does something small`,
   "drop the game for a second: a quick hot take or a tiny story, then get pulled back by a scare on screen",
   "beg the room to stop tapping the screen, because every like brings the group's goal closer and that's what wrecks you",
-  "explain the rule in one line for whoever just arrived: gifts with a heart help you, any other one wrecks you. Only explain it, don't ask for any",
+  "explain the rule in one line for whoever just arrived: some gifts help you and some wreck you, by their price, and the menu under the game shows which. Only explain it, don't ask for any",
   "ask chat one easy question while pretending you're not distracted by the game",
 ] as const;
 
@@ -129,8 +129,8 @@ export class ArcadeSession {
     this.cuedAt = -Infinity;
     const info = ARCADE_INFO[state.kind];
     this.say("start", {
-      note: `You start playing games live, by yourself: first "${info.title}" (${info.about}). Say so with swagger, and the one rule: gifts with a heart help you, any other gift wrecks you, and typing ${PUSH_WORDS.hurt} or ${PUSH_WORDS.help} is free. Likes wreck you too: the bar on top of the game is the whole room's goal, and everyone has a goal of their own. Explain it, don't ask for gifts. Three short sentences.`,
-      line: `Agora quem joga sou eu! ${info.title}. Presente de coração me ajuda, qualquer outro me ferra!`,
+      note: `You start playing games live, by yourself: first "${info.title}" (${info.about}). Say so with swagger, and the one rule: some gifts save you and others wreck you, by their price, and the menu under the game shows which; typing ${PUSH_WORDS.hurt} or ${PUSH_WORDS.help} is free. Never say the prices. Likes wreck you too: the bar on top of the game is the whole room's goal, and everyone has a goal of their own. Explain it, don't ask for gifts. Three short sentences.`,
+      line: `Agora quem joga sou eu! ${info.title}. Uns presentes me salvam, outros me ferram: olha o menu!`,
       history: `You started playing "${info.title}" on stage.`,
     });
     this.publish();
@@ -177,9 +177,9 @@ export class ArcadeSession {
   }
 
   /** A gift hits the game. Returns what it did, for the host's thank-you. */
-  gift(giftName: string, diamonds: number, by: string): string | undefined {
+  gift(diamonds: number, count: number, by: string): string | undefined {
     if (!this.state || this.covered) return undefined;
-    return this.hit(giftHit(giftName, diamonds, by), false);
+    return this.hit(giftHit(diamonds, count, by), false);
   }
 
   /** Likes add up to this person's goal and to the room's (`room`: how much the stream's own count moved). */

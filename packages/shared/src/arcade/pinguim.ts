@@ -212,19 +212,19 @@ export const pinguim: ArcadeGame<Pinguim> = {
           for (let i = 0; i < Math.round(3 * p); i++) crack(g, near(run, head, 3), t);
           break;
         case 1:
-          for (let i = 0; i < Math.round(1.4 * p); i++) {
+          for (let i = 0; i < Math.round(2.4 * p); i++) {
             const c = near(run, head, 3);
             if (!blocked(g, c) && c !== g.fish && !next(head, c)) g.seals.push({ c, until: t + seconds(9 * p), by: hit.by });
           }
           break;
         case 2: {
           // Right where the line is going, with half a second to see it coming.
-          g.orca = { c: near(run, head, 2), at: t + seconds(0.55) };
+          g.orca = { c: near(run, head, 1), at: t + seconds(0.45) };
           break;
         }
         case 3:
-          g.storm = Math.min(Math.max(t, g.storm) + seconds(7 * p), t + seconds(20));
-          for (let i = 0; i < 16; i++) crack(g, Math.floor(run.random() * CELLS), t);
+          g.storm = Math.min(Math.max(t, g.storm) + seconds(9 * p), t + seconds(20));
+          for (let i = 0; i < Math.round(30 * p); i++) crack(g, Math.floor(run.random() * CELLS), t);
           break;
         case 4: {
           const share = Math.min(0.6, 0.27 * p);

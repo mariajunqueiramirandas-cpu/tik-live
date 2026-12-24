@@ -254,16 +254,21 @@ export const lava: ArcadeGame<Lava> = {
           break;
         case 1: {
           const under = g.ledges.find((l) => l.id === g.on) ?? g.ledges.find((l) => l.id === g.to);
-          if (under) under.breakAt = t + seconds(0.75 / p);
+          if (under) {
+            under.breakAt = t + seconds(0.5 / p);
+            // And the one right above it, so there's nowhere easy to go.
+            const above = g.ledges.find((l) => l.y > under.y);
+            if (above) above.breakAt = t + seconds(0.9 / p);
+          }
           break;
         }
         case 2: {
           const goal = g.ledges.find((l) => l.y > g.y + 20);
-          for (let i = 0; i < Math.round(p); i++) g.meteors.push({ x: g.x + way * (260 + i * 90), y: g.y + 560 + i * 130, vx: -way * 430, by: hit.by, id: goal?.id ?? -1 });
+          for (let i = 0; i < Math.round(1.6 * p); i++) g.meteors.push({ x: g.x + way * (260 + i * 90), y: g.y + 560 + i * 130, vx: -way * 430, by: hit.by, id: goal?.id ?? -1 });
           break;
         }
         case 3:
-          g.surge += (g.y - g.lava) * 0.9 * p + 80;
+          g.surge += (g.y - g.lava) * 1.05 * p + 80;
           break;
         case 4: {
           g.surge += (g.y - g.lava) * Math.min(1.5, 0.95 * p) + 80;

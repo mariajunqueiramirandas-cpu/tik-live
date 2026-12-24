@@ -1,4 +1,4 @@
-import type { ArcadeEvent, ArcadeKind, ArcadeState, Effect, Emotion, Garcom, LikeRaceView, Sound } from "@tik-live/shared";
+import { GIFT_LADDER, type ArcadeEvent, type ArcadeKind, type ArcadeState, type Effect, type Emotion, type Garcom, type LikeRaceView, type Sound } from "@tik-live/shared";
 import { SpringVector, SPRINGS } from "../anim/spring";
 import { hexToRgb } from "../color";
 import type { Frame, Layer, StageContext } from "../stage/layer";
@@ -6,7 +6,7 @@ import { paintPanel, place } from "../text/kit";
 import { TextSprite } from "../text/sprites";
 import { paintBackdrop, paintSprites } from "./art";
 import { ArcadeClock } from "./clock";
-import { EACH, MENU, paintEach, paintMenu, paintRace, RACE, paintOver, paintReady, paintScore, paintSlip, paintTag, paintTitle, POSTER, SCORE, SLIP, TITLE } from "./panels";
+import { EACH, MENU, MENU_PAGES, MENU_STEPS, paintEach, paintMenu, paintRace, RACE, paintOver, paintReady, paintScore, paintSlip, paintTag, paintTitle, POSTER, SCORE, SLIP, TITLE } from "./panels";
 import { Atlas, Pen } from "./pen";
 import { cellX, cellY, drawWorld, eachDish, WORLD, type View } from "./worlds";
 
@@ -18,6 +18,9 @@ const WALLS: Record<ArcadeKind, [string, string, string]> = {
   capivara: ["#00C46A", "#FFDD00", "#3B6B3A"],
   goleiro: ["#00C46A", "#FFFDF6", "#137A43"],
 };
+/** Each page of the gift ladder is up this long; the step someone just sent lights up, on its page. */
+const PAGE_S = 5;
+const LIT_S = 1.8;
 const PIECES = 120;
 const SLIPS = 2;
 const SLIP_S = 2.4;
@@ -98,6 +101,10 @@ export class ArcadeLayer implements Layer {
   private eachKey = "";
   private shake = 0;
   private fight = 0.5;
+  private page = 0;
+  private pageAt = 0;
+  private lit = -1;
+  private litAt = -1;
 
   constructor(
     private readonly ctx: StageContext,
@@ -143,6 +150,11 @@ export class ArcadeLayer implements Layer {
     this.sounds = on;
   }
 
+  /** A bill about a run is up: what lands on the stage meanwhile leaves it in view. */
+  get posting(): boolean {
+    return this.clock.state !== null && this.clock.state.phase !== "play";
+  }
+
   /** A chat minigame is on the board: the robot waits underneath. */
   cover(covered: boolean): void {
     this.covered = covered;
@@ -164,6 +176,7 @@ export class ArcadeLayer implements Layer {
     const s = this.clock.state;
     if (!s) return;
     this.callOut(s, f.t);
+    this.turnPage(f.t);
     this.paint(s);
     this.shake = Math.max(0, this.shake - dt * 2.6);
     const wide = this.shake * this.shake * 26;
@@ -277,6 +290,11 @@ export class ArcadeLayer implements Layer {
     for (const hit of s.log) {
       if (hit.at <= this.loggedAt) continue;
       this.loggedAt = hit.at;
+      if (!hit.likes) {
+        this.lit = GIFT_LADDER.findIndex((step) => step.side === hit.side && step.tier === hit.tier);
+        this.litAt = this.pageAt = now;
+        this.page = Math.floor(this.lit / MENU_STEPS);
+      }
       // One spot, over the game's own name, so the robot stays in view: a new slip sends the last one off.
       (this.slips[this.nextSlip] as (typeof this.slips)[number]).until = 0.001;
       this.nextSlip = (this.nextSlip + 1) % SLIPS;
@@ -350,6 +368,15 @@ export class ArcadeLayer implements Layer {
 
   // ---- print ----------------------------------------------------------------------
 
+  /** The ladder is too long for a phone in one go: its pages take turns. */
+  private turnPage(t: number): void {
+    if (this.lit >= 0 && t - this.litAt > LIT_S) this.lit = -1;
+    if (t < this.pageAt) this.pageAt = t;
+    if (t - this.pageAt < PAGE_S || this.lit >= 0) return;
+    this.pageAt = t;
+    this.page = (this.page + 1) % MENU_PAGES;
+  }
+
   /** Repaints whatever changed. */
   private paint(s: ArcadeState): void {
     const { keys, scale } = this;
@@ -383,9 +410,10 @@ export class ArcadeLayer implements Layer {
       this.score.opacity.snap(1);
       if (up && s.kind !== "lava") this.score.pop(1.07);
     }
-    if (s.kind !== keys.menu) {
-      keys.menu = s.kind;
-      this.menu.draw(MENU.w, MENU.h, scale, (ctx) => paintMenu(ctx, s.kind));
+    const menu = `${s.kind}|${this.page}|${this.lit}`;
+    if (menu !== keys.menu) {
+      keys.menu = menu;
+      this.menu.draw(MENU.w, MENU.h, scale, (ctx) => paintMenu(ctx, s.kind, this.page, this.lit));
       this.menu.x = 0;
       this.menu.y = WORLD.bottom + 16;
       this.menu.opacity.snap(1);

@@ -1,5 +1,5 @@
 import { createEngine, startDemo, type StageEngine } from "@tik-live/engine";
-import { ARCADE_HZ, ARCADE_KINDS, giftHit, hitArcade, newArcade, stepArcade, type ArcadeKind, type ArcadeState, EFFECTS, EMOTIONS, MUSIC_LIBRARY, musicTrackSchema, SOUNDS, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
+import { ARCADE_HZ, ARCADE_KINDS, GIFT_LADDER, giftHit, hitArcade, newArcade, stepArcade, type ArcadeKind, type ArcadeState, EFFECTS, EMOTIONS, MUSIC_LIBRARY, musicTrackSchema, SOUNDS, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
 import "../stage/stage.css";
 import { HUD, SCENES, tick } from "./samples";
 
@@ -114,8 +114,8 @@ const lab = {
     }
   },
   /** Throws a gift at the robot. */
-  throwGift(giftName = "Rose", diamonds = 1, by = "duda") {
-    if (robot && hitArcade(robot, giftHit(giftName, diamonds, by))) sendRobot();
+  throwGift(diamonds = 1, by = "duda", count = 1) {
+    if (robot && hitArcade(robot, giftHit(diamonds, count, by))) sendRobot();
   },
   /** Likes racing toward the robot's game: the room's, and whoever is closest to their own. */
   likes(value = 1_240, target = 1_500, tier = 3, each = { goal: 250, name: "mari.souza", value: 180, target: 250 }) {
@@ -245,7 +245,7 @@ if (params.has("robot")) {
   const kind = params.get("robot") as ArcadeKind;
   engine.apply({ t: "segment", title: "O robô joga" });
   lab.robot(ARCADE_KINDS.includes(kind) ? kind : null, Number(params.get("seed")) || 7);
-  const gifts: Array<[string, number, string]> = [["Rose", 1, "duda"], ["Finger Heart", 5, "bia"], ["Doughnut", 30, "caio"], ["Hand Heart", 100, "lu.desenha"], ["Cap", 99, "mari.souza"], ["Galaxy", 1000, "rafa"]];
+  const gifts: Array<[number, string]> = [[1, "duda"], [2, "bia"], [5, "lu.desenha"], [10, "caio"], [30, "mari.souza"], [99, "bia"], [199, "caio"], [1000, "rafa"]];
   if (!manual) setInterval(() => lab.throwGift(...(gifts[Math.floor(Math.random() * gifts.length)] as (typeof gifts)[number])), 6_000);
 }
 
@@ -282,7 +282,7 @@ function panel(): void {
   });
   group("Jogos", ["(none)", ...Object.keys(SCENES)], (s) => lab.scene(s === "(none)" ? null : s));
   group("O robô joga", ["(parar)", "todos", ...ARCADE_KINDS], (k) => lab.robot(k === "(parar)" ? false : k === "todos" ? null : (k as ArcadeKind)));
-  group("Presente no robô", ["Rose 1", "Finger Heart 5", "Banana Peel 10", "Doughnut 30", "Cap 99", "Hand Heart 100", "Galaxy 1000"], (k) => lab.throwGift(k.replace(/ \d+$/, ""), Number(k.split(" ").pop()), "duda"));
+  group("Presente no robô", GIFT_LADDER.map((step) => `${step.gift} ${step.price}`), (k) => lab.throwGift(Number(k.split(" ").pop())));
   group("Painéis", ["a seguir e curtidas", "apoie a live", "faixa de apoio", "metas", "bater a meta", "chamada", "esconder"], (k) => {
     if (k === "apoie a live") lab.support();
     else if (k === "faixa de apoio") lab.ticker();

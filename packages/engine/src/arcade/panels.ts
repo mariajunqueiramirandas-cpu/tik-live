@@ -1,5 +1,6 @@
-import { ARCADE_INFO, BOT_MODE_LABELS, TIER_DIAMONDS, type ArcadeKind, type ArcadeState, type BotMode, type Side } from "@tik-live/shared";
+import { ARCADE_INFO, BOT_MODE_LABELS, GIFT_LADDER, type ArcadeKind, type ArcadeState, type BotMode, type Side } from "@tik-live/shared";
 import { BLACK, diamond, DIAMOND, fat, fit, formatCount, heart, HELP, HURT, outlined, paper, RED, setLine, shrinkToFit, sideSlip, slim, splitFountain, star, WHITE, YELLOW, type Canvas2D } from "../text/kit";
+import { drawIcon, giftIcon } from "../text/icons";
 import { MODE_INK } from "./art";
 
 /** Everything printed around the robot's game (ADR-0053). Each draws from its own top-left corner. */
@@ -51,65 +52,64 @@ export function paintScore(ctx: Canvas2D, kind: ArcadeKind, score: number, best:
   ctx.textAlign = "left";
 }
 
-/** What every gift does right now: the price on top, what hurts in red, what a heart does in green, dearer to the right. */
-export function paintMenu(ctx: Canvas2D, kind: ArcadeKind): void {
+/** How many steps of the ladder fit at a size that reads on a phone, and so how many pages it has. */
+export const MENU_STEPS = 5;
+export const MENU_PAGES = Math.ceil(GIFT_LADDER.length / MENU_STEPS);
+
+/** Which side something is on, for whoever can't tell red from green: a heart, or a warning sign. */
+function sideMark(ctx: Canvas2D, side: Side, x: number, y: number, size: number): void {
+  if (side === "help") return heart(ctx, x, y, size, WHITE);
+  ctx.fillStyle = YELLOW;
+  ctx.beginPath();
+  ctx.moveTo(x, y - size * 0.5);
+  ctx.lineTo(x + size * 0.56, y + size * 0.48);
+  ctx.lineTo(x - size * 0.56, y + size * 0.48);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = BLACK;
+  ctx.fillRect(x - size * 0.07, y - size * 0.2, size * 0.14, size * 0.36);
+  ctx.fillRect(x - size * 0.07, y + size * 0.24, size * 0.14, size * 0.14);
+}
+
+/** Part of the gift ladder: each price with a gift people know, and what it does to this game. Red wrecks, green helps. `lit` is the step someone just sent. */
+export function paintMenu(ctx: Canvas2D, kind: ArcadeKind, page: number, lit: number): void {
   const info = ARCADE_INFO[kind];
-  const label = 200;
-  const cell = (MENU.w - label) / TIER_DIAMONDS.length;
+  const cell = MENU.w / MENU_STEPS;
+  const top = 70;
   ctx.fillStyle = BLACK;
   ctx.fillRect(0, 0, MENU.w, MENU.h);
   ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "left";
-  ctx.font = slim(29);
-  ctx.fillStyle = WHITE;
-  ctx.fillText("PRESENTE DE", 18, 29);
-  TIER_DIAMONDS.forEach((price, i) => {
-    const text = String(price) + (i === TIER_DIAMONDS.length - 1 ? "+" : "");
-    ctx.font = fat(29);
-    const x = label + cell * (i + 0.5) - (ctx.measureText(text).width + 30) / 2;
-    diamond(ctx, x + 11, 18, 22, DIAMOND);
-    ctx.fillStyle = YELLOW;
-    ctx.fillText(text, x + 30, 27);
-  });
-  const row = (y: number, side: Side, name: string, items: readonly string[]) => {
-    const h = 43;
-    ctx.fillStyle = side === "hurt" ? HURT : HELP;
-    ctx.fillRect(0, y, label - 2, h);
-    if (side === "help") heart(ctx, 34, y + h / 2, 32, WHITE);
-    else {
-      ctx.fillStyle = YELLOW;
-      ctx.beginPath();
-      ctx.moveTo(34, y + 5);
-      ctx.lineTo(53, y + 38);
-      ctx.lineTo(15, y + 38);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = BLACK;
-      ctx.fillRect(31.5, y + 15, 5, 12);
-      ctx.fillRect(31.5, y + 30, 5, 5);
-    }
-    const who = shrinkToFit(name, slim, 31, 20, label - 66);
-    ctx.font = who.font;
-    ctx.fillStyle = WHITE;
-    ctx.fillText(who.text, 58, y + 33);
-    ctx.textAlign = "center";
-    items.forEach((item, i) => {
-      const x = label + i * cell;
-      ctx.fillStyle = (side === "hurt" ? HURTS : HELPS)[i] as string;
-      ctx.fillRect(x, y, cell - 2, h);
-      const what = shrinkToFit(item.toUpperCase(), slim, 36, 24, cell - 12);
-      ctx.font = what.font;
-      ctx.fillStyle = WHITE;
-      ctx.fillText(what.text, x + cell / 2 - 1, y + h / 2 + what.size * 0.4);
-    });
+  for (let i = 0; i < MENU_STEPS; i++) {
+    const n = page * MENU_STEPS + i;
+    const step = GIFT_LADDER[n];
+    if (!step) break;
+    const x = i * cell;
+    const w = cell - 4;
+    const hot = n === lit;
+    ctx.fillStyle = hot ? YELLOW : step.side === "hurt" ? "#4A1512" : "#0C3A24";
+    ctx.fillRect(x + 2, 0, w, top);
+    ctx.fillStyle = step.side === "hurt" ? HURT : HELP;
+    ctx.fillRect(x + 2, top, w, MENU.h - top);
+    drawIcon(ctx, giftIcon(step.gift), x + 40, top / 2, 58);
     ctx.textAlign = "left";
-  };
-  row(36, "hurt", "QUALQUER UM", info.hurt);
-  row(81, "help", "DE CORAÇÃO", info.help);
+    const price = `${formatCount(step.price)}${n === GIFT_LADDER.length - 1 ? "+" : ""}`;
+    ctx.font = fat(34);
+    ctx.fillStyle = hot ? BLACK : YELLOW;
+    ctx.fillText(price, x + 76, 36);
+    diamond(ctx, x + 76 + ctx.measureText(price).width + 16, 24, 20, hot ? BLACK : DIAMOND);
+    const gift = shrinkToFit(step.gift.toUpperCase(), slim, 28, 22, w - 80);
+    ctx.font = gift.font;
+    ctx.fillStyle = hot ? BLACK : WHITE;
+    ctx.fillText(gift.text, x + 76, 64);
+    const effect = shrinkToFit(((step.side === "hurt" ? info.hurt : info.help)[step.tier] as string).toUpperCase(), slim, 38, 26, w - 54);
+    ctx.font = effect.font;
+    const half = (ctx.measureText(effect.text).width + 36) / 2;
+    const middle = x + 2 + w / 2;
+    sideMark(ctx, step.side, middle - half + 13, top + 27, 26);
+    ctx.fillStyle = WHITE;
+    ctx.fillText(effect.text, middle - half + 34, top + 27 + effect.size * 0.39);
+  }
 }
-
-const HURTS = ["#4A1512", "#631813", "#861C15", "#AE2118", RED];
-const HELPS = ["#0C3A24", "#0A5231", "#077040", "#05804A", "#00894B"];
 
 /** What the room's likes are about to do. The bar behind it is the layer's: it moves every frame. */
 export function paintRace(ctx: Canvas2D, kind: ArcadeKind, room: { value: number; target: number; tier: number }, close: boolean): void {

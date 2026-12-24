@@ -23,8 +23,7 @@ export const FIELD_W = 1080;
 export const FIELD_H = 580;
 
 export type Side = "hurt" | "help";
-/** A gift's tier, by its diamonds: the dearer, the more it changes. */
-export const TIER_DIAMONDS = [1, 5, 30, 99, 199] as const;
+/** How much a hit changes. Gifts get theirs from their price (`GIFT_LADDER`): the dearer, the more. */
 export type Tier = 0 | 1 | 2 | 3 | 4;
 
 /** Something a viewer (or the room) did to the run. */

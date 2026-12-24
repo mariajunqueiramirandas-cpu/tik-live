@@ -792,6 +792,7 @@ export class Engine implements StageEngine {
     f.game = Math.max(0, Math.min(1, this.gameMix.value));
     // The character keeps the host's colors; the water takes on the game's.
     const game = this.arcadeOn && !this.gameOn ? this.arcade : this.game;
+    if (this.fx) this.fx.stickers.aside = this.arcade?.posting ?? false;
     const tint = game ? f.game * GAME_TINT : 0;
     for (let i = 0; i < 3; i++) {
       const p = this.colors.get(i);

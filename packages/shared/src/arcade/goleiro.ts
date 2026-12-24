@@ -174,10 +174,10 @@ export const goleiro: ArcadeGame<Goleiro> = {
           shoot(run, g, 0, hit.by, 70 / p, 0.1);
           break;
         case 1:
-          shoot(run, g, 1, hit.by, 58 / p, 0.72);
+          shoot(run, g, 1, hit.by, 46 / p, 0.82);
           break;
         case 2:
-          shoot(run, g, 2, hit.by, 38 / p, 0.62);
+          for (let i = 0; i < Math.round(2 * p); i++) shoot(run, g, 2, hit.by, 36 / p, 0.75, i * 20);
           break;
         case 3:
           for (let i = 0; i < Math.round(3 * p); i++) shoot(run, g, 3, hit.by, 52, 0.4, i * 24);

@@ -355,7 +355,7 @@ function Arcade({ store, arcade, disabled }: { store: StudioStore; arcade: Runti
               </Select>
             )}
           </Field>
-          <p className={s.paneHint}>Presente de coração ajuda, qualquer outro atrapalha. Quanto mais caro, mais muda. O roteiro espera o robô parar.</p>
+          <p className={s.paneHint}>O preço do presente decide: 1 ajuda, 2 atrapalha, 5 ajuda, 10 atrapalha e assim por diante. Quanto mais caro, mais muda. O roteiro espera o robô parar.</p>
           <Button type="submit" size="sm" variant="primary" icon={<Bot aria-hidden />} busy={busy} disabled={disabled}>
             Começar a jogar
           </Button>

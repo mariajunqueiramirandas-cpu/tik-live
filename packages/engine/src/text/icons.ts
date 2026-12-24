@@ -5,12 +5,15 @@ import { BLACK, BLUE, burstPath, type Canvas2D, GREEN, ORANGE, PINK, RED, SKY, W
  * line, drawn in a -100..100 box around the origin. TikTok names hundreds of
  * gifts; each lands on the closest drawing by name, or on the wrapped box.
  */
-export type GiftIcon = "rose" | "heart" | "galaxy" | "rocket" | "lion" | "crown" | "donut" | "perfume" | "money" | "box";
+export type GiftIcon = "rose" | "heart" | "galaxy" | "rocket" | "lion" | "crown" | "donut" | "perfume" | "money" | "bracelet" | "banana" | "glasses" | "box";
 
 export function giftIcon(name: string): GiftIcon {
+  if (/bracelet|pulseira/i.test(name)) return "bracelet";
+  if (/banana/i.test(name)) return "banana";
+  if (/sunglass|glasses|goggles|[oó]culos/i.test(name)) return "glasses";
   if (/ros[ea]|flower|flor|tulip/i.test(name)) return "rose";
   if (/lion|le[aã]o|tiger|tigre|leop/i.test(name)) return "lion";
-  if (/crown|coroa|king|queen|rei\b|rainha/i.test(name)) return "crown";
+  if (/crown|coroa|coroinha|king|queen|rei\b|rainha/i.test(name)) return "crown";
   if (/rocket|foguet|jet|plane|avi[aã]o|interstellar|shuttle/i.test(name)) return "rocket";
   if (/galax|univers|planet|star|estrel|cosm|moon|lua|meteor|comet/i.test(name)) return "galaxy";
   if (/donut|doughnut|cake|bolo|ice cream|sorvete|candy|doce|chocolate/i.test(name)) return "donut";
@@ -33,6 +36,9 @@ export const ICON_INKS: Record<GiftIcon, readonly [string, string]> = {
   donut: [SKY, "#29A9E0"],
   perfume: [PINK, "#B0125A"],
   money: [GREEN, "#00713E"],
+  bracelet: [YELLOW, ORANGE],
+  banana: [PINK, "#B0125A"],
+  glasses: [YELLOW, ORANGE],
   box: [BLUE, "#0D1F8C"],
 };
 
@@ -292,6 +298,58 @@ const DRAW: Record<GiftIcon, (ctx: Canvas2D) => void> = {
       ctx.rotate(-0.14 + i * 0.1);
       shape(ctx, i % 2 ? "#8FF0BC" : "#D3FFE6", () => ctx.rect(-88, -36, 176, 72));
       shape(ctx, GREEN, () => ctx.arc(0, 0, 24, 0, TAU));
+      ctx.restore();
+    }
+  },
+  bracelet(ctx) {
+    ctx.lineWidth = 44;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 72, 58, -0.2, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = SKY;
+    ctx.lineWidth = 26;
+    ctx.stroke();
+    ctx.strokeStyle = BLACK;
+    ctx.lineWidth = 9;
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU + 0.5;
+      const [x, y] = [Math.cos(a) * 72, 4 + Math.sin(a) * 58];
+      shape(ctx, [PINK, YELLOW, WHITE][i % 3] as string, () => ctx.arc(x, y, i === 2 ? 27 : 18, 0, TAU));
+    }
+  },
+  banana(ctx) {
+    ctx.lineWidth = 11;
+    shape(ctx, YELLOW, () => {
+      ctx.moveTo(52, -84);
+      ctx.bezierCurveTo(60, -20, 10, 38, -88, 34);
+      ctx.bezierCurveTo(-60, 92, 96, 92, 80, -82);
+      ctx.closePath();
+    });
+    shape(ctx, "#7A4A12", () => ctx.rect(48, -100, 34, 22));
+    shape(ctx, "#7A4A12", () => ctx.arc(-86, 40, 10, 0, TAU));
+    ctx.strokeStyle = "#D98800";
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(66, -62);
+    ctx.bezierCurveTo(74, 10, 20, 56, -56, 50);
+    ctx.stroke();
+  },
+  glasses(ctx) {
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.moveTo(-94, -26);
+    ctx.lineTo(94, -26);
+    ctx.stroke();
+    ctx.lineWidth = 11;
+    for (const s of [1, -1]) {
+      shape(ctx, "#1C2A6B", () => ctx.roundRect(s > 0 ? 8 : -92, -34, 84, 68, [8, 8, 34, 34]));
+      ctx.save();
+      ctx.strokeStyle = WHITE;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(s * 50 + 12, -18);
+      ctx.lineTo(s * 50 - 12, 14);
+      ctx.stroke();
       ctx.restore();
     }
   },

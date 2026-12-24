@@ -912,8 +912,8 @@ export class Director {
         const top = this.boards.gifts.top(1)[0]?.name;
         this.boards.gifts.add(event.viewer.id, this.boardName(event.viewer), event.diamonds);
         tags.push(...this.crown(top), ...this.unlockPerks(event));
-        // While the robot plays, that's what a gift does: a heart helps it, anything else wrecks it (ADR-0053).
-        const hit = this.arcade.gift(event.giftName, event.diamonds, this.boardName(event.viewer));
+        // While the robot plays, that's what a gift does: its price says whether it helps or wrecks (ADR-0053).
+        const hit = this.arcade.gift(event.diamonds, event.count, this.boardName(event.viewer));
         if (hit) tags.push(hit);
         if (this.goalsOn()) {
           this.reachGoal(this.goals.update("gifts", this.counters.diamonds));

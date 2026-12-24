@@ -532,7 +532,7 @@ export default function Character() {
             />
             <Switch
               label="A IA joga e o chat sabota"
-              hint="Toda live já começa com um robô jogando cinco joguinhos sem parar, sozinho e sem gastar IA para jogar. Presente de coração ajuda, qualquer outro atrapalha, e quanto mais caro, mais muda. O roteiro e os poderes de presente esperam. Dá para ligar e desligar também no estúdio."
+              hint="Toda live já começa com um robô jogando cinco joguinhos sem parar, sozinho e sem gastar IA para jogar. O preço do presente decide se ele ajuda ou atrapalha, um degrau de cada, e quanto mais caro, mais muda. O roteiro e os poderes de presente esperam. Dá para ligar e desligar também no estúdio."
               checked={persona.arcade ?? false}
               onChange={(arcade) => set("arcade", arcade)}
             />

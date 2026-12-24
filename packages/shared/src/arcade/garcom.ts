@@ -130,7 +130,7 @@ export const garcom: ArcadeGame<Garcom> = {
     }
 
     // The stack: gravity tips it, the cart's push swings it, tall stacks bend.
-    const cat = t < g.cat ? g.catSide * 0.5 : 0;
+    const cat = t < g.cat ? g.catSide * 0.8 : 0;
     g.lv += ((G / length) * g.lean - a / length + cat - (steady ? 4 : 0.5) * g.lv) * DT;
     g.lean += g.lv * DT;
     const soft = 210 / (1 + h / 330) * (t < g.glue ? 2.5 : 1);
@@ -167,13 +167,17 @@ export const garcom: ArcadeGame<Garcom> = {
           break;
         case 1:
           g.slip = t + seconds(0.3 * p);
-          g.vx += way * 230 * p;
-          g.lv -= way * 0.42 * p;
+          {
+            // Some peels slip more than others.
+            const slip = p * (0.85 + run.random() * 0.75);
+            g.vx += way * 230 * slip;
+            g.lv -= way * 0.42 * slip;
+          }
           break;
         case 2:
           g.cat = t + seconds(4.5 * p);
           g.catSide = way;
-          g.lv += way * 0.4;
+          g.lv += way * (0.25 + run.random() * 0.4) * p;
           break;
         case 3:
           g.quake = t + seconds(2.6 * p);
