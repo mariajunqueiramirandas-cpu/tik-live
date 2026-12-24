@@ -1,23 +1,41 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { DjStageTrack } from "@tik-live/shared";
 import { DjDeck, type DjMedia } from "../src/audio/dj";
-import { FakeAudioContext, FakeNode, ManualInterval } from "./music-fakes";
+import { FakeAudioContext, FakeNode, ManualInterval } from "./audio-fakes";
 
+/** Like an HTMLAudioElement: a file that fails sets `error`, rejects `play()` and stays "not paused"; only a new `src` clears it. */
 class FakeMedia implements DjMedia {
-  src = "";
   preload = "none";
   currentTime = 0;
   paused = true;
   ended = false;
+  error: unknown = null;
   plays = 0;
-  /** Set to make play() fail like a blocked autoplay. */
+  loads = 0;
+  /** The browser won't start sound without a click. */
   blocked = false;
+  /** URLs the server can't serve. */
+  static broken = new Set<string>();
+  /** Downloads that never get anywhere. */
+  static hung = new Set<string>();
+  private url = "";
   private metadata: Array<() => void> = [];
+  get src(): string {
+    return this.url;
+  }
+  set src(url: string) {
+    this.url = url;
+    this.loads += 1;
+    this.currentTime = 0;
+    this.ended = false;
+    this.paused = true;
+    this.error = url && FakeMedia.broken.has(url) ? new Error("MEDIA_ERR_SRC_NOT_SUPPORTED") : null;
+  }
   play(): Promise<void> {
     this.plays += 1;
-    if (this.blocked) return Promise.reject(new Error("NotAllowedError"));
+    if (this.blocked) return Promise.reject(Object.assign(new Error("click first"), { name: "NotAllowedError" }));
     this.paused = false;
-    return Promise.resolve();
+    return this.error ? Promise.reject(this.error) : Promise.resolve();
   }
   pause(): void {
     this.paused = true;
@@ -35,7 +53,16 @@ class FakeMedia implements DjMedia {
     this.metadata = [];
     for (const fn of listeners) fn();
   }
+  /** Time passes: it plays, if it can. */
+  run(seconds: number): void {
+    if (!this.paused && !this.error && !this.ended && !FakeMedia.hung.has(this.url)) this.currentTime += seconds;
+  }
 }
+
+afterEach(() => {
+  FakeMedia.broken.clear();
+  FakeMedia.hung.clear();
+});
 
 const track = (id: string, seconds = 200): DjStageTrack => ({ id, title: `Title ${id}`, artist: "Kevin MacLeod", credit: "Kevin MacLeod (incompetech.com) · CC BY 4.0", url: `/api/stage/k/dj/${id}`, seconds });
 
@@ -46,9 +73,9 @@ function setup() {
   let ms = 0;
   const media: FakeMedia[] = [];
   const host = { speaking: false, isMuted: false, mixInput: () => ({ context: ctx as unknown as BaseAudioContext, node: mix as unknown as AudioNode }) };
-  const state = { music: false };
-  const deck = new DjDeck(host, {
-    musicPlaying: () => state.music,
+  const heard: Array<string | null> = [];
+  const deck: DjDeck = new DjDeck(host, {
+    onSound: () => heard.push(deck.sound()?.sound ?? null),
     createMedia: () => {
       const m = new FakeMedia();
       media.push(m);
@@ -61,7 +88,16 @@ function setup() {
   const advance = (seconds: number) => {
     ms += seconds * 1000;
     ctx.advance(seconds);
+    for (const m of media) m.run(seconds);
     interval.tick();
+  };
+  /** A while, tick by tick, letting promises settle. */
+  const pass = async (seconds: number) => {
+    for (let left = seconds; left > 0; left -= 0.25) {
+      advance(0.25);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
   };
   /** The gain node right after a deck's media source. */
   const deckGain = (i: number) => {
@@ -69,7 +105,7 @@ function setup() {
     return [...sources[i]!.outputs][0] as unknown as { gain: { events: Array<[string, number, number]> } };
   };
   const gainNamed = (kind: string) => ctx.created.filter((n) => n.kind === kind);
-  return { ctx, deck, media, host, state, advance, interval, deckGain, gainNamed };
+  return { ctx, deck, media, host, heard, advance, pass, interval, deckGain, gainNamed };
 }
 
 describe("DjDeck", () => {
@@ -132,42 +168,120 @@ describe("DjDeck", () => {
     expect(media[0]!.currentTime).toBe(60);
   });
 
-  test("ducks under speech and steps aside while the host's own piece plays", () => {
-    const { deck, host, state, advance, gainNamed } = setup();
+  test("ducks under speech", () => {
+    const { deck, host, advance, gainNamed } = setup();
     deck.handle({ t: "dj", track: track("a") });
-    // After the test's mix: the bus's level, duck and yield gains, then the two decks'.
-    const [, duck, yieldGain] = gainNamed("gain").slice(1) as unknown as Array<{ gain: { events: Array<[string, number, number]> } }>;
+    // After the test's mix: the bus's level and duck gains, then the decks'.
+    const [, duck] = gainNamed("gain").slice(1) as unknown as Array<{ gain: { events: Array<[string, number, number]> } }>;
     host.speaking = true;
     advance(0.25);
     expect(duck!.gain.events.at(-1)?.[1]).toBe(0.3);
     host.speaking = false;
     advance(0.25);
     expect(duck!.gain.events.at(-1)?.[1]).toBe(1);
-    state.music = true;
-    advance(0.25);
-    expect(yieldGain!.gain.events.at(-1)?.[1]).toBe(0);
-    state.music = false;
-    advance(0.25);
-    expect(yieldGain!.gain.events.at(-1)?.[1]).toBe(1);
   });
 
-  test("retries a blocked start, and doesn't replay a track that already ended", () => {
-    const { deck, media, advance } = setup();
-    media.length = 0;
+  test("loads a file again after it fails, instead of staying silent for the whole track", async () => {
+    const { deck, media, pass, heard } = setup();
+    FakeMedia.broken.add("/api/stage/k/dj/a");
     deck.handle({ t: "dj", track: track("a") });
-    const m = media[0]!;
-    m.blocked = true;
-    m.paused = true;
-    advance(2.25);
-    expect(m.plays).toBe(2);
-    m.blocked = false;
-    advance(2.25);
-    expect(m.paused).toBe(false);
-    m.paused = true;
-    m.ended = true;
-    const plays = m.plays;
-    advance(4);
-    expect(m.plays).toBe(plays);
+    await pass(3);
+    expect(deck.sound()).toEqual({ id: "a", sound: "loading" });
+    FakeMedia.broken.clear();
+    await pass(3);
+    expect(media[0]!.error).toBeNull();
+    expect(media[0]!.paused).toBe(false);
+    // Back in step with everyone else, not from the top.
+    expect(media[0]!.currentTime).toBeGreaterThan(3);
+    expect(heard).toEqual(["loading", "playing"]);
+  });
+
+  test("a next track whose preload failed is loaded again when its turn comes", async () => {
+    const { deck, media, pass } = setup();
+    deck.handle({ t: "dj", track: track("a"), next: "/api/stage/k/dj/b" });
+    await pass(10);
+    FakeMedia.broken.add("/api/stage/k/dj/c");
+    deck.handle({ t: "dj", track: track("b"), next: "/api/stage/k/dj/c" });
+    await pass(10);
+    expect(media[0]!.src).toBe("/api/stage/k/dj/c");
+    expect(media[0]!.error).not.toBeNull();
+    FakeMedia.broken.clear();
+    deck.handle({ t: "dj", track: track("c") });
+    await pass(1);
+    expect(deck.sound()).toEqual({ id: "c", sound: "playing" });
+  });
+
+  test("says a track failed when it keeps failing, takes its title down, and keeps trying", async () => {
+    const { deck, media, pass, heard } = setup();
+    FakeMedia.broken.add("/api/stage/k/dj/a");
+    deck.handle({ t: "dj", track: track("a") });
+    await pass(8);
+    expect(heard).toEqual(["loading", "failed"]);
+    expect(deck.nowPlaying()).toBeNull();
+    FakeMedia.broken.clear();
+    await pass(4);
+    expect(deck.sound()?.sound).toBe("playing");
+    expect(deck.nowPlaying()).toMatchObject({ title: "Title a" });
+    expect(media[0]!.currentTime).toBeGreaterThan(8);
+  });
+
+  test("starts a download over when it hangs, and gives up on it after three", async () => {
+    const { deck, media, pass } = setup();
+    FakeMedia.hung.add("/api/stage/k/dj/a");
+    deck.handle({ t: "dj", track: track("a") });
+    await pass(11);
+    expect(media[0]!.loads).toBe(1);
+    expect(deck.sound()?.sound).toBe("loading");
+    await pass(3);
+    expect(media[0]!.loads).toBe(2);
+    await pass(30);
+    expect(deck.sound()?.sound).toBe("failed");
+  });
+
+  test("a browser that wants a click first is blocked, not failed, and starts after it", async () => {
+    const { ctx, deck, media, pass } = setup();
+    deck.handle({ t: "dj", track: null });
+    deck.handle({ t: "dj", track: track("a") });
+    media[0]!.pause();
+    media[0]!.blocked = true;
+    ctx.state = "suspended";
+    await pass(30);
+    expect(deck.sound()?.sound).toBe("blocked");
+    expect(media[0]!.loads).toBe(1);
+    media[0]!.blocked = false;
+    ctx.state = "running";
+    await pass(4);
+    expect(deck.sound()?.sound).toBe("playing");
+    expect(media[0]!.currentTime).toBeGreaterThan(30);
+  });
+
+  test("says when a file runs out before the server moved on, and doesn't replay it", async () => {
+    const { deck, media, pass } = setup();
+    deck.handle({ t: "dj", track: track("a") });
+    await pass(5);
+    media[0]!.paused = true;
+    media[0]!.ended = true;
+    const { plays } = media[0]!;
+    await pass(4);
+    expect(media[0]!.plays).toBe(plays);
+    expect(deck.sound()?.sound).toBe("ended");
+  });
+
+  test("levels a loud master down and a quiet one up, within limits, and leaves pauses alone", async () => {
+    for (const [signal, trim] of [[0.4, 0.5], [0.15, 0.2 / 0.15], [0.05, 1.8]] as const) {
+      const { ctx, deck, pass } = setup();
+      ctx.signal = signal;
+      deck.handle({ t: "dj", track: track("a") });
+      const source = ctx.created.find((n) => n.kind === "media-source")!;
+      const fade = [...source.outputs][0] as FakeNode;
+      const { gain } = [...fade.outputs][0] as unknown as { gain: { events: Array<[string, number, number]> } };
+      await pass(2);
+      expect(gain.events.at(-1)?.[1]).toBeCloseTo(trim, 5);
+      ctx.signal = 0.001;
+      const count = gain.events.length;
+      await pass(2);
+      expect(gain.events).toHaveLength(count);
+    }
   });
 
   test("a muted stage doesn't stream, and picks the track up where it is when unmuted", () => {

@@ -29,7 +29,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0021](0021-self-hosted-tts.md) | A self-hosted Brazilian Portuguese voice | Proposed (default voice amended by 0030) |
 | [0022](0022-host-turn-taking.md) | Host turn-taking and speech pacing | Proposed (scheduling amended by 0026, gift urgency by 0046, turn length and what gives way by 0051) |
 | [0023](0023-chat-minigames.md) | Chat minigames, game scenes and stage reactions | Proposed (gift reactions amended by 0046, board placement by 0050) |
-| [0024](0024-music-as-code.md) | Music as code | Proposed (recorded tracks for the DJ allowed by 0045) |
+| [0024](0024-music-as-code.md) | Music as code | Superseded by 0055 (its sound effects stay) |
 | [0025](0025-host-context-and-memory.md) | What the host knows each turn | Proposed (amended by 0026 and 0033) |
 | [0026](0026-turn-engine-and-context-cache.md) | A turn engine over one cached conversation, on Claude Haiku 5.5 | Proposed (head and folding amended by 0033, turn order and past briefs by 0051) |
 | [0027](0027-brazilian-portuguese-product.md) | The product is in Brazilian Portuguese | Accepted |
@@ -50,7 +50,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0042](0042-dashboard-visual-refresh.md) | Dashboard visual refresh | Proposed |
 | [0043](0043-remove-betting-games.md) | Take out the betting games | Proposed |
 | [0044](0044-segments-that-work.md) | The show leans toward the segments that work | Proposed |
-| [0045](0045-automatic-dj.md) | An automatic DJ with Creative Commons tracks | Proposed (the chip's place amended by 0049) |
+| [0045](0045-automatic-dj.md) | An automatic DJ with Creative Commons tracks | Superseded by 0055 (the chip's place amended by 0049) |
 | [0046](0046-gifts-first-and-hype-mode.md) | Gifts first, every time, and hype mode on stage | Proposed (a setting since 0051, on by default) |
 | [0047](0047-bridge-agent-pairing-and-distribution.md) | Pairing and handing out the Local Bridge Agent | Proposed |
 | [0048](0048-live-studio-bridge-reliability.md) | One TikTok LIVE Studio client, one socket, no lost stops | Proposed |
@@ -60,6 +60,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0052](0052-the-paredao.md) | The paredão: a street-party stage, printed games and gift stickers | Proposed |
 | [0053](0053-the-robot-plays-and-chat-sabotages.md) | The robot plays by itself, and gifts wreck it or help it | Proposed |
 | [0054](0054-the-gift-ladder.md) | The gift ladder: fifteen steps, each changing the show with a name on it | Proposed |
+| [0055](0055-recorded-music-that-cannot-go-silent.md) | Recorded music that cannot go silent | Proposed |
 
 ## Evidence used
 

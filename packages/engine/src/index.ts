@@ -27,7 +27,7 @@ export {
 } from "./client";
 export { DEMO_SCRIPT, estimateLineMs, startDemo, type DemoBeat, type DemoHandle, type DemoOptions } from "./demo";
 export { AudioEngine, type AudioState, type PlaybackHandle } from "./audio/audio";
-// Music and sound effects: `@tik-live/engine/audio` (kept out of this entry,
+// The music and sound effects: `@tik-live/engine/audio` (kept out of this entry,
 // which pages load as a whole, so the stage's first load stays small).
 export { syllableCount, syllableEnvelope, type Envelope, type MouthShape } from "./audio/envelope";
 export { Spring, SpringVector, SPRINGS, type SpringConfig } from "./anim/spring";

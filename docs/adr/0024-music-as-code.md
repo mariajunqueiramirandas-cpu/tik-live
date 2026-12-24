@@ -1,6 +1,6 @@
 # ADR-0024: Music as code
 
-**Status:** Proposed
+**Status:** Superseded by [ADR-0055](0055-recorded-music-that-cannot-go-silent.md) (its sound effects stay)
 **Date:** 2026-10-17
 **Deciders:** Project owner
 

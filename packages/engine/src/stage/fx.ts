@@ -1,5 +1,5 @@
 import { BOOST_LABELS, type AlertKind, type BoostKind, type Effect } from "@tik-live/shared";
-/** What the "now playing" chip shows: the host's piece or the DJ's track, with its credit (ADR-0045). */
+/** What the "now playing" chip shows: the DJ's track, with its credit (ADR-0055). */
 export interface NowPlayingSource {
   nowPlaying(): { title: string; credit?: string; endsAt: number } | null;
   bands(out: Float32Array): Float32Array;
@@ -385,7 +385,7 @@ export class FxLayer {
     this.combo.x = this.originX - this.combo.width / 2;
     this.combo.y = this.originY - this.radius - this.combo.height - 24;
     this.combo.update(dt, t);
-    // "Now playing": the music player knows the track and when it ends.
+    // "Now playing": the deck knows the track and when it ends.
     const playing = this.player.nowPlaying();
     if (playing && (playing.title !== this.chipTitle || (playing.credit ?? "") !== this.chipCredit)) {
       this.chipTitle = playing.title;

@@ -4,6 +4,7 @@ import {
   clip,
   GAME_KINDS,
   GAME_LABELS,
+  hostPicksMusic,
   isAutoSegment,
   LEADER_BOARDS,
   LEADERS_MAX,
@@ -349,7 +350,7 @@ const RAFFLE_WORD = "EU";
 const LIKE_RATE_MS = 3 * 60_000;
 /** What the room gets for beating a challenge: the host does one of these right away. */
 const CHALLENGE_PRIZES: ReadonlyArray<{ prize: string; needsMusic?: boolean }> = [
-  { prize: "play a short victory song with play_music and sing one short line over it", needsMusic: true },
+  { prize: "put on a hype track with play_music and sing one short victory line over it", needsMusic: true },
   { prize: "give the room a spicy hot take on something everyone argues about, and defend it" },
   { prize: "replay the moment like an over-the-top football narrator" },
   { prize: "rate the room from 0 to 10 with a funny reason" },
@@ -571,8 +572,7 @@ export class Director {
   /** The host's last line asked the room something. */
   private askedRoom = false;
   private recentChat: string[] = [];
-  private music: { title: string; endsAt: number } | null = null;
-  /** The automatic DJ's track (ADR-0045), so the host can say what's playing. */
+  /** The DJ's track (ADR-0055), so the host can say what's playing. */
   private dj: { title: string; artist: string; endsAt: number } | null = null;
   /** Who sent the most likes (last 15 minutes) and diamonds (last hour). */
   private readonly boards: Record<LeaderBoard, RollingBoard>;
@@ -1053,26 +1053,17 @@ export class Director {
     this.engine.unsaid("blocked", [{ text, meta }]);
   }
 
-  /** The automatic DJ started a track, or stopped (ADR-0045). Only the brief mentions it: tracks change too often to narrate. */
+  /** The DJ started a track, or stopped (ADR-0055). Only the brief mentions it: tracks change too often to narrate. */
   noteDj(track: { title: string; artist: string; endsAt: number } | null): void {
     this.dj = track;
   }
 
-  /** Music went on (or off) on stage. */
-  noteMusic(track: { title: string; endsAt: number; byHost: boolean } | null): void {
-    if (!track) {
-      this.music = null;
-      return;
-    }
-    this.music = { title: track.title, endsAt: track.endsAt };
-    this.remember({
-      at: this.now(),
-      kind: "show",
-      text: track.byHost ? `Your piece "${track.title}" started playing on stage.` : `The channel owner put on "${track.title}".`,
-    });
+  /** The host had the DJ put on another track. */
+  noteHostMusic(track: { title: string; artist: string }): void {
+    this.remember({ at: this.now(), kind: "show", text: `You had the DJ put on "${track.title}" by ${track.artist}.` });
   }
 
-  /** Asks the host to do something on its next turn (from the studio), e.g. compose a beat. */
+  /** Asks the host to do something on its next turn (from the studio). */
   request(note: string): void {
     this.pendingRequest = note;
   }
@@ -1317,11 +1308,7 @@ export class Director {
       segmentLeftMin: Math.max(0, Math.ceil((segmentEndsAt - now) / 60_000)),
       ...(this.goalsOn() && !this.arcade.active() ? { goals: this.goals.describe() } : {}),
       ...(game ? { game } : {}),
-      ...(this.music && this.music.endsAt > now
-        ? { music: `"${this.music.title}" is playing (${Math.ceil((this.music.endsAt - now) / 1000)} s left).` }
-        : this.dj && this.dj.endsAt > now
-          ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` }
-          : {}),
+      ...(this.dj && this.dj.endsAt > now ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` } : {}),
       originAt: now,
     };
 
@@ -1400,7 +1387,7 @@ export class Director {
       });
     }
 
-    // A gift's anthem, once no round is waiting on answers (music never plays over one).
+    // A gift's anthem, once no round is waiting on answers (the host never changes the music over one).
     if (this.anthems.length && games?.status()?.phase !== "open") {
       add("anthem", WORTH.anthem, () => {
         const name = this.anthems.shift() as string;
@@ -1872,10 +1859,13 @@ export class Director {
     return `${pick.ballot.name} is choosing the next game (only their message counts, ${Math.max(0, Math.ceil((pick.closesAt - now) / 1000))} s left): ${pick.ballot.labels.map((label, i) => `${i + 1}) ${label}`).join(", ")}.`;
   }
 
+  private canPlayMusic(): boolean {
+    return hostPicksMusic(this.persona) && this.options.actions?.playMusic !== undefined;
+  }
+
   private anthemNote(name: string): string {
-    const music = this.persona.sound?.music !== false && this.options.actions?.playMusic !== undefined;
-    return music
-      ? `${name} unlocked a personal anthem with a gift. Say one short line introducing "o hino de ${name}", then compose it with play_music: a short, upbeat original piece with their name in the title. Sing two short original lines about ${name} as your speech, their name in them.`
+    return this.canPlayMusic()
+      ? `${name} unlocked a personal anthem with a gift. Say one short line introducing "o hino de ${name}", then put on a hype track with play_music as its beat. Rap or sing two short original lines about ${name} as your speech, their name in them.`
       : `${name} unlocked a personal anthem with a gift. Rap or sing two short original lines about ${name}, with their name in them, with all the drama of a stadium anthem.`;
   }
 
@@ -2022,7 +2012,7 @@ export class Director {
       stage.fx?.("fireworks", 3);
       stage.fx?.("confetti", 2);
       this.sound("fanfare");
-      const prizes = CHALLENGE_PRIZES.filter((p) => !p.needsMusic || (this.persona.sound?.music !== false && this.options.actions?.playMusic !== undefined));
+      const prizes = CHALLENGE_PRIZES.filter((p) => !p.needsMusic || this.canPlayMusic());
       const prize = (prizes[this.prizeIndex++ % prizes.length] as (typeof CHALLENGE_PRIZES)[number]).prize;
       this.eventCues.push({
         at: now,

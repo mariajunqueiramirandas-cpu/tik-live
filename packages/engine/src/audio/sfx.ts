@@ -1,10 +1,10 @@
-import { midiToHz, type Sound } from "@tik-live/shared";
-import { adsr, Patch, sweep, voice } from "./synth";
+import type { Sound } from "@tik-live/shared";
+import { adsr, midiToHz, Patch, sweep, voice } from "./synth";
 
 /**
- * Sound effects for show moments (ADR-0024), synthesized on the spot: no
- * samples. Each is under two seconds. Usually reached through
- * `MusicPlayer.sfx` (see music.ts), which routes them into the stage mix.
+ * Sound effects for show moments, synthesized on the spot: no samples. Each
+ * is about two seconds at most. Reached through `EffectsPlayer` (see
+ * effects.ts), which routes them into the stage mix.
  *
  *   const board = new SoundBoard(() => ({ ctx, input }));
  *   board.play("win");   // false when rate-limited, too busy or no audio

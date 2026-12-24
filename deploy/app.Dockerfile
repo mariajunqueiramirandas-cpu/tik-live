@@ -26,12 +26,15 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \
     WEB_DIST=/app/web \
-    BRIDGE_EXE_PATH=/app/bridge/lantern-bridge.exe
+    BRIDGE_EXE_PATH=/app/bridge/lantern-bridge.exe \
+    DJ_CACHE_DIR=/data/dj
 WORKDIR /app
 COPY --from=build /src/apps/server/dist/ /app/server/dist/
 COPY --from=build /src/apps/server/drizzle/ /app/server/drizzle/
 COPY --from=build /src/apps/web/dist/ /app/web/
 COPY --from=build /src/apps/bridge/dist/lantern-bridge.exe /app/bridge/lantern-bridge.exe
+# A new volume mounted here takes this owner, so the app can write to it.
+RUN mkdir -p /data/dj && chown bun:bun /data/dj
 USER bun
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=4s --start-period=30s --retries=3 \
