@@ -44,7 +44,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0036](0036-like-and-gift-goals.md) | Like and gift goals on stage | Proposed (the goal panel amended by 0049) |
 | [0037](0037-fan-levels-and-passers-by.md) | Fan levels, and catching people scrolling past | Proposed (the call's banner amended by 0049) |
 | [0038](0038-games-of-chance-and-party-games.md) | Games of chance and party games | Proposed (the race and the wheel taken out by 0043) |
-| [0039](0039-gift-powers.md) | Gift powers | Proposed (the powers card amended by 0041, the badge and alerts by 0049) |
+| [0039](0039-gift-powers.md) | Gift powers | Proposed (steps, reigns and adding up amended by 0054, the powers card by 0041, the badge and alerts by 0049) |
 | [0040](0040-room-challenges-and-opinions.md) | Room challenges, a more forward host, and opinions on everything | Proposed (the challenge banner amended by 0049, announcements by 0051) |
 | [0041](0041-support-ticker-and-gift-showcase.md) | An always-on support ticker and a gift showcase | Proposed (their look amended by 0049) |
 | [0042](0042-dashboard-visual-refresh.md) | Dashboard visual refresh | Proposed |
@@ -59,6 +59,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0051](0051-a-host-that-lives-in-the-moment.md) | A host that lives in the moment: worth instead of a queue, short beats, letting go | Proposed |
 | [0052](0052-the-paredao.md) | The paredão: a street-party stage, printed games and gift stickers | Proposed |
 | [0053](0053-the-robot-plays-and-chat-sabotages.md) | The robot plays by itself, and gifts wreck it or help it | Proposed |
+| [0054](0054-the-gift-ladder.md) | The gift ladder: fifteen steps, each changing the show with a name on it | Proposed |
 
 ## Evidence used
 

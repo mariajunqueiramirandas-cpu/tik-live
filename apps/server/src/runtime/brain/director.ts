@@ -14,6 +14,7 @@ import {
   type GameConfig,
   type GameKind,
   type GiftAsks,
+  type GiftPowers,
   type GoalView,
   type LeaderBoard,
   type LeaderRow,
@@ -42,7 +43,8 @@ import type { LoopRanking } from "../games/ranking";
 import { FinalVote, pickOptions, SoloPick, voteOptions } from "../games/vote";
 import { niceTarget, RoomChallenge } from "../challenges";
 import { type GoalReached, StreamGoals } from "../goals";
-import { BOSS_MS, GiftPerks, includes, perksCard, perksSummary, VIP_MS, type Unlock } from "../perks";
+import { GiftPerks, perksCard, perksSummary, VIP_MS, type Unlock } from "../perks";
+import { nicknameAllowed, StagePowers } from "../stage-powers";
 import { arcadeTicker, supportTicker } from "../ticker";
 import { levelOf } from "./fans";
 import { fade, GIFT_MOMENT_DIAMONDS, type Moment, restWorth, smallGiftWorth, takeFloor, WORTH, WORTH_SAYING } from "./floor";
@@ -73,7 +75,8 @@ export interface StreamStats {
 
 /** Visual side effects the director triggers directly, without waiting for speech. */
 export interface StageNotifier {
-  alert(event: LiveEvent): void;
+  /** `debut`: the first gift this viewer ever sent here (ADR-0054). */
+  alert(event: LiveEvent, extra?: { debut?: boolean }): void;
   segment(segment: Segment): void;
   stats(stats: { viewers: number; likes: number }): void;
   fx?(fx: Effect, intensity?: number): void;
@@ -102,6 +105,10 @@ export interface StageNotifier {
   crown?(name: string): void;
   /** An alert: a gift just unlocked a power for this viewer (ADR-0039). */
   perk?(name: string, perk: string): void;
+  /** What gifts are changing on the show, or null for nothing (ADR-0054). */
+  powers?(powers: GiftPowers | null): void;
+  /** An alert: someone who gifted on an earlier stream just came in; `big` for the show's biggest supporters (ADR-0054). */
+  back?(name: string, big: boolean): void;
   /** A challenge for the room or a raffle, or null to take it down (ADR-0040). */
   challenge?(challenge: Challenge | null): void;
   /** An alert: a viewer won the raffle (ADR-0040). */
@@ -168,6 +175,8 @@ export interface DirectorOptions {
   segmentScores?: SegmentScores;
   /** Gift powers are on (the channel's safety setting, ADR-0039); on when unset. */
   giftPerks?: () => boolean;
+  /** Whether a name a viewer wrote for the host may go on stage and be spoken (ADR-0054). Unset: none may. */
+  reviewNick?: (nick: string) => Promise<boolean>;
   /** Draws raffle winners and the games a viewer picks from; Math.random when unset. */
   random?: () => number;
   log?: Logger;
@@ -306,6 +315,20 @@ const PICK_ROUNDS = 3;
 /** A picked game waits this long after the last one ends. */
 const PICK_BREAK_MS = 8_000;
 const PICK_TITLE = "Escolha do próximo jogo";
+/** A party for the whole room when it reaches the gift goal (ADR-0054): longer as the goals climb. */
+const ROOM_PARTY_MS = 45_000;
+const ROOM_PARTY_STEP_MS = 15_000;
+const ROOM_PARTY_MAX_MS = 2 * 60_000;
+/**
+ * Entrances (ADR-0054): someone who gifted this much on earlier streams gets
+ * one when they come in, once a stream, spaced out. Their history needs a
+ * moment to load first.
+ */
+const BACK_DIAMONDS = 30;
+const BACK_BIG_DIAMONDS = 1_000;
+const BACK_LOAD_MS = 1_500;
+const BACK_GAP_MS = 10_000;
+const BACK_MAX_WAITING = 20;
 /** Taking first place among the gifters is news at most this often. */
 const CROWN_GAP_MS = 20_000;
 /**
@@ -573,6 +596,16 @@ export class Director {
   private supportTalkAt = Infinity;
   /** Gift powers (ADR-0039): who unlocked what, the boss on stage, the one viewer picking the next game, and the game they picked. */
   private readonly perks = new GiftPerks();
+  /** What gifts are changing on the stage and in the host (ADR-0054), as the stage last got it. */
+  private readonly powers = new StagePowers();
+  private powersKey = "";
+  private perksTurn = 0;
+  /** Who gifted since the last gift goal, newest last: the next party carries their names. */
+  private goalGifters: string[] = [];
+  /** People who may get an entrance, and everyone already looked at this stream. */
+  private arriving: Array<{ viewer: Viewer; at: number }> = [];
+  private readonly greeted = new Set<string>();
+  private backAt = -Infinity;
   private bossShown: string | null = null;
   private pick: { ballot: SoloPick; closesAt: number } | null = null;
   private pendingPicks: Array<{ id: string; name: string; reason: "gift" | "raffle" }> = [];
@@ -857,6 +890,8 @@ export class Director {
 
     /** What the brief should say about this event besides its kind (a gift power it unlocked, a crown it took). */
     const tags: string[] = [];
+    // Known before the memory counts this one: a first gift gets its own moment.
+    const debut = event.kind === "gift" && this.options.memory.neverGifted(event.viewer.id);
     const levelBefore = "viewer" in event ? levelOf(this.options.memory.get(event.viewer.id)) : 0;
     const record = this.options.memory.observe(event);
     if (record && "viewer" in event && levelOf(record) > levelBefore) this.levelUp(event.viewer, levelOf(record));
@@ -911,7 +946,9 @@ export class Director {
         this.meter.gift(event.diamonds);
         const top = this.boards.gifts.top(1)[0]?.name;
         this.boards.gifts.add(event.viewer.id, this.boardName(event.viewer), event.diamonds);
-        tags.push(...this.crown(top), ...this.unlockPerks(event));
+        tags.push(...this.crown(top), ...this.unlockPerks(event, debut));
+        if (debut) tags.push("the first gift they ever sent here, make them feel it");
+        this.noteGoalGifter(this.boardName(event.viewer));
         // While the robot plays, that's what a gift does: its price says whether it helps or wrecks (ADR-0053).
         const hit = this.arcade.gift(event.diamonds, event.count, this.boardName(event.viewer));
         if (hit) tags.push(hit);
@@ -921,7 +958,7 @@ export class Director {
         }
         // Gifts during an open round power it up for everyone (ADR-0029).
         this.options.games?.handleGift(event);
-        this.options.stage.alert(event);
+        this.options.stage.alert(event, debut ? { debut } : {});
         // Each class of gift has its own sound; the air horn is for the dear ones, so a rose and a rocket never sound alike (ADR-0052).
         this.sound(giftSound(event.diamonds));
         if (event.diamonds >= 100) this.sound("airhorn");
@@ -959,6 +996,11 @@ export class Director {
           this.options.hooks?.onEvent?.(event, { queued: false, reason: "pick" });
           return;
         }
+        if (this.changePower(event)) {
+          this.options.hooks?.onEvent?.(event, { queued: false, reason: "gift power" });
+          return;
+        }
+        this.noteEntrance(event.viewer);
         if (this.challenge.chat(event.viewer.id, this.boardName(event.viewer), event.text, this.now())) {
           this.options.hooks?.onEvent?.(event, { queued: false, reason: "challenge" });
           return;
@@ -972,6 +1014,7 @@ export class Director {
       case "join":
         this.counters.joins += 1;
         this.noteArrival(this.now());
+        this.noteEntrance(event.viewer);
         if (!this.options.memory.isReturning(event.viewer.id)) this.noteNewcomer(event.viewer, this.now());
         break;
       default:
@@ -1186,6 +1229,8 @@ export class Director {
     this.maybeClosePick(now);
     this.maybeChallenge(now);
     this.maybeEndBoss(now);
+    this.maybeEntrance(now);
+    this.publishPowers(now);
     this.maybeShowPerks(now);
     this.maybeShowSupport(now);
     this.maybeFlourish(now);
@@ -1261,7 +1306,7 @@ export class Director {
     const games = this.options.games;
     const ranking = this.options.ranking;
     const game =
-      [games?.hostContext() ?? ranking?.hostContext(), this.arcade.hostContext(), this.voteContext(), this.pickContext(now), this.challenge.describe(now), this.bossContext(now)].filter(Boolean).join("\n") ||
+      [games?.hostContext() ?? ranking?.hostContext(), this.arcade.hostContext(), this.voteContext(), this.pickContext(now), this.challenge.describe(now), this.bossContext(now), this.powers.describe(now)].filter(Boolean).join("\n") ||
       undefined;
     const segment = this.segment();
     const segmentEndsAt = this.segmentEndsAt();
@@ -1627,43 +1672,134 @@ export class Director {
   }
 
   /** What a gift unlocked: on stage now, and what the host should know when it thanks the gift. */
-  private unlockPerks(event: Extract<LiveEvent, { kind: "gift" }>): string[] {
+  private unlockPerks(event: Extract<LiveEvent, { kind: "gift" }>, debut: boolean): string[] {
     if (!this.perksOn()) return [];
     const now = this.now();
     const name = this.boardName(event.viewer);
-    const unlock: Unlock | null = this.perks.gift(event.viewer.id, name, event.diamonds, now);
+    const unlock: Unlock | null = this.perks.gift(event.viewer.id, name, event.diamonds, now, debut);
     if (!unlock) return [];
     const { perk } = unlock;
     this.options.stage.perk?.(name, perk.label);
     this.options.stage.fx?.("stars", 1.5);
     this.sound("levelup");
-    this.options.triage.promote(event.viewer.id, perk.id === "boss" ? "boss" : "vip", now + (perk.id === "boss" ? BOSS_MS : VIP_MS));
+    const reign = perk.gives.boss;
+    if (!reign) this.options.triage.promote(event.viewer.id, "vip", now + VIP_MS);
     // The pick opens with the thank-you, which tells them how to choose (one turn, not two).
-    const pick = includes(perk.id, "pick") ? this.queuePick(event.viewer.id, name, "gift", now, false) : undefined;
-    if (perk.id === "anthem") this.anthems = [...this.anthems, name].slice(-2);
-    if (perk.id === "boss") {
-      // The old dono da live keeps cutting the line for a while, but the crown is gone.
+    const pick = perk.gives.pick ? this.queuePick(event.viewer.id, name, "gift", now, false) : undefined;
+    if (perk.gives.anthem) this.anthems = [...this.anthems, name].slice(-2);
+    if (reign) {
+      // The old dono da live keeps cutting the line, and gets the rest of the reign back afterwards.
       if (unlock.dethroned) this.options.triage.demote(unlock.dethroned.id);
       this.showBoss(now);
       this.options.stage.fx?.("fireworks", 2.5);
-      this.remember({ at: now, kind: "show", text: `${name} is the dono da live for the next ${BOSS_MS / 60_000} minutes${unlock.dethroned ? `, taking the crown from ${unlock.dethroned.name}` : ""}.` });
+      this.remember({ at: now, kind: "show", text: `${name} is the dono da live for the next ${reign / 60_000} minutes${unlock.dethroned ? `, taking the crown from ${unlock.dethroned.name}, who gets it back afterwards` : ""}.` });
     }
     const choose = pick ? `; the card on screen shows their pick of the next game (${pick}): tell ${name} to type the number now, they have ${PICK_MS / 1000} seconds` : "";
-    return [`unlocked ${perk.label}: ${name} ${perk.note}${unlock.dethroned ? `, and took the crown from ${unlock.dethroned.name}` : ""}; make it a moment${choose}`];
+    const given = this.powers.give(perk.gives, event.viewer.id, name, perk.diamonds, now);
+    // Up at once, not on the next tick.
+    this.publishPowers(now);
+    const what = given.notes.length ? ` (${given.notes.join("; ")})` : "";
+    const change = given.words.length ? `; they can type a word to change it, shown on stage (${given.words.slice(0, 4).join(", ")}...)` : "";
+    return [`unlocked ${perk.label}: ${name} ${perk.note}${what}${change}${unlock.dethroned ? `, and took the crown from ${unlock.dethroned.name}` : ""}; make it a moment${choose}`];
   }
 
   private showBoss(now: number): void {
     const boss = this.perks.boss(now);
     this.bossShown = boss?.id ?? null;
     this.options.stage.boss?.(boss ? { name: boss.name, leftMs: boss.until - now } : null);
+    if (boss) this.options.triage.promote(boss.id, "boss", boss.until);
   }
 
   /** The reign ends on its own: the crown comes off the stage. */
   private maybeEndBoss(now: number): void {
-    if (!this.bossShown || this.perks.boss(now)) return;
+    if (!this.bossShown) return;
+    const boss = this.perks.boss(now);
+    if (boss?.id === this.bossShown) return;
+    if (boss) {
+      this.showBoss(now);
+      this.remember({ at: now, kind: "show", text: `The reign ended and the crown went back to ${boss.name}, who still had time left.` });
+      return;
+    }
     this.bossShown = null;
     this.options.stage.boss?.(null);
     this.remember({ at: now, kind: "show", text: "The dono da live's reign just ended: the crown is up for grabs again." });
+  }
+
+  // ---- the gift ladder's changes to the show (ADR-0054) ------------------------------
+
+  /** Sends the stage what gifts are changing, when that changed. */
+  private publishPowers(now: number): void {
+    const key = this.powers.key(now);
+    if (key === this.powersKey) return;
+    this.powersKey = key;
+    this.options.stage.powers?.(this.powers.view(now));
+  }
+
+  /** A giver's message that changes what they gave: a word from the list, or a name for the host. */
+  private changePower(event: Extract<LiveEvent, { kind: "chat" | "question" }>): boolean {
+    const now = this.now();
+    const { id } = event.viewer;
+    if (this.powers.choose(id, event.text, now)) {
+      this.publishPowers(now);
+      this.sound("whoosh");
+      return true;
+    }
+    const nick = this.powers.nickRequest(id, event.text, now);
+    if (nick === undefined) return false;
+    if (nick && nicknameAllowed(nick, this.blocklist())) void this.nameHost(id, nick);
+    return true;
+  }
+
+  /** A name a viewer wrote for the host goes up only once the moderator has passed it; until then the badge stays as it was. */
+  private async nameHost(viewerId: string, nick: string): Promise<void> {
+    const ok = await (this.options.reviewNick?.(nick) ?? Promise.resolve(false)).catch(() => false);
+    const now = this.now();
+    if (!ok || !this.powers.setNick(viewerId, nick, now)) return;
+    this.publishPowers(now);
+    this.sound("reveal");
+    this.remember({ at: now, kind: "show", text: `A viewer named you: your badge says "${nick}" now.` });
+  }
+
+  private noteGoalGifter(name: string): void {
+    this.goalGifters = [...this.goalGifters.filter((other) => other !== name), name].slice(-50);
+  }
+
+  /** The gift goal is the whole room's: everyone who gave toward it is on the party's sign. */
+  private startRoomParty(level: number): void {
+    const names = [...this.goalGifters].reverse();
+    this.goalGifters = [];
+    if (!names.length || !this.perksOn()) return;
+    const shown = names.slice(0, 2).map((name) => clip(name, 14));
+    const rest = names.length - shown.length;
+    const now = this.now();
+    this.powers.roomParty(rest > 0 ? `${shown.join(", ")} e +${rest}` : shown.join(" e "), Math.min(ROOM_PARTY_MAX_MS, ROOM_PARTY_MS + ROOM_PARTY_STEP_MS * Math.max(0, level - 2)), now);
+    this.publishPowers(now);
+  }
+
+  /** Someone came in (or spoke for the first time): they may be due an entrance. */
+  private noteEntrance(viewer: Viewer): void {
+    if (this.greeted.has(viewer.id) || !this.perksOn()) return;
+    this.greeted.add(viewer.id);
+    if (this.greeted.size > 20_000) this.greeted.delete(this.greeted.values().next().value as string);
+    this.arriving = [...this.arriving, { viewer, at: this.now() }];
+  }
+
+  /** People who gifted on earlier streams are announced as they come in: nothing to pay, they already did. */
+  private maybeEntrance(now: number): void {
+    if (!this.arriving.length) return;
+    const due = this.arriving.filter(({ at }) => now - at >= BACK_LOAD_MS);
+    if (!due.length) return;
+    const supporters = due.filter(({ viewer }) => this.options.memory.isReturning(viewer.id) && (this.options.memory.get(viewer.id)?.diamonds ?? 0) >= BACK_DIAMONDS);
+    const waiting = this.arriving.filter(({ at }) => now - at < BACK_LOAD_MS);
+    if (supporters.length && now - this.backAt >= BACK_GAP_MS && this.perksOn()) {
+      const next = supporters.reduce((best, one) => ((this.options.memory.get(one.viewer.id)?.diamonds ?? 0) > (this.options.memory.get(best.viewer.id)?.diamonds ?? 0) ? one : best));
+      const big = (this.options.memory.get(next.viewer.id)?.diamonds ?? 0) >= BACK_BIG_DIAMONDS;
+      this.backAt = now;
+      this.options.stage.back?.(this.boardName(next.viewer), big);
+      if (big) this.sound("fanfare");
+      supporters.splice(supporters.indexOf(next), 1);
+    }
+    this.arriving = [...supporters.slice(-BACK_MAX_WAITING), ...waiting];
   }
 
   private bossContext(now: number): string | undefined {
@@ -1751,7 +1887,7 @@ export class Director {
       this.perksCardAt = now + PERKS_RETRY_MS;
       return;
     }
-    this.options.stage.perks?.(perksCard());
+    this.options.stage.perks?.(perksCard(this.perksTurn++));
     this.perksHideAt = now + PERKS_CARD_SHOW_MS;
     this.perksCardAt = now + PERKS_PACE[this.giftAsks()].every;
   }
@@ -1765,6 +1901,11 @@ export class Director {
   /** Everything gift powers and challenges put on the show belongs to one stream. */
   private clearShowExtras(): void {
     this.perks.clear();
+    this.powers.clear();
+    this.publishPowers(this.now());
+    this.goalGifters = [];
+    this.arriving = [];
+    this.greeted.clear();
     if (this.bossShown) this.options.stage.boss?.(null);
     this.bossShown = null;
     this.pick = null;
@@ -1930,6 +2071,7 @@ export class Director {
     this.options.stage.fx?.(reached.kind === "likes" ? "hearts" : "fireworks", 3);
     this.options.stage.fx?.("confetti", 2);
     this.sound("fanfare");
+    if (reached.kind === "gifts") this.startRoomParty(reached.level);
   }
 
   private publishGoals(): void {

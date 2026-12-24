@@ -22,6 +22,7 @@ import {
   type LikeRaceView,
   type LeaderBoard,
   type LeaderRow,
+  type GiftPowers,
   type PerksCard,
   type Ticker,
   type SupportCard,
@@ -121,6 +122,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private lastSupport: SupportCard | null = null;
   private lastHook: string | null = null;
   private lastPerks: PerksCard | null = null;
+  /** What gifts are changing and when it was sent, so a stage that connects gets what is left of each (ADR-0054). */
+  private lastPowers: { powers: GiftPowers; at: number } | null = null;
   private lastTicker: Ticker | null = null;
   private lastRace: LikeRaceView | null = null;
   /** The robot's game: the live object, not a copy, so a stage that connects gets it as it is now. */
@@ -171,6 +174,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
     if (this.lastBoss && this.lastBoss.endsAt > this.now()) {
       this.sendTo(peer, { t: "boss", boss: { name: this.lastBoss.name, leftMs: this.lastBoss.endsAt - this.now() } });
     }
+    const powers = this.replayedPowers();
+    if (powers) this.sendTo(peer, { t: "powers", powers });
     const challenge = this.replayedChallenge();
     if (challenge) this.sendTo(peer, { t: "challenge", challenge });
     if (this.lastGoals.length) this.sendTo(peer, { t: "goals", goals: this.lastGoals });
@@ -397,11 +402,11 @@ export class StageHub implements SpeechOutput, StageNotifier {
 
   // ---- StageNotifier ------------------------------------------------------
 
-  alert(event: LiveEvent): void {
+  alert(event: LiveEvent, extra: { debut?: boolean } = {}): void {
     if (!("viewer" in event)) return;
     const name = event.viewer.nickname || event.viewer.handle;
     if (event.kind === "gift") {
-      this.broadcast({ t: "alert", kind: "gift", name, giftName: event.giftName, count: event.count, diamonds: event.diamonds });
+      this.broadcast({ t: "alert", kind: "gift", name, giftName: event.giftName, count: event.count, diamonds: event.diamonds, ...(extra.debut ? { debut: true } : {}) });
     } else if (event.kind === "follow" || event.kind === "share") {
       this.broadcast({ t: "alert", kind: event.kind, name });
     }
@@ -453,6 +458,24 @@ export class StageHub implements SpeechOutput, StageNotifier {
 
   perk(name: string, perk: string): void {
     this.broadcast({ t: "alert", kind: "perk", name, perk });
+  }
+
+  back(name: string, big: boolean): void {
+    this.broadcast({ t: "alert", kind: "back", name, ...(big ? { big } : {}) });
+  }
+
+  powers(powers: GiftPowers | null): void {
+    this.lastPowers = powers ? { powers, at: this.now() } : null;
+    this.broadcast({ t: "powers", powers });
+  }
+
+  /** What's left of what gifts are doing, for a stage that just connected. */
+  private replayedPowers(): GiftPowers | null {
+    if (!this.lastPowers) return null;
+    const elapsed = this.now() - this.lastPowers.at;
+    const { legends, ...held } = this.lastPowers.powers;
+    const left = Object.entries(held).flatMap(([key, value]) => (value && value.leftMs > elapsed ? [[key, { ...value, leftMs: value.leftMs - elapsed }]] : []));
+    return left.length || legends.length ? ({ ...Object.fromEntries(left), legends } as GiftPowers) : null;
   }
 
   raffleWinner(name: string): void {

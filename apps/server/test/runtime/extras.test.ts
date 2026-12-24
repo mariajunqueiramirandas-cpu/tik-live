@@ -9,7 +9,7 @@ import { isQuestion, Triage } from "../../src/runtime/brain/triage";
 import { niceTarget, RoomChallenge, saysWord } from "../../src/runtime/challenges";
 import { GameMaster } from "../../src/runtime/games/master";
 import { pickOptions, SoloPick } from "../../src/runtime/games/vote";
-import { BOSS_MS, CREDIT_MS, GiftPerks, PERKS } from "../../src/runtime/perks";
+import { BOSS_MS, CREDIT_MS, GiftPerks } from "../../src/runtime/perks";
 import { moderationPolicy, SafetyGate } from "../../src/runtime/safety/gate";
 import { SpeechPipeline, type SpeechOutput } from "../../src/runtime/voice/pipeline";
 import { NoTts } from "../../src/runtime/voice/tts";
@@ -102,25 +102,29 @@ describe("gift powers", () => {
     expect(perks.gift("ana", "ana", 3, 1_000)).toBeNull();
     expect(perks.gift("ana", "ana", 1, 2_000)?.perk.id).toBe("vip"); // 1 + 3 + 1
     expect(perks.rank("ana", 2_000)).toBe("vip");
-    // The credit was spent: the next 25 aren't a pick yet.
-    expect(perks.gift("ana", "ana", 25, 3_000)?.perk.id).toBe("vip");
-    expect(perks.gift("bia", "bia", 20, 0)?.perk.id).toBe("vip");
-    expect(perks.gift("bia", "bia", 20, CREDIT_MS + 1)?.perk.id).toBe("vip"); // the first 20 expired
+    // Gifts in a row climb: 5 and then 25 more is the 30 step.
+    expect(perks.gift("ana", "ana", 25, 3_000)?.perk.id).toBe("pick");
+    // Climbing nothing new still gets that gift's own step.
+    expect(perks.gift("ana", "ana", 10, 4_000)?.perk.id).toBe("paint");
+    expect(perks.gift("bia", "bia", 10, 0)?.perk.id).toBe("paint");
+    expect(perks.gift("bia", "bia", 10, 1_000)?.perk.id).toBe("outfit");
+    expect(perks.gift("bia", "bia", 10, 1_001 + CREDIT_MS)?.perk.id).toBe("paint"); // the first 20 expired
     expect(perks.gift("caio", "caio", 30, 0)?.perk.id).toBe("pick");
     expect(perks.gift("duda", "duda", 100, 0)?.perk.id).toBe("anthem");
-    expect(PERKS.at(-1)?.id).toBe("boss");
   });
 
-  it("crowns a dono da live, lets a bigger fan take the crown, and ends the reign on time", () => {
+  it("crowns a dono da live, gives it to whoever comes next at once, and hands the rest of the reign back", () => {
     const perks = new GiftPerks();
     expect(perks.gift("ana", "ana", 199, 0)?.perk.id).toBe("boss");
     expect(perks.boss(1_000)?.name).toBe("ana");
     expect(perks.rank("ana", 1_000)).toBe("boss");
-    const coup = perks.gift("bia", "bia", 500, 2_000);
+    const coup = perks.gift("bia", "bia", 199, 2_000);
     expect(coup).toMatchObject({ perk: { id: "boss" }, dethroned: { name: "ana" } });
     expect(perks.boss(3_000)?.name).toBe("bia");
     expect(perks.rank("ana", 3_000)).toBe("vip"); // she still cuts the line for a while
-    expect(perks.boss(2_000 + BOSS_MS)).toBeNull();
+    // Bia's time is up: ana gets back the 2 s short of 5 minutes she had left.
+    expect(perks.boss(2_000 + BOSS_MS)).toMatchObject({ name: "ana", until: 2 * BOSS_MS });
+    expect(perks.boss(2 * BOSS_MS)).toBeNull();
   });
 
   it("lets only the picker choose, from three games with a party game among them", () => {
@@ -220,8 +224,8 @@ describe("gift powers", () => {
     const on = setup();
     await on.step();
     await on.step(5 * 60_000);
-    expect(on.got.perks[0]?.rows.map((row) => row.diamonds)).toEqual([5, 30, 99, 199]);
-    expect(on.got.perks[0]?.every).toContain("seu nome na live");
+    expect(on.got.perks[0]?.rows.map((row) => row.diamonds)).toEqual([1, 5, 10, 20, 30]);
+    expect(on.got.perks[0]?.every).toContain("Primeiro presente");
     await on.step(20_000);
     expect(on.got.perks.at(-1)).toBeNull();
 
@@ -242,7 +246,7 @@ describe("gift powers", () => {
     expect(on.got.tickers).toHaveLength(1); // sent once, not every tick
     const lines = on.got.tickers[0]?.lines ?? [];
     expect(lines[0]).toEqual({ way: "gift", text: "Presentes pagam as contas da IA" });
-    expect(lines.filter((line) => line.diamonds).map((line) => line.diamonds)).toEqual([5, 30, 99, 199]);
+    expect(lines.filter((line) => line.diamonds).map((line) => line.diamonds)).toEqual([5, 10, 20, 30, 50, 99, 199, 299, 500, 1_000]);
     expect(lines.some((line) => line.way === "like")).toBe(true);
 
     const off = setup({ giftPerks: false });

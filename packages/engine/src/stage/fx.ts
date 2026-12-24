@@ -216,8 +216,15 @@ export class FxLayer {
   }
 
   /** Gifts by tier, follows, shares, level-ups, a new top gifter, gift powers and the raffle (the alert text itself is the text layer's). */
-  alert(kind: AlertKind, name: string, giftName: string, diamonds: number, now: number, count = 1): void {
+  alert(kind: AlertKind, name: string, giftName: string, diamonds: number, now: number, count = 1, extra: { debut?: boolean; big?: boolean } = {}): void {
     this.now = now;
+    if (kind === "back") {
+      // Someone who gifted before just walked in (ADR-0054).
+      this.play("sparkles", extra.big ? 1.6 : 0.9, now);
+      if (!extra.big) return;
+      this.character.move("jump", now, 1);
+      return this.queueBanner(name, "voltou pra live!", true, 2.4, now);
+    }
     if (kind === "level") {
       this.play("sparkles", 1, now);
       return this.play("stars", 1.1, now);
@@ -245,7 +252,8 @@ export class FxLayer {
     if (kind === "share") return this.play("notes", 0.8, now);
     const tier = giftTier(diamonds);
     this.bumpCombo(now);
-    this.stickers.add(name, giftName || "Presente", diamonds, count, now);
+    this.stickers.add(name, giftName || "Presente", diamonds, count, now, extra.debut === true);
+    if (extra.debut) this.play("hearts", 0.8, now);
     const hype = hypeFor(tier, this.comboCount);
     this.hype.trigger(hype, tier >= 2, now);
     if (hype.hits) this.hitmarkers(hype.hits);
@@ -301,6 +309,13 @@ export class FxLayer {
     this.play("sparkles", 1.4, now);
     this.character.move("jump", now, 0.8);
     this.queueBanner(big, small, true, 2, now);
+  }
+
+  /** A gift changed the show (ADR-0054): the giver's name across the stage, on gold. */
+  announce(big: string, small: string, now: number): void {
+    this.now = now;
+    this.leaves(50, 1.4);
+    this.queueBanner(big, small, true, 2.8, now);
   }
 
   /** Shows a banner now, or after the ones already up or waiting (at most three wait). */

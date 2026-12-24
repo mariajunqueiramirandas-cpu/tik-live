@@ -357,3 +357,42 @@ test("broadcast capture reads the stage back as I420, top row first", async ({ p
   await page.evaluate(() => (window as any).__lab.frame(5));
   expect(brightness(await probe(page, 540, 410))).toBeGreaterThan(300);
 });
+
+test("a gift paints the wall and takes the title, and both come off when it ends", async ({ page }) => {
+  await page.goto("http://localhost:5199/lab.html?clock=manual&bare");
+  const wall = () =>
+    page.evaluate(() => {
+      const gl = (document.getElementById("stage") as HTMLCanvasElement).getContext("webgl2")!;
+      // A strip near the bottom of the wall, clear of every card.
+      let red = 0;
+      let blue = 0;
+      const w = gl.drawingBufferWidth;
+      const h = Math.round(gl.drawingBufferHeight * 0.06);
+      const strip = new Uint8Array(w * h * 4);
+      gl.readPixels(0, Math.round(gl.drawingBufferHeight * 0.02), w, h, gl.RGBA, gl.UNSIGNED_BYTE, strip);
+      for (let i = 0; i < strip.length; i += 4) {
+        red += strip[i]!;
+        blue += strip[i + 2]!;
+      }
+      return { red, blue };
+    });
+  await page.evaluate(async () => {
+    const lab = (window as any).__lab;
+    await lab.fontsReady();
+    await lab.ready();
+    lab.frame(2);
+  });
+  const before = await wall();
+  expect(before.red, "the wall starts vermilion").toBeGreaterThan(before.blue * 1.5);
+  await page.evaluate(() => {
+    const lab = (window as any).__lab;
+    lab.powers({ paint: { kind: "azul", by: "duda", leftMs: 4_000 }, title: { by: "duda", leftMs: 4_000 }, legends: [] });
+    lab.frame(5);
+  });
+  const painted = await wall();
+  expect(painted.blue, "the wall is blue").toBeGreaterThan(painted.red * 1.5);
+  // The server went quiet: the paint still ends on time.
+  await page.evaluate(() => (window as any).__lab.frame(10));
+  const after = await wall();
+  expect(after.red, "back to vermilion").toBeGreaterThan(after.blue * 1.5);
+});

@@ -51,3 +51,39 @@ test("pictures of every game", async ({ page }) => {
     await shoot(page, `game-${name}`);
   }
 });
+
+test("pictures of each step of the gift ladder, once its sticker is on the wall", async ({ page }) => {
+  await open(page);
+  const steps: string[] = await page.evaluate(() => (window as any).__lab.steps);
+  for (const step of steps) {
+    await open(page);
+    await page.evaluate((s) => {
+      const lab = (window as any).__lab;
+      lab.ladder(s);
+      lab.frame(4 + 13);
+    }, step);
+    await shoot(page, `ladder-${step}`);
+  }
+  for (const page_ of [0, 1, 2]) {
+    await open(page);
+    await page.evaluate((p) => {
+      (window as any).__lab.perks(true, p);
+      (window as any).__lab.frame(7);
+    }, page_);
+    await shoot(page, `ladder-menu-${page_ + 1}`);
+  }
+  await open(page);
+  await page.evaluate(() => {
+    (window as any).__lab.roomParty();
+    (window as any).__lab.frame(8);
+  });
+  await shoot(page, "ladder-room-party");
+  await page.evaluate(() => {
+    const lab = (window as any).__lab;
+    lab.powers(null);
+    lab.scene(lab.scenes[0]);
+    lab.ladder("10000", false);
+    lab.frame(14);
+  });
+  await shoot(page, "ladder-in-a-game");
+});
