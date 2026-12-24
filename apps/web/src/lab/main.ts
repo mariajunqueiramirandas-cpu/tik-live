@@ -44,7 +44,7 @@ const GIFTS: Record<string, { giftName: string; diamonds: number }> = {
 const PERKS: readonly PerksCard[] = [
   { title: "SEU PRESENTE MUDA A LIVE", every: "Primeiro presente já fura a fila", rows: [{ diamonds: 1, text: "vira figurinha" }, { diamonds: 5, text: "fura a fila" }, { diamonds: 10, text: "pinta o paredão" }, { diamonds: 20, text: "veste a IA" }, { diamonds: 30, text: "escolhe o jogo" }] },
   { title: "SUBINDO A ESCADA", every: "Teus presentes somam por 5 min", rows: [{ diamonds: 50, text: "muda a voz" }, { diamonds: 99, text: "ganha um hino" }, { diamonds: 149, text: "vira ídolo da IA" }, { diamonds: 199, text: "batiza a IA" }, { diamonds: 299, text: "manda no humor" }] },
-  { title: "NÍVEL LENDÁRIO", every: "Seu nome manda na live", rows: [{ diamonds: 1_000, text: "abre o baile" }, { diamonds: 2_000, text: "a live é sua" }, { diamonds: 5_000, text: "vira lenda" }, { diamonds: 10_000, text: "manda em tudo" }, { diamonds: 29_999, text: "rei da casa" }] },
+  { title: "NÍVEL LENDÁRIO", every: "Seu nome manda na live", rows: [{ diamonds: 399, text: "abre o baile" }, { diamonds: 500, text: "a live é sua" }, { diamonds: 700, text: "vira lenda" }, { diamonds: 850, text: "manda em tudo" }, { diamonds: 1_000, text: "zera a live" }] },
 ];
 
 /** What each step of the ladder puts on stage (ADR-0054), by its price: the gift, then what it changes. */

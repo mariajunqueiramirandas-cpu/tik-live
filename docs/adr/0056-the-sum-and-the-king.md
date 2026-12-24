@@ -52,7 +52,20 @@ itself any more, and a deposed king doesn't get it back: it's a race.
 - **Never an answer in a quiz, a point or a place on the podium.** Those
   stay earned (ADR-0043). No chance either, and nothing staked.
 
-SIMTABLE
+## Measuring it
+
+`bun apps/server/test/sim/live-sim.ts --minutes 60 --mix ladder`, two seeds,
+against the version before (the same audience, gifts up to 1,000).
+
+| An hour with | Answered, gave nothing lately | Answered, gave lately | Cost |
+|---|---|---|---|
+| 8 watching | 75% → 76% | 77% → 87% | +2% |
+| 40 watching | 31% → 28% | 38% → 48% | +1% |
+| 200 watching | 3.2% → 2.4% | 5.7% → 9.5% | +1% |
+
+With 40 watching every prize bought was shown for all of its time. In the
+fullest room (8 gifts a minute, more prizes than an hour holds) names and
+titles still wait their turn when it ends.
 
 ## Consequences
 
