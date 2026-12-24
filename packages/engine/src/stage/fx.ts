@@ -230,11 +230,11 @@ export class FxLayer {
       return this.play("stars", 1.1, now);
     }
     if (kind === "crown") {
-      // The paredão changes hands: its new name goes up on a gold sheet across the stage.
+      // The crown changes hands: the new name goes up on a gold sheet across the stage.
       this.leaves(40, 1);
       this.character.move("jump", now, 1);
       this.flash = Math.min(1.4, this.flash + 0.9);
-      return this.queueBanner(name, "tomou o paredão!", true, 2.8, now);
+      return this.queueBanner(name, "é rei da live!", true, 2.8, now);
     }
     if (kind === "perk") {
       this.play("sparkles", 1.3, now);

@@ -67,7 +67,7 @@ const GIFTS: Record<"plain" | "ladder", GiftMix> = {
   /** One of every step of the ladder (ADR-0054), the dear ones far more often than any real live sees: the worst case for piling up. */
   ladder: [
     ["Rosa", 1, 0.45], ["Coração", 5, 0.6], ["Rosa especial", 10, 0.7], ["Perfume", 20, 0.79], ["Rosquinha", 30, 0.85], ["Confete", 50, 0.9], ["Chapéu", 99, 0.94],
-    ["Óculos", 199, 0.96], ["Corgi", 299, 0.973], ["Dinheiro", 500, 0.983], ["Galáxia", 1_000, 0.992], ["Baleia", 2_150, 0.997], ["Carro", 7_000, 1],
+    ["Óculos", 199, 0.965], ["Corgi", 299, 0.98], ["Dinheiro", 500, 0.992], ["Galáxia", 1_000, 1],
   ],
 };
 /** The changes with a clock, and how the sim reads them off the stage. */
@@ -90,6 +90,9 @@ export interface SimResult {
   /** Messages viewers sent, and the share the host answered out loud. */
   messages: number;
   answeredPct: number;
+  /** The same, only for people who gave nothing in the ten minutes before, and only for those who did (ADR-0057). */
+  answeredFreePct: number;
+  answeredPatronPct: number;
   /** Age of a message when the line answering it starts, in seconds. */
   answerAge: { p50: number; p90: number };
   /** Share of answers to messages over 20 s old. */
@@ -236,6 +239,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
   // ---- what airs ------------------------------------------------------------------
 
   const messageAt = new Map<LiveEvent, number>();
+  const byPatron = new Set<LiveEvent>();
+  const gaveAt = new Map<string, number>();
   const giftAt = new Map<LiveEvent, number>();
   const answered = new Map<LiveEvent, number>();
   const thanked = new Map<LiveEvent, number>();
@@ -376,6 +381,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
       const text = audience() < 0.4 ? `${pick(QUESTIONS, audience)} ${Math.floor(audience() * 10_000)}` : pick(REMARKS, audience);
       const event: LiveEvent = { kind: "chat", at: t, viewer: viewer(), text };
       messageAt.set(event, t);
+      if (t - (gaveAt.get(event.viewer.id) ?? -Infinity) < 600_000) byPatron.add(event);
       director.handleEvent(event);
     }
     if (happens(scene.gift)) {
@@ -383,6 +389,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
       const [giftName, diamonds] = GIFTS[options.mix ?? "plain"].find(([, , upTo]) => roll < upTo) as GiftMix[number];
       const event: LiveEvent = { kind: "gift", at: t, viewer: viewer(), giftName, count: 1, diamonds };
       giftAt.set(event, t);
+      gaveAt.set(event.viewer.id, t);
       director.handleEvent(event);
     }
     if (happens(scene.like)) director.handleEvent({ kind: "like", at: t, viewer: viewer(), count: 8, total: (likes += 8) });
@@ -405,6 +412,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
   return {
     messages: messageAt.size,
     answeredPct: pct(answered.size, messageAt.size),
+    answeredFreePct: pct([...answered.keys()].filter((event) => !byPatron.has(event)).length, messageAt.size - [...messageAt.keys()].filter((event) => byPatron.has(event)).length),
+    answeredPatronPct: pct([...answered.keys()].filter((event) => byPatron.has(event)).length, [...messageAt.keys()].filter((event) => byPatron.has(event)).length),
     answerAge: seconds(ages),
     oldAnswersPct: pct(ages.filter((age) => age > OLD_ANSWER_MS).length, ages.length),
     gifts: giftAt.size,
@@ -465,7 +474,7 @@ if (import.meta.main) {
         }
         const { perHour } = result;
         console.log(`\n${scene}, gifts ${gifts}, seed ${seed}, ${minutes} min${arcade ? ", the robot playing" : ""}`);
-        console.log(`  answered ${result.answeredPct}% of ${result.messages} messages, ${result.answerAge.p50} s old (p90 ${result.answerAge.p90} s), ${result.oldAnswersPct}% over 20 s`);
+        console.log(`  answered ${result.answeredPct}% of ${result.messages} messages (${result.answeredFreePct}% of those from people who gave nothing lately, ${result.answeredPatronPct}% from those who did), ${result.answerAge.p50} s old (p90 ${result.answerAge.p90} s), ${result.oldAnswersPct}% over 20 s`);
         console.log(`  thanked ${result.thankedPct}% of ${result.gifts} gifts after ${result.thanksAge.p50} s (p90 ${result.thanksAge.p90} s)`);
         console.log(`  lines air ${result.lineAge.p50} s after they were decided (p90 ${result.lineAge.p90} s); ${result.announcedLate} of ${result.announced} announcements were already over`);
         console.log(`  talking ${result.talkingPct}% of the time: ${Object.entries(result.talkPct).map(([kind, share]) => `${kind} ${share}%`).join(", ")}`);

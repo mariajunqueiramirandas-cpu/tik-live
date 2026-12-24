@@ -623,14 +623,6 @@ export function goalPercent(goal: Pick<GoalView, "value" | "target">): string {
   return `${Math.floor(goalFraction(goal) * 100)}%`;
 }
 
-/** The top gifters' last line: what takes first place, past the leader's diamonds. */
-export const CROWN_LABEL = "Roube a coroa";
-
-/** "25,3 mil+": the diamonds that take the crown. */
-export function crownTarget(top: number): string {
-  return `${formatCount(top)}+`;
-}
-
 /** How much of the countdown ring is left, 1 (just set) to 0 (due). */
 export function ringFraction(left: number, total: number): number {
   return total > 0 ? Math.max(0, Math.min(1, left / total)) : 0;

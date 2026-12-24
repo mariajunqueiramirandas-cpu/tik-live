@@ -40,9 +40,32 @@ export const giftPowersSchema = z.object({
   party: z.object({ by, room: z.boolean(), leftMs }).optional(),
   /** The show carries a gifter's name instead of the segment's title. */
   title: z.object({ by, leftMs }).optional(),
+  /** The host is this viewer's biggest fan. */
+  fan: z.object({ by, leftMs }).optional(),
   /** Names on the gold plaque until the stream ends, newest first. */
   legends: z.array(by).max(5),
   /** The words a giver can type right now to change what they gave. */
   hint: z.object({ by, words: z.array(z.string().max(20)).min(1).max(8), leftMs }).optional(),
 });
 export type GiftPowers = z.infer<typeof giftPowersSchema>;
+
+/** A viewer's gifts add up for a while: what they're at, and the prize the sum gets at `target` diamonds (ADR-0057). */
+export const giftSumSchema = z.object({
+  name: z.string().max(40),
+  diamonds: z.number().int().min(1),
+  target: z.number().int().min(1),
+  prize: z.string().max(40),
+  leftMs,
+});
+export type GiftSumView = z.infer<typeof giftSumSchema>;
+
+/** The king of the live (ADR-0057): whoever gave the most lately. */
+export const kingSchema = z.object({
+  name: z.string().max(40),
+  leftMs,
+  /** The sum that takes the crown. */
+  beat: z.number().int().min(1),
+  /** Who already passed them, and when they take over: a new king is safe for a while first. */
+  next: z.object({ name: z.string().max(40), inMs: z.number().min(0) }).optional(),
+});
+export type KingView = z.infer<typeof kingSchema>;

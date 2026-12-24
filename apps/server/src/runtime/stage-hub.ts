@@ -7,6 +7,8 @@ import {
   type Effect,
   type Festive,
   type GameScene,
+  type GiftSumView,
+  type KingView,
   type GoalView,
   type LiveEvent,
   type Look,
@@ -130,13 +132,14 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private lastPerks: PerksCard | null = null;
   /** What gifts are changing and when it was sent, so a stage that connects gets what is left of each (ADR-0054). */
   private lastPowers: { powers: GiftPowers; at: number } | null = null;
+  private lastSum: { sum: GiftSumView; at: number } | null = null;
   private festive: Festive | null = null;
   private lastTicker: Ticker | null = null;
   private lastRace: LikeRaceView | null = null;
   /** The robot's game: the live object, not a copy, so a stage that connects gets it as it is now. */
   private lastArcade: { state: ArcadeState; sounds: boolean } | null = null;
-  /** The "dono da live" and when the reign ends (server clock), so a stage that connects counts down from now. */
-  private lastBoss: { name: string; endsAt: number } | null = null;
+  /** The king of the live and when the reign ends (server clock), so a stage that connects counts down from now. */
+  private lastBoss: { boss: KingView; at: number } | null = null;
   /** The challenge as last sent and when, so a stage that connects gets its clock from now. */
   private lastChallenge: { challenge: Challenge; at: number } | null = null;
   /** The goals as last sent, and as last given (sent with the next tick of the coalescer). */
@@ -180,11 +183,16 @@ export class StageHub implements SpeechOutput, StageNotifier {
     if (this.lastHook) this.sendTo(peer, { t: "hook", text: this.lastHook });
     if (this.lastPerks) this.sendTo(peer, { t: "perks", card: this.lastPerks });
     if (this.lastTicker) this.sendTo(peer, { t: "ticker", ticker: this.lastTicker });
-    if (this.lastBoss && this.lastBoss.endsAt > this.now()) {
-      this.sendTo(peer, { t: "boss", boss: { name: this.lastBoss.name, leftMs: this.lastBoss.endsAt - this.now() } });
+    const reign = this.lastBoss;
+    const away = reign ? this.now() - reign.at : 0;
+    if (reign && reign.boss.leftMs > away) {
+      const { boss } = reign;
+      this.sendTo(peer, { t: "boss", boss: { ...boss, leftMs: boss.leftMs - away, ...(boss.next ? { next: { ...boss.next, inMs: Math.max(0, boss.next.inMs - away) } } : {}) } });
     }
     const powers = this.replayedPowers();
     if (powers) this.sendTo(peer, { t: "powers", powers });
+    const sumLeft = this.lastSum ? this.lastSum.sum.leftMs - (this.now() - this.lastSum.at) : 0;
+    if (this.lastSum && sumLeft > 0) this.sendTo(peer, { t: "sum", sum: { ...this.lastSum.sum, leftMs: sumLeft } });
     const challenge = this.replayedChallenge();
     if (challenge) this.sendTo(peer, { t: "challenge", challenge });
     if (this.lastGoals.length) this.sendTo(peer, { t: "goals", goals: this.lastGoals });
@@ -492,6 +500,11 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.broadcast({ t: "powers", powers });
   }
 
+  sum(sum: GiftSumView | null): void {
+    this.lastSum = sum && { sum, at: this.now() };
+    this.broadcast({ t: "sum", sum });
+  }
+
   /** What's left of what gifts are doing, for a stage that just connected. */
   private replayedPowers(): GiftPowers | null {
     if (!this.lastPowers) return null;
@@ -525,8 +538,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.broadcast({ t: "arcade_likes", race });
   }
 
-  boss(boss: { name: string; leftMs: number } | null): void {
-    this.lastBoss = boss ? { name: boss.name, endsAt: this.now() + boss.leftMs } : null;
+  boss(boss: KingView | null): void {
+    this.lastBoss = boss && { boss, at: this.now() };
     this.broadcast({ t: "boss", boss });
   }
 

@@ -327,11 +327,23 @@ long it has left from receipt (`leftMs`): `paint` (the wall), `outfit` (what
 the host wears), `voice` (an effect the stage puts on the voice from the
 next line on), `mood` (how the host behaves; the stage only shows whose it
 is), `nick` (the host's name badge), `party` (`room` when the whole room
-earned it) and `title` (the show carries a gifter's name). `legends` are the
+earned it), `title` (the show carries a gifter's name) and `fan` (the host is
+their biggest fan). `legends` are the
 names on the gold plaque until the stream ends. `hint` is the words that
 giver can type to change what they gave. Sent when something changes, never
 for the clocks. Sent right after `hello`, with the time left from then, to a
 stage that connects.
+
+#### `sum`
+
+```json
+{ "v": 1, "t": "sum", "sum": { "name": "duda", "diamonds": 99, "target": 149, "prize": "vira ídolo da IA", "leftMs": 200000 } }
+```
+
+What the last gifter's gifts add up to ([ADR-0057](adr/0057-the-sum-and-the-king.md)):
+`diamonds` so far, the `prize` the sum gets at `target`, and how long it
+still runs from receipt. The support line's spot shows it every other turn.
+`"sum": null` when it runs out, or when nothing is above it.
 
 #### `festive`
 
@@ -348,14 +360,15 @@ right after `hello` to a stage that connects while it's on.
 #### `boss`
 
 ```json
-{ "v": 1, "t": "boss", "boss": { "name": "duda", "leftMs": 300000 } }
+{ "v": 1, "t": "boss", "boss": { "name": "duda", "leftMs": 600000, "beat": 121, "next": { "name": "caio", "inMs": 80000 } } }
 ```
 
-Who's the "dono da live" ([ADR-0039](adr/0039-gift-powers.md)): a gold badge
-with a crown, the name and a countdown from `leftMs` (relative to receipt),
-which steps aside while a game board is up. `"boss": null` when the reign
-ends. A new one replaces the badge. Sent right after `hello`, with the time
-left from then, to a stage that connects during a reign.
+The king of the live ([ADR-0057](adr/0057-the-sum-and-the-king.md)), in gold
+in the place of the top gifter: the name, a countdown from `leftMs`
+(relative to receipt) and `beat`, the sum that takes the crown. `next` is
+whoever already passed them and when they take over, while a new king is
+safe. `"boss": null` when the reign ends. Sent right after `hello`, with the
+time left from then, to a stage that connects during a reign.
 
 #### `challenge`
 
