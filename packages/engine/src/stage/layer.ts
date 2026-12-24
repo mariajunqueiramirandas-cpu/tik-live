@@ -58,6 +58,21 @@ export class Frame {
   orbR = 165;
   orbAlpha = 1;
   squash = 0;
+  /** Where the character rests this frame (no bob, no moves), and its size there: its speaker stays put. */
+  restY = 504;
+  restR = 165;
+  /** How far the speaker cones are out: the voice, the music's bass and gifts landing. */
+  push = 0;
+  /** The bass of whatever music plays, 0..1. */
+  bass = 0;
+  /** How hard the moving lights work, 0..1. */
+  party = 0;
+  /** The LED rings: color, level, and how fast light runs around them (0: steady). */
+  readonly led: Rgb = [1, 1, 1];
+  ledLevel = 0.6;
+  ledRun = 0;
+  /** 0..1: the wall in gold leaf, for the biggest gifts. */
+  gold = 0;
   /** 1 = orb, 0 = voice line. */
   characterMix = 1;
   moteFraction = 1;

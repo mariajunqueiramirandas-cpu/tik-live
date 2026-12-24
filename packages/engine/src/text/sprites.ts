@@ -7,10 +7,8 @@ import { layoutCaption, wordAtProgress, type CaptionLayout } from "./layout";
  * GPU (ADR-0009). Re-rasterized only when its content or scale changes.
  */
 
-export const FONT_FAMILY = '"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif';
-export const INK = "#F4F0FF";
-export const HAZE = "#A397D6";
-export const GOLD = "#FFD15C";
+/** The slim wood type (ADR-0052). Everything reads in it; the fat one is `FAT` in the kit. */
+export const FONT_FAMILY = '"Anton", "Impact", "Arial Narrow", system-ui, sans-serif';
 
 type Canvas2D = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 
@@ -107,9 +105,9 @@ export class TextSprite {
 // ---------------------------------------------------------------------------
 
 /** Under the moment stage, ending well above TikTok's comment feed (y 1325) even at three lines (ADR-0050). */
-const CAPTION = { centerX: 540, top: 872, maxWidth: 900, maxLines: 3, sizes: [64, 56, 48], lineHeight: 1.12, pad: 40 };
+const CAPTION = { centerX: 540, top: 880, maxWidth: 920, maxLines: 3, sizes: [78, 68, 58], lineHeight: 1.2, pad: 24 };
 /** During games the caption sits under the board, still above TikTok's comment feed. */
-const GAME_CAPTION = { top: 1206, maxLines: 2, sizes: [44, 40, 36] };
+const GAME_CAPTION = { top: 1206, maxLines: 2, sizes: [46, 42, 38] };
 
 /** The spoken line, revealed word by word in time with the voice. */
 export class Caption {
@@ -140,7 +138,7 @@ export class Caption {
       maxWidth: CAPTION.maxWidth,
       maxLines: fit.maxLines,
       fontSizes: fit.sizes,
-      measure: (size) => measureWith(`720 ${size}px ${FONT_FAMILY}`),
+      measure: (size) => measureWith(`400 ${size}px ${FONT_FAMILY}`),
     });
     this.startedAt = -1;
     this.shownWord = -2;
@@ -183,7 +181,7 @@ export class Caption {
           maxWidth: CAPTION.maxWidth,
           maxLines: this.game ? GAME_CAPTION.maxLines : CAPTION.maxLines,
           fontSizes: this.game ? GAME_CAPTION.sizes : CAPTION.sizes,
-          measure: (size) => measureWith(`720 ${size}px ${FONT_FAMILY}`),
+          measure: (size) => measureWith(`400 ${size}px ${FONT_FAMILY}`),
         });
         this.sprite.width = 0;
       }
@@ -218,25 +216,31 @@ export class Caption {
       height,
       scale,
       (ctx) => {
-        ctx.font = `720 ${layout.fontSize}px ${FONT_FAMILY}`;
+        ctx.font = `400 ${layout.fontSize}px ${FONT_FAMILY}`;
         ctx.textBaseline = "alphabetic";
-        layout.words.forEach((w, i) => {
+        ctx.lineJoin = "round";
+        const place = (w: CaptionLayout["words"][number]) => {
           const lineWidth = layout.lineWidths[w.line] as number;
-          const x = CAPTION.pad + (CAPTION.maxWidth - lineWidth) / 2 + w.x;
-          const y = CAPTION.pad + w.line * lineHeight + layout.fontSize * 0.92;
-          const said = i < current;
-          const speaking = i === current;
-          ctx.shadowColor = speaking ? withAlpha(glow, 0.8) : "transparent";
-          ctx.shadowBlur = speaking ? 28 : 0;
-          ctx.fillStyle = said || speaking ? INK : "rgba(244,240,255,0.3)";
-          // A soft dark edge keeps captions readable over bright frames.
-          if (said || speaking) {
-            ctx.save();
-            ctx.shadowColor = "rgba(5,2,18,0.55)";
-            ctx.shadowBlur = 10;
-            ctx.fillText(w.text, x, y);
-            ctx.restore();
-          }
+          return [CAPTION.pad + (CAPTION.maxWidth - lineWidth) / 2 + w.x, CAPTION.pad + w.line * lineHeight + layout.fontSize * 0.98] as const;
+        };
+        // Every word sits on the wall in thick black, said or not, so the line is there to read from the start.
+        ctx.lineWidth = layout.fontSize * 0.2;
+        ctx.strokeStyle = "#15110E";
+        for (const w of layout.words) ctx.strokeText(w.text, ...place(w));
+        layout.words.forEach((w, i) => {
+          const [x, y] = place(w);
+          if (i === current) {
+            // The word being said, on a slip of the host's color.
+            const size = layout.fontSize;
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.moveTo(x - size * 0.13, y - size * 0.96);
+            ctx.lineTo(x + w.width + size * 0.15, y - size * 0.93);
+            ctx.lineTo(x + w.width + size * 0.12, y + size * 0.15);
+            ctx.lineTo(x - size * 0.16, y + size * 0.12);
+            ctx.fill();
+            ctx.fillStyle = "#15110E";
+          } else ctx.fillStyle = i < current ? "#FFFDF6" : "#8E877C";
           ctx.fillText(w.text, x, y);
         });
       },
@@ -265,3 +269,4 @@ export function withAlpha(hex: string, alpha: number): string {
 export function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
+export const INK = "#F4F0FF"; export const HAZE = "#A397D6"; export const GOLD = "#FFD15C"; // TEMP

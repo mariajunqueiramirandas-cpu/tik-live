@@ -56,6 +56,8 @@
         "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
         "@fontsource-variable/bricolage-grotesque": "^5.3.0",
         "@fontsource-variable/reddit-sans": "^5.3.0",
+        "@fontsource/anton": "^5.3.0",
+        "@fontsource/gasoek-one": "^5.3.0",
         "@tanstack/react-query": "^5.104.3",
         "@tik-live/engine": "workspace:*",
         "@tik-live/shared": "workspace:*",
@@ -177,6 +179,10 @@
     "@fontsource-variable/bricolage-grotesque": ["@fontsource-variable/bricolage-grotesque@5.3.0", "", {}, "sha512-TLi9Q4hJjS2UvoTMRSS2nHu6c4R56lAw60NR9QYtVRCHn0XtsFpiEhNffZ8Glsoxu6wEEwLKBP8lb94J52PNBA=="],
 
     "@fontsource-variable/reddit-sans": ["@fontsource-variable/reddit-sans@5.3.0", "", {}, "sha512-naTNvstQ0DWDc05RhlLncHLavIYcSwQHQtb6y2CezNxHtlRAQ7+dVTcfHhHUPc409PJdPOewAhdevlsV78YOXg=="],
+
+    "@fontsource/anton": ["@fontsource/anton@5.3.1", "", {}, "sha512-pwBxmiujC534yqy9tn2AXtBTavn9tXFADurVOSJmcu6W3QFTNr4A9r+u/BP50dJBDljkByH+neXr7ISteKt0Fg=="],
+
+    "@fontsource/gasoek-one": ["@fontsource/gasoek-one@5.3.1", "", {}, "sha512-G1mANpRxXOFH/ur61JLo+HhHMOG7pc6OLjEDiQ0+aaIg93C6UO3KO//SxQwpz8tvzV4jA+0a11kA0qtqGnQXEg=="],
 
     "@hono/zod-validator": ["@hono/zod-validator@0.9.1", "", { "peerDependencies": { "hono": ">=4.11.2", "zod": "^3.25.0 || ^4.0.0" } }, "sha512-iiv6w0qrIc0arfvCtUqBWsvl4fXjzaTcQcCJTTtCnkawF9HHGE+KjEl0ox3gQJ6rKZEgE3mLExlQCF72M+mNuw=="],
 

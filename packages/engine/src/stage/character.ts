@@ -105,6 +105,8 @@ export class CharacterLayer implements Layer {
     f.characterMix = mix;
     f.orbAlpha = mix > 0.01 ? Math.min(1, mix) : 0;
     f.orbX = ORB.x + this.offsetX;
+    f.restY = ORB.y + (GAME_ORB.y - ORB.y) * g;
+    f.restR = ORB.r * k;
     this.lineY = ORB.y + (GAME_ORB.y - ORB.y) * g + this.bounce.value * 6 - lift;
     f.orbY = this.lineY + Math.sin(t * 1.3) * 14 * k;
     f.orbR = ORB.r * k * (1 + f.amplitude * 0.05 + f.flash * 0.04) * (0.6 + 0.4 * f.orbAlpha);

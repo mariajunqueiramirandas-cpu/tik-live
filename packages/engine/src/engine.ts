@@ -6,7 +6,7 @@ import { AudioEngine, type PlaybackHandle } from "./audio/audio";
 import type { MusicPlayer } from "./audio/music";
 import type { DjDeck } from "./audio/dj";
 import { FrameCapture, type CaptureOptions, type CaptureStats } from "./capture";
-import { hexToRgb } from "./color";
+import { hexToRgb, wallPaint } from "./color";
 import type { GameLayer } from "./game/scene";
 import { Gl, ShaderError, type Program, type QuadGeometry, type RenderTarget } from "./gl/gl";
 import { FULLSCREEN_VERTEX, RECT_VERTEX, SPRITE_FRAGMENT, SPRITE_SINGLE_FRAGMENT, YUV_CHROMA_FRAGMENT, YUV_LUMA_FRAGMENT } from "./gl/shaders";
@@ -15,6 +15,7 @@ import { CharacterLayer } from "./stage/character";
 import type { FxLayer, NowPlayingSource } from "./stage/fx";
 import { Frame, type Layer, type StageContext } from "./stage/layer";
 import { TextLayer } from "./stage/text";
+import { fat, slim } from "./text/kit";
 import { FONT_FAMILY, type TextSprite } from "./text/sprites";
 
 export const ENGINE_VERSION = "1.2.0";
@@ -287,7 +288,7 @@ export class Engine implements StageEngine {
   private name = "O apresentador";
   private look: Look = DEFAULT_LOOK;
   private readonly colors = new SpringVector(
-    [...hexToRgb(DEFAULT_LOOK.primary), ...hexToRgb(DEFAULT_LOOK.secondary), ...hexToRgb(DEFAULT_LOOK.background)],
+    [...hexToRgb(DEFAULT_LOOK.primary), ...hexToRgb(DEFAULT_LOOK.secondary), ...hexToRgb(wallPaint(DEFAULT_LOOK.background))],
     SPRINGS.gentle,
   );
   /** 0 = normal show layout, 1 = game layout. */
@@ -349,7 +350,7 @@ export class Engine implements StageEngine {
       drawSprite: this.drawSprite,
       bindOutput: () => this.bindOutput(),
     };
-    this.atmosphere = new AtmosphereLayer(this.ctx, this.random);
+    this.atmosphere = new AtmosphereLayer(this.ctx);
     this.character = new CharacterLayer(this.ctx, this.audio, this.random);
     this.text = new TextLayer(this.ctx);
     this.stack();
@@ -479,10 +480,9 @@ export class Engine implements StageEngine {
     const nameChanged = name !== this.name;
     this.name = name;
     this.look = look;
-    this.colors.setTarget([...hexToRgb(look.primary), ...hexToRgb(look.secondary), ...hexToRgb(look.background)]);
+    this.colors.setTarget([...hexToRgb(look.primary), ...hexToRgb(look.secondary), ...hexToRgb(wallPaint(look.background))]);
     this.character.style.target = look.character === "orb" ? 1 : 0;
-    this.text.setGlow(look.primary, this.scale);
-    this.text.setColors(look.primary, look.secondary, this.scale);
+    this.text.setGlow(look.primary);
     if (nameChanged) this.text.chrome.setBadge(disclosureText(name), this.scale);
   }
 
@@ -737,6 +737,8 @@ export class Engine implements StageEngine {
       f.secondary[i] = game ? s + (game.colors.get(3 + i) - s) * tint : s;
       f.background[i] = game ? b + (game.colors.get(6 + i) - b) * tint : b;
     }
+    for (let i = 0; i < 3; i++) f.led[i] = f.primary[i] as number;
+    f.push = f.amplitude * 0.8;
     const updates = this.updates;
     for (let i = 0; i < updates.length; i++) (updates[i] as Layer).update(dt, f);
   }
@@ -840,9 +842,8 @@ export class Engine implements StageEngine {
     if (typeof document === "undefined" || !document.fonts) return;
     try {
       await Promise.all([
-        document.fonts.load(`720 64px ${FONT_FAMILY}`),
-        document.fonts.load(`800 32px ${FONT_FAMILY}`),
-        document.fonts.load(`560 26px ${FONT_FAMILY}`),
+        document.fonts.load(slim(64)),
+        document.fonts.load(fat(64)),
       ]);
     } catch {
       // Fall back to system fonts; text still renders.
@@ -962,11 +963,11 @@ class FallbackEngine implements StageEngine {
     ctx.fillRect(0, 0, w, h);
     ctx.textAlign = "center";
     ctx.fillStyle = "#F4F0FF";
-    ctx.font = `700 26px ${FONT_FAMILY}`;
+    ctx.font = `400 28px ${FONT_FAMILY}`;
     // OBS's own pt-BR menu names, so the creator can follow them as written.
     ctx.fillText(`${this.name} ainda não aparece aqui`, w / 2, h / 2 - 20, w - 48);
     ctx.fillStyle = "#A397D6";
-    ctx.font = `500 17px ${FONT_FAMILY}`;
+    ctx.font = `400 20px ${FONT_FAMILY}`;
     ctx.fillText("Ative a aceleração de hardware no OBS:", w / 2, h / 2 + 18, w - 48);
     ctx.fillText("Configurações > Avançado > Fontes", w / 2, h / 2 + 42, w - 48);
   }

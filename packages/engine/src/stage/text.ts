@@ -63,15 +63,9 @@ export class TextLayer implements Layer {
     });
   }
 
-  setGlow(color: string, scale: number): void {
+  /** The host's color: the paper behind the word it is saying. */
+  setGlow(color: string): void {
     this.caption.setGlow(color);
-    this.alerts.setGlow(color);
-    this.chrome.setGlow(color, scale);
-  }
-
-  /** The look's two colors, for the countdown ring. */
-  setColors(primary: string, secondary: string, scale: number): void {
-    this.upNext.setColors(primary, secondary, scale);
   }
 
   /** A ranking changed: the kings card, and the top three on the stage when it matters. */
@@ -126,7 +120,6 @@ export class TextLayer implements Layer {
   draw(): void {
     const { ctx } = this;
     ctx.drawSprite(this.chrome.title);
-    ctx.drawSprite(this.card.aura);
     ctx.drawSprite(this.card.sprite);
     ctx.drawSprite(this.goals.sprite);
     ctx.drawSprite(this.ticker.sprite);
