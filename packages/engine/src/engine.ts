@@ -692,6 +692,7 @@ export class Engine implements StageEngine {
     if (game) this.layers.push(game);
     if (fx) this.layers.push(fx.ahead);
     this.layers.push(text);
+    if (arcade) this.layers.push(arcade.top);
     // A gift's moment covers the HUD; it stays clear of the AI badge.
     if (fx) this.layers.push(fx.top);
   }

@@ -176,8 +176,8 @@ describe("the show while the robot plays", () => {
     expect(log.arcade.at(-1)?.log).toEqual([expect.objectContaining({ side: "hurt", tier: 2, by: "caio" })]);
     await step(2_000);
     const thanks = host.turns.find((turn) => turn.kind === "thanks") as TurnRequest;
-    expect(thanks.items[0]?.tags).toContain('hit your game with "gato no topo"');
-    expect(thanks.game).toContain('caio hit your game with "gato no topo"');
+    expect(thanks.items[0]?.tags).toContain('hit your game with "gato"');
+    expect(thanks.game).toContain('caio hit your game with "gato"');
     expect(thanks.note).toContain("your reaction to that is the thank-you");
     expect(thanks.game).toContain("Never ask for a gift");
     expect(log.perks).toBe(0);

@@ -8,8 +8,8 @@ export const TITLE = { w: 640, h: 50 } as const;
 export const SCORE = { w: 400, h: 96 } as const;
 export const MENU = { w: 1080, h: 124 } as const;
 /** The room's like goal, across the top of the game; and each person's, by the host. */
-export const RACE = { w: 1080, h: 52 } as const;
-export const EACH = { w: 372, h: 48 } as const;
+export const RACE = { w: 1080, h: 58 } as const;
+export const EACH = { w: 372, h: 94 } as const;
 export const SLIP = { w: 520, h: 112 } as const;
 export const POSTER = { w: 800, h: 380 } as const;
 
@@ -25,11 +25,11 @@ export function paintTitle(ctx: Canvas2D, s: Pick<ArcadeState, "kind" | "mode" |
   ctx.font = title.font;
   ctx.fillText(title.text, 15, 24 + title.size * 0.38);
   const mood = `ROBÔ ${BOT_MODE_LABELS[s.mode].toUpperCase()}`;
-  ctx.font = slim(28);
+  ctx.font = slim(32);
   const mw = ctx.measureText(mood).width + 24;
   paper(ctx, w - 6, 6, mw, 40, MODE_INK[s.mode], { seed: 9, flat: true, lift: 3 });
   ctx.fillStyle = BLACK;
-  ctx.fillText(mood, w + 6, 37);
+  ctx.fillText(mood, w + 6, 38);
 }
 
 /** The score, big, and the mark to beat under it. */
@@ -42,30 +42,30 @@ export function paintScore(ctx: Canvas2D, kind: ArcadeKind, score: number, best:
   const w = ctx.measureText(text).width;
   outlined(ctx, text, SCORE.w - 8, 72, beaten ? YELLOW : WHITE, BLACK, 14);
   const unit = ARCADE_INFO[kind].unit[score === 1 ? 0 : 1].toUpperCase();
-  ctx.font = slim(30);
+  ctx.font = slim(34);
   const x = SCORE.w - 8 - w - 18;
   outlined(ctx, unit, x, 36, WHITE, BLACK, 9);
-  const mark = beaten ? "NOVO RECORDE!" : best > 0 ? `RECORDE ${formatCount(best)}` : "SEM RECORDE AINDA";
-  ctx.font = slim(26);
-  outlined(ctx, mark, x, 70, beaten ? YELLOW : "#E8E2D2", BLACK, 8);
+  const mark = beaten ? "NOVO RECORDE!" : best > 0 ? `RECORDE ${formatCount(best)}` : "SEM RECORDE";
+  ctx.font = slim(32);
+  outlined(ctx, mark, x, 74, beaten ? YELLOW : "#E8E2D2", BLACK, 8);
   ctx.textAlign = "left";
 }
 
 /** What every gift does right now: the price on top, what hurts in red, what a heart does in green, dearer to the right. */
 export function paintMenu(ctx: Canvas2D, kind: ArcadeKind): void {
   const info = ARCADE_INFO[kind];
-  const label = 212;
+  const label = 200;
   const cell = (MENU.w - label) / TIER_DIAMONDS.length;
   ctx.fillStyle = BLACK;
   ctx.fillRect(0, 0, MENU.w, MENU.h);
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
-  ctx.font = slim(26);
+  ctx.font = slim(29);
   ctx.fillStyle = WHITE;
-  ctx.fillText("PRESENTE DE", 20, 27);
+  ctx.fillText("PRESENTE DE", 18, 29);
   TIER_DIAMONDS.forEach((price, i) => {
     const text = String(price) + (i === TIER_DIAMONDS.length - 1 ? "+" : "");
-    ctx.font = fat(25);
+    ctx.font = fat(29);
     const x = label + cell * (i + 0.5) - (ctx.measureText(text).width + 30) / 2;
     diamond(ctx, x + 11, 18, 22, DIAMOND);
     ctx.fillStyle = YELLOW;
@@ -88,16 +88,16 @@ export function paintMenu(ctx: Canvas2D, kind: ArcadeKind): void {
       ctx.fillRect(31.5, y + 15, 5, 12);
       ctx.fillRect(31.5, y + 30, 5, 5);
     }
-    const who = shrinkToFit(name, slim, 29, 20, label - 74);
+    const who = shrinkToFit(name, slim, 31, 20, label - 66);
     ctx.font = who.font;
     ctx.fillStyle = WHITE;
-    ctx.fillText(who.text, 62, y + 33);
+    ctx.fillText(who.text, 58, y + 33);
     ctx.textAlign = "center";
     items.forEach((item, i) => {
       const x = label + i * cell;
       ctx.fillStyle = (side === "hurt" ? HURTS : HELPS)[i] as string;
       ctx.fillRect(x, y, cell - 2, h);
-      const what = shrinkToFit(item.toUpperCase(), slim, 30, 19, cell - 14);
+      const what = shrinkToFit(item.toUpperCase(), slim, 36, 24, cell - 12);
       ctx.font = what.font;
       ctx.fillStyle = WHITE;
       ctx.fillText(what.text, x + cell / 2 - 1, y + h / 2 + what.size * 0.4);
@@ -118,36 +118,34 @@ export function paintRace(ctx: Canvas2D, kind: ArcadeKind, room: { value: number
   heart(ctx, 46, RACE.h / 2, 38, WHITE);
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
-  ctx.font = fat(34);
+  ctx.font = fat(40);
   const count = left ? `${close ? "SÓ " : ""}${formatCount(left)}` : "JÁ ERA";
-  outlined(ctx, count, 76, 39, YELLOW, BLACK, 9);
+  outlined(ctx, count, 76, 43, YELLOW, BLACK, 9);
   const x = 76 + ctx.measureText(count).width + 14;
-  const rest = shrinkToFit(left ? `CURTIDAS DA SALA PRA CAIR: ${what}` : what, slim, 34, 22, RACE.w - x - 24);
+  const rest = shrinkToFit(left ? `CURTIDAS DA SALA PRA CAIR ${what}` : what, slim, 38, 26, RACE.w - x - 24);
   ctx.font = rest.font;
-  outlined(ctx, rest.text, x, 26 + rest.size * 0.39, WHITE, BLACK, 8);
+  outlined(ctx, rest.text, x, 28 + rest.size * 0.39, WHITE, BLACK, 8);
 }
 
 /** Everyone's own goal, or whoever is closest to theirs. */
 export function paintEach(ctx: Canvas2D, each: { goal: number; name: string; value: number; target: number }): void {
   const { w, h } = EACH;
-  paper(ctx, 0, 0, w, h, BLACK, { seed: 3, flat: true, lift: 3 });
-  if (each.name) {
-    ctx.fillStyle = HURT;
-    ctx.fillRect(5, 5, (w - 10) * Math.min(1, each.value / each.target), h - 10);
-  }
-  heart(ctx, 28, h / 2, 26, WHITE);
+  paper(ctx, 0, 0, w, h, BLACK, { seed: 3, flat: true, lift: 4 });
   ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "right";
-  const count = each.name ? `${formatCount(each.value)}/${formatCount(each.target)}` : formatCount(each.goal);
-  ctx.font = fat(24);
-  const cw = ctx.measureText(count).width;
-  ctx.fillStyle = YELLOW;
-  ctx.fillText(count, w - 14, 33);
   ctx.textAlign = "left";
-  const who = shrinkToFit(each.name ? each.name.toUpperCase() : "TUA META DE CURTIDAS", slim, 28, 18, w - 50 - cw - 26);
+  const who = shrinkToFit(each.name ? each.name.toUpperCase() : "TUA META DE CURTIDAS", slim, 38, 26, w - 36);
   ctx.font = who.font;
   ctx.fillStyle = WHITE;
-  ctx.fillText(who.text, 48, 34);
+  ctx.fillText(who.text, 18, 40);
+  if (each.name) {
+    ctx.fillStyle = "#4A1512";
+    ctx.fillRect(8, 49, w - 16, h - 57);
+    ctx.fillStyle = HURT;
+    ctx.fillRect(8, 49, (w - 16) * Math.min(1, each.value / each.target), h - 57);
+  }
+  heart(ctx, 34, 68, 30, WHITE);
+  ctx.font = fat(32);
+  outlined(ctx, each.name ? `${formatCount(each.value)} DE ${formatCount(each.target)}` : formatCount(each.goal), 58, 80, YELLOW, BLACK, 7);
 }
 
 /** "ANA mandou GATO NO TOPO", torn red or clean green. */

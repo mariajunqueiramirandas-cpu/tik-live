@@ -39,11 +39,11 @@ in one run it tires and starts to slip, so no run lasts forever.
 
 | Game | It loses when | Cheapest to dearest that hurts | Cheapest to dearest that helps |
 |---|---|---|---|
-| Não derruba a louça | the stack on its head falls | mosca na cara, casca de banana, gato no topo, terremoto, piano | +1 peça, cola na louça, mão amiga, bandejão, garçom ninja |
-| Pinguins no gelo fino | it runs into water, a seal or its own line | bola de neve, foca no caminho, orca, nevasca, iceberg | +1 peixe, conserta o gelo, cardume, congela tudo, quebra-gelo |
-| O chão é lava | the lava catches it | pedrada, quebra o chão, meteoro, maré de lava, vulcão | +2 metros, mola, chuva, mochila a jato, foguete |
-| Capivara na Marginal | a vehicle hits it | motoboy, carro, ônibus, comboio, carreta sem freio | +1 faixa, sinal fechado, capacete, passarela, feriado |
-| Goleiro contra o chat | three goals get in | chutinho, no cantinho, bomba, bombardeio, chuva de bola | +1 defesa, luvona, zagueiro, gol pequeno, muralha |
+| Não derruba a louça | the stack on its head falls | mosca, banana, gato, terremoto, piano | +1 peça, cola, mãozinha, bandejão, ninja |
+| Pinguins no gelo fino | it runs into water, a seal or its own line | bola de neve, foca, orca, nevasca, iceberg | +1 peixe, remendo, cardume, congela, quebra-gelo |
+| O chão é lava | the lava catches it | pedrada, buraco, meteoro, maré, vulcão | +2 metros, mola, chuva, jato, foguete |
+| Capivara na Marginal | a vehicle hits it | motoboy, carro, ônibus, comboio, carreta | +1 faixa, sinal, capacete, passarela, feriado |
+| Goleiro contra o chat | three goals get in | chutinho, cantinho, bomba, bombardeio, temporal | +1 defesa, luvona, zagueiro, golzinho, muralha |
 
 A game stays for at least three runs and four minutes, at most nine minutes,
 then the next one comes off a shuffled deck.

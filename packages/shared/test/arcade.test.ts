@@ -87,7 +87,7 @@ describe("the robot's games", () => {
 
     it(`${kind}: names every tier's effect, short enough for the menu`, () => {
       const info = ARCADE_INFO[kind];
-      for (const name of [...info.hurt, ...info.help]) expect(name.length, name).toBeLessThanOrEqual(18);
+      for (const name of [...info.hurt, ...info.help]) expect(name.length, name).toBeLessThanOrEqual(11);
       expect(new Set([...info.hurt, ...info.help]).size).toBe(10);
     });
   }

@@ -79,6 +79,13 @@ export class ArcadeLayer implements Layer {
   private nextSlip = 0;
   private readonly pieces: Piece[] = [];
   private nextPiece = 0;
+  /** Over the HUD: the like race takes the top liker's strip while the robot plays. */
+  readonly top: Layer = {
+    update: () => {},
+    draw: (f) => {
+      if (this.race && this.clock.state && !this.covered && f.game > 0.6) this.ctx.drawSprite(this.each);
+    },
+  };
   private readonly view: View = { t: 0, dt: 0, cam: 0, zoom: 1, fresh: true, tag: (name, x, y, scale = 1) => this.tag(name, x, y, scale) };
 
   private scale = 1;
@@ -433,7 +440,7 @@ export class ArcadeLayer implements Layer {
       paintPanel(this.each, EACH.w, EACH.h, scale, (ctx) => paintEach(ctx, show));
       this.each.opacity.snap(1);
     }
-    place(this.each, 48, WORLD.top - EACH.h - 14);
+    place(this.each, 48, 343);
   }
 
   private drawRace(t: number): void {
@@ -442,7 +449,6 @@ export class ArcadeLayer implements Layer {
     this.pen.fill(beat ? "solid-yellow" : "solid-red", 0, WORLD.top + 3, 1080 * this.full, RACE.h - 9);
     this.pen.flush();
     this.ctx.drawSprite(this.raceText);
-    this.ctx.drawSprite(this.each);
   }
 
   private tag(name: string, x: number, y: number, scale: number): void {
