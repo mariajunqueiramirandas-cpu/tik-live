@@ -112,6 +112,8 @@ export interface MistralModeratorOptions {
   client: Mistral;
   model: string;
   settings: Pick<SafetySettings, "strictness" | "avoidTopics" | "giftAsks" | "giftPerks">;
+  /** Stable per-channel key for Mistral prompt caching (the policy prefix is shared). */
+  cacheKey?: string;
   onUsage?: (usage: UsageReport) => void;
 }
 
@@ -149,14 +151,17 @@ export class MistralModerator implements Moderator {
         ],
         maxTokens: 2000,
         responseFormat: { type: "json_schema", jsonSchema: { name: "verdict", schemaDefinition: VERDICT_SCHEMA, strict: true } },
+        ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
       }),
     );
     const choice = response.choices?.[0];
+    const prompt = response.usage?.promptTokens ?? 0;
+    const cachedTokens = response.usage?.promptTokensDetails?.cachedTokens ?? 0;
     this.options.onUsage?.({
       kind: "moderation",
       model: this.options.model,
-      inputTokens: response.usage?.promptTokens ?? 0,
-      cacheReadTokens: 0,
+      inputTokens: Math.max(0, prompt - cachedTokens),
+      cacheReadTokens: cachedTokens,
       cacheWriteTokens: 0,
       outputTokens: response.usage?.completionTokens ?? 0,
     });

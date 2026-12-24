@@ -86,6 +86,8 @@ const SYSTEM = `You write rounds for chat minigames on a live TikTok stream. The
 export interface MistralGameWriterOptions {
   client: Mistral;
   model: string;
+  /** Stable per-channel key for Mistral prompt caching (the system prefix is shared). */
+  cacheKey?: string;
   onUsage?: (usage: UsageReport) => void;
   log?: Logger;
 }
@@ -133,15 +135,18 @@ export class MistralGameWriter implements GameWriter {
         ],
         maxTokens: 8000,
         responseFormat: { type: "json_schema", jsonSchema: { name: "rounds", schemaDefinition: schema, strict: true } },
+        ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
       }),
       signal ? { fetchOptions: { signal } } : undefined,
     );
+    const prompt = response.usage?.promptTokens ?? 0;
+    const cachedTokens = response.usage?.promptTokensDetails?.cachedTokens ?? 0;
     onUsage?.({
       kind: "turn",
       source: "games",
       model: response.model ?? model,
-      inputTokens: response.usage?.promptTokens ?? 0,
-      cacheReadTokens: 0,
+      inputTokens: Math.max(0, prompt - cachedTokens),
+      cacheReadTokens: cachedTokens,
       cacheWriteTokens: 0,
       outputTokens: response.usage?.completionTokens ?? 0,
     });

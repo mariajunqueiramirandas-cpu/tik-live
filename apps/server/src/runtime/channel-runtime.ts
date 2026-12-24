@@ -181,7 +181,7 @@ export class ChannelRuntime {
     const ai = ctx.mistral;
     this.moderator =
       ai && ctx.config.MODERATION_ENABLED
-        ? new MistralModerator({ client: ai, model: ctx.config.MODERATION_MODEL ?? this.plan.models.moderator, settings: channel.safety, onUsage: (u) => this.usage(u) })
+        ? new MistralModerator({ client: ai, model: ctx.config.MODERATION_MODEL ?? this.plan.models.moderator, settings: channel.safety, cacheKey: `mod:${channel.id}`, onUsage: (u) => this.usage(u) })
         : null;
     this.gate = new SafetyGate({
       blocklist: channel.safety.blocklist,
@@ -227,7 +227,7 @@ export class ChannelRuntime {
     const sounds = () => this.channel.persona.sound?.effects !== false;
     this.ranking = new LoopRanking({ stage, sounds, now: this.now, log: this.log });
     this.games = new GameMaster({
-      writer: ai ? new MistralGameWriter({ client: ai, model: ctx.config.HOST_MODEL ?? this.plan.models.host, onUsage: (u) => this.usage(u), log: this.log }) : null,
+      writer: ai ? new MistralGameWriter({ client: ai, model: ctx.config.HOST_MODEL ?? this.plan.models.host, cacheKey: `games:${channel.id}`, onUsage: (u) => this.usage(u), log: this.log }) : null,
       gate: this.gate,
       stage,
       blocklist: () => this.channel.safety.blocklist,
@@ -277,6 +277,7 @@ export class ChannelRuntime {
               model: ctx.config.MODERATION_MODEL ?? this.plan.models.moderator,
               memory: this.memory,
               blocklist: () => this.channel.safety.blocklist,
+              cacheKey: `chronicle:${channel.id}`,
               onUsage: (u) => this.usage(u),
               log: this.log,
             }),
@@ -815,6 +816,7 @@ export class ChannelRuntime {
       ...(speechLanguage ? { speechLanguage } : {}),
       model: ctx.config.HOST_MODEL ?? this.plan.models.host,
       effort: ctx.config.HOST_EFFORT,
+      cacheKey: `host:${channel.id}`,
       onUsage: (u) => this.usage(u),
       log: this.log,
     });

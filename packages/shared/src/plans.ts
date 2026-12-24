@@ -54,7 +54,7 @@ export const PLANS: Record<PlanId, Plan> = {
       cloudBroadcast: false,
       voices: "default",
       transcriptRetentionDays: 7,
-      tokenBudgetPerHour: 1_500_000,
+      tokenBudgetPerHour: 3_000_000,
       dailySpendCapUsd: 8,
     },
     // Mistral 5 Nano hosts and moderates on every plan; the owner can move a plan up.
@@ -73,7 +73,7 @@ export const PLANS: Record<PlanId, Plan> = {
       cloudBroadcast: false,
       voices: "curated",
       transcriptRetentionDays: 90,
-      tokenBudgetPerHour: 2_500_000,
+      tokenBudgetPerHour: 5_000_000,
       dailySpendCapUsd: 60,
     },
     // Mistral 5 Nano hosts and moderates on every plan; the owner can move a plan up.
@@ -92,7 +92,7 @@ export const PLANS: Record<PlanId, Plan> = {
       cloudBroadcast: true,
       voices: "curated",
       transcriptRetentionDays: 365,
-      tokenBudgetPerHour: 4_000_000,
+      tokenBudgetPerHour: 8_000_000,
       dailySpendCapUsd: 200,
     },
     // Mistral 5 Nano hosts and moderates on every plan; the owner can move a plan up.

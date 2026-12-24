@@ -60,6 +60,8 @@ export interface MistralHostOptions {
   speechLanguage?: string;
   model: string;
   effort: "low" | "medium" | "high";
+  /** Stable per-conversation key for Mistral prompt caching (cached input bills at 10%). */
+  cacheKey?: string;
   onUsage?: (usage: UsageReport) => void;
   log?: Logger;
   /** Tests shorten STREAM_STALL_MS. */
@@ -167,6 +169,7 @@ export class MistralHost implements HostBrain {
         messages: this.messages(turn),
         ...(music ? { tools: [PLAY_MUSIC_TOOL], tool_choice: "auto" as const } : {}),
         maxTokens: 4000,
+        ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
       }),
       { signal: local.signal },
     );
@@ -222,10 +225,12 @@ export class MistralHost implements HostBrain {
         const data = chunk.data;
         if (!data) continue;
         if (data.usage) {
+          const prompt = data.usage.promptTokens ?? 0;
+          const cached = data.usage.promptTokensDetails?.cachedTokens ?? 0;
           usage = {
             model: data.model ?? model,
-            input: data.usage.promptTokens ?? 0,
-            cacheRead: 0,
+            input: Math.max(0, prompt - cached),
+            cacheRead: cached,
             cacheWrite: 0,
             output: data.usage.completionTokens ?? 0,
           };

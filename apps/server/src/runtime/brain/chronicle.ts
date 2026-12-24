@@ -80,6 +80,8 @@ export interface MistralChroniclerOptions {
   model: string;
   memory: ViewerMemory;
   blocklist: () => readonly string[];
+  /** Stable per-channel key for Mistral prompt caching (the system prefix is shared). */
+  cacheKey?: string;
   onUsage?: (usage: UsageReport) => void;
   log?: Logger;
 }
@@ -142,15 +144,18 @@ export class MistralChronicler implements Chronicler {
         ],
         maxTokens: 4000,
         responseFormat: { type: "json_schema", jsonSchema: { name: "chronicle", schemaDefinition: SCHEMA, strict: true } },
+        ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
       }),
       signal ? { fetchOptions: { signal } } : undefined,
     );
+    const prompt = response.usage?.promptTokens ?? 0;
+    const cachedTokens = response.usage?.promptTokensDetails?.cachedTokens ?? 0;
     onUsage?.({
       kind: "turn",
       source: "chronicle",
       model,
-      inputTokens: response.usage?.promptTokens ?? 0,
-      cacheReadTokens: 0,
+      inputTokens: Math.max(0, prompt - cachedTokens),
+      cacheReadTokens: cachedTokens,
       cacheWriteTokens: 0,
       outputTokens: response.usage?.completionTokens ?? 0,
     });

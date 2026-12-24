@@ -5,17 +5,18 @@
 export interface ModelPrice {
   input: number;
   output: number;
+  /** Cached input bills at 10% of the input price (Mistral prompt caching). */
   cacheRead: number;
-  /** Cache writes cost 1.25x input. */
+  /** Mistral has no cache-write premium: fresh input bills at the standard rate. */
   cacheWrite: number;
 }
 
 export const MODEL_PRICES: Record<string, ModelPrice> = {
-  "mistral-5-flash": { input: 0.5, output: 1.5, cacheRead: 0.05, cacheWrite: 0.625 },
-  "mistral-5-nano": { input: 0.1, output: 0.3, cacheRead: 0.01, cacheWrite: 0.125 },
-  "mistral-large-latest": { input: 2, output: 6, cacheRead: 0.2, cacheWrite: 2.5 },
-  "mistral-medium-latest": { input: 0.4, output: 1.2, cacheRead: 0.04, cacheWrite: 0.5 },
-  "mistral-small-latest": { input: 0.1, output: 0.3, cacheRead: 0.01, cacheWrite: 0.125 },
+  "mistral-5-flash": { input: 0.5, output: 1.5, cacheRead: 0.05, cacheWrite: 0.5 },
+  "mistral-5-nano": { input: 0.1, output: 0.3, cacheRead: 0.01, cacheWrite: 0.1 },
+  "mistral-large-latest": { input: 2, output: 6, cacheRead: 0.2, cacheWrite: 2 },
+  "mistral-medium-latest": { input: 0.4, output: 1.2, cacheRead: 0.04, cacheWrite: 0.4 },
+  "mistral-small-latest": { input: 0.1, output: 0.3, cacheRead: 0.01, cacheWrite: 0.1 },
 };
 
 export interface TokenUsage {
