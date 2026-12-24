@@ -1,7 +1,7 @@
 import type { GiftPowers, Paint } from "@tik-live/shared";
 import { Spring, SPRINGS } from "../anim/spring";
 import type { Gl } from "../gl/gl";
-import { BLACK, BLEED, formatClock, goldLeaf, HUD, ORANGE, paintPanel, paper, PINK, place, setLine, shrinkToFit, SKY, slim, WHITE, wrapLines, YELLOW } from "./kit";
+import { BLACK, BLEED, formatClock, goldLeaf, HUD, ORANGE, paintPanel, paper, PINK, place, setLine, shrinkToFit, SKY, slim, WHITE, YELLOW } from "./kit";
 import { measureWith, TextSprite, truncate } from "./sprites";
 
 /** The wall's colors a gift can buy (ADR-0054): as bright as the paredão's own vermilion, so the host still pops off them. */
@@ -39,11 +39,27 @@ export function powerRows(powers: GiftPowers | null, now: number): PowerRow[] {
   return rows;
 }
 
-const ROW = { height: 36, gap: 4, pad: 8 };
-const HINT_LINE = 29;
-/** With the words to type under them, fewer rows fit above the moment stage. */
-const ROWS_MAX = 4;
-const ROWS_WITH_HINT = 2;
+const ROW = { height: 42, gap: 4, pad: 7 };
+const HINT = { line: 38, height: 82 };
+/** When there isn't room for every change (or every word), they take turns. */
+const PAGE_S = 4;
+const HINT_PAGE_S = 2;
+
+/** How many lines fit between the cards above and the moment stage. */
+export function rowsThatFit(room: number): number {
+  return Math.max(1, Math.floor((room - ROW.pad * 2 + ROW.gap) / (ROW.height + ROW.gap)));
+}
+
+/** The words split into lines no wider than `width`: one is up at a time. */
+export function hintPages(words: readonly string[], width: number, measure: (text: string) => number): string[] {
+  const pages: string[] = [];
+  for (const word of words) {
+    const longer = pages.length ? `${pages.at(-1)} · ${word}` : word;
+    if (pages.length && measure(longer) <= width) pages[pages.length - 1] = longer;
+    else pages.push(word);
+  }
+  return pages;
+}
 
 /**
  * Who changed what (ADR-0054): one line per change, left of the host under
@@ -56,6 +72,8 @@ export class PowerCard {
   private hint: { by: string; words: string[]; until: number } | null = null;
   private second = Number.NaN;
   private height = 0;
+  /** Down to where it may reach: the moment stage. */
+  private room = HUD.stageTop - HUD.sideTop;
   private readonly top = new Spring(HUD.sideTop, SPRINGS.snappy);
 
   constructor(gl: Gl) {
@@ -83,6 +101,11 @@ export class PowerCard {
 
   /** `below` is where the cards above it end; `away` (0 to 1) how far a game board has come in. */
   update(dt: number, now: number, below: number, away: number, scale: number): void {
+    const room = HUD.stageTop - 4 - (below + HUD.gap);
+    if (room !== this.room) {
+      this.room = room;
+      this.second = Number.NaN;
+    }
     if (this.rows.length) {
       this.paint(now, scale);
       this.sprite.opacity.target = away > 0.05 ? 0 : 1;
@@ -114,37 +137,49 @@ export class PowerCard {
     }
     this.rows = alive;
     const { hint } = this;
-    const rows = alive.slice(0, hint ? ROWS_WITH_HINT : ROWS_MAX);
     const width = HUD.column;
-    const words = hint ? wrapLines(`${truncate(hint.by, 12)}, digita: ${hint.words.join(" · ")}`.toUpperCase(), width - 24, 3, measureWith(slim(24))) : [];
-    this.height = ROW.pad * 2 + rows.length * (ROW.height + ROW.gap) - ROW.gap + (words.length ? words.length * HINT_LINE + 10 : 0);
+    const inner = width - ROW.pad * 2 - 16;
+    const words = hint ? hintPages(hint.words.map((word) => word.toUpperCase()), inner, measureWith(slim(34))) : [];
+    const hintH = words.length ? HINT.height : 0;
+    // While its giver can still change it, the words matter more than the list.
+    const fit = hint && this.room < ROW.pad * 2 + ROW.height + 6 + hintH ? 0 : rowsThatFit(this.room - (hintH ? hintH + 6 : 0));
+    const pages = fit ? Math.ceil(alive.length / fit) : 1;
+    const page = Math.floor(now / PAGE_S) % pages;
+    const rows = alive.slice(page * fit, (page + 1) * fit);
+    // The same height on every page, so the card doesn't jump.
+    const lines = Math.min(fit, alive.length);
+    const listH = lines ? lines * (ROW.height + ROW.gap) - ROW.gap : 0;
+    this.height = ROW.pad * 2 + listH + (listH && hintH ? 6 : 0) + hintH;
     const { height } = this;
     paintPanel(this.sprite, width, height, scale, (ctx) => {
       paper(ctx, 0, 0, width, height, BLACK, { seed: 121 });
       rows.forEach((row, i) => {
         const y = ROW.pad + i * (ROW.height + ROW.gap);
-        const tag = slim(24);
-        const tagW = Math.min(118, measureWith(tag)(row.tag) + 18);
+        const tag = slim(28);
+        const tagW = Math.min(124, measureWith(tag)(row.tag) + 18);
         ctx.fillStyle = row.ink;
         ctx.fillRect(ROW.pad, y, tagW, ROW.height);
-        setLine(ctx, row.tag, ROW.pad + 8, y + 9, tagW - 16, 19, row.letters, "slim");
+        setLine(ctx, row.tag, ROW.pad + 8, y + 10, tagW - 16, 23, row.letters, "slim");
         const clock = formatClock(row.until - now);
-        ctx.font = slim(24);
+        ctx.font = slim(30);
         ctx.fillStyle = row.until - now <= 15 ? ORANGE : "#B9AFA3";
-        const clockW = measureWith(slim(24))(clock);
-        ctx.fillText(clock, width - ROW.pad - 4 - clockW, y + 27);
-        const name = shrinkToFit(row.by, slim, 28, 20, width - ROW.pad * 2 - tagW - clockW - 22);
+        const clockW = measureWith(slim(30))(clock);
+        ctx.fillText(clock, width - ROW.pad - 4 - clockW, y + 32);
+        const name = shrinkToFit(row.by, slim, 34, 26, width - ROW.pad * 2 - tagW - clockW - 22);
         ctx.font = name.font;
         ctx.fillStyle = WHITE;
-        ctx.fillText(name.text, ROW.pad + tagW + 9, y + 28);
+        ctx.fillText(name.text, ROW.pad + tagW + 9, y + 33);
       });
-      if (!words.length) return;
-      const y = ROW.pad + rows.length * (ROW.height + ROW.gap) + 2;
+      if (!hint || !words.length) return;
+      const y = height - ROW.pad - HINT.height;
       ctx.fillStyle = YELLOW;
-      ctx.fillRect(ROW.pad, y, width - ROW.pad * 2, words.length * HINT_LINE + 6);
-      ctx.font = slim(24);
+      ctx.fillRect(ROW.pad, y, width - ROW.pad * 2, HINT.height);
       ctx.fillStyle = BLACK;
-      words.forEach((line, i) => ctx.fillText(line, ROW.pad + 6, y + 25 + i * HINT_LINE));
+      const who = shrinkToFit(`${truncate(hint.by, 12)}, digita:`, slim, 34, 26, inner);
+      ctx.font = who.font;
+      ctx.fillText(who.text, ROW.pad + 8, y + 34);
+      ctx.font = slim(34);
+      ctx.fillText(words[Math.floor(now / HINT_PAGE_S) % words.length] as string, ROW.pad + 8, y + 34 + HINT.line);
     });
   }
 }

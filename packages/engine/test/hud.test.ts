@@ -1,3 +1,4 @@
+import { hintPages, rowsThatFit } from "../src/text/powers";
 import { describe, expect, it } from "bun:test";
 import type { Challenge } from "@tik-live/shared";
 import { alertDetail } from "../src/engine";
@@ -193,5 +194,15 @@ describe("the moment stage (ADR-0049)", () => {
     const giftsOnly = (kind: MomentKind) => kind === "rank-gifts";
     expect(queue.tick(102, true, giftsOnly)).toBeNull();
     expect(queue.tick(147, true, giftsOnly)).toBe("rank-gifts");
+  });
+});
+
+describe("the card of what gifts changed", () => {
+  it("lists only what fits above the moment stage, and pages the words a giver can type", () => {
+    expect(rowsThatFit(106)).toBe(2);
+    expect(rowsThatFit(20)).toBe(1);
+    const pages = hintPages(["NOVELA", "NARRADOR", "VILÃO", "POETA"], 16, (text) => text.length);
+    expect(pages).toEqual(["NOVELA", "NARRADOR · VILÃO", "POETA"]);
+    expect(hintPages([], 10, (text) => text.length)).toEqual([]);
   });
 });
