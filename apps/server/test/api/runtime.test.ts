@@ -103,7 +103,7 @@ describe("running a channel end to end", () => {
     studio.close();
   });
 
-  it("runs a minigame and music from the studio, all the way to the stage", async () => {
+  it("runs a minigame from the studio, all the way to the stage", async () => {
     const channel = await newChannel();
     const stage = await programStage(channel);
     await stage.next((m) => m.t === "hello");
@@ -126,17 +126,9 @@ describe("running a channel end to end", () => {
     const answer = await studio.next<{ event: { filtered?: string } }>((m) => m.t === "live-event" && m.event.who === "Ana");
     expect(answer.event.filtered).toBe("game answer");
 
-    studio.send({ v: 1, t: "command", id: "m1", command: { kind: "music_play", library: "funk-beat" } });
-    expect(await studio.next((m) => m.t === "ack" && m.id === "m1")).toMatchObject({ ok: true });
-    const music = await stage.next<{ track: { title: string } }>((m) => m.t === "music" && m.track !== null);
-    expect(music.track.title).toBe("Batidão");
-
     studio.send({ v: 1, t: "command", id: "g3", command: { kind: "game_stop" } });
     expect(await studio.next((m) => m.t === "ack" && m.id === "g3")).toMatchObject({ ok: true });
     await stage.next((m) => m.t === "game" && m.scene === null);
-    studio.send({ v: 1, t: "command", id: "m2", command: { kind: "music_stop" } });
-    await stage.next((m) => m.t === "music" && m.track === null);
-
     studio.send({ v: 1, t: "command", id: "r1", command: { kind: "reset" } });
     expect(await studio.next((m) => m.t === "ack" && m.id === "r1")).toMatchObject({ ok: true });
 

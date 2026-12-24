@@ -568,7 +568,6 @@ export function stoppedSnapshot(
     ranking: { rows: [], games: 0, revealing: false },
     goals: [],
     vote: null,
-    music: null,
     dj: null,
     stats: { viewers: 0, likes: 0, diamonds: 0, follows: 0, messages: 0, uptimeSec: 0 },
     nowSaying: null,

@@ -1,3 +1,4 @@
+import { DJ_CATALOG } from "@tik-live/shared";
 import { websocket } from "hono/bun";
 import path from "node:path";
 import { createApp } from "./app";
@@ -38,6 +39,8 @@ async function main(): Promise<void> {
   if (config.AUTH_MODE === "dev") log.warn("AUTH_MODE=dev: there is no sign-in (ADR-0018)");
 
   await deps.manager.boot();
+  // All the music on disk before anyone goes live. In development it waits for a host to go on the air.
+  if (config.isProduction) deps.djCache.stock(DJ_CATALOG);
   lagMonitor.start();
   const retention = new RetentionJob({ db: deps.db, entitlements: deps.entitlements, log: createLogger("retention") });
   retention.start();
@@ -51,6 +54,7 @@ async function main(): Promise<void> {
     await deps.manager.shutdown();
     server.stop();
     deps.audio.close();
+    deps.djCache.close();
     await database.close();
     process.exit(0);
   };

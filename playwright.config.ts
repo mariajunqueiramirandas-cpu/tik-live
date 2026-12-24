@@ -50,6 +50,8 @@ export default defineConfig({
         DATABASE_URL: "pglite://memory",
         WEB_DIST: "apps/web/dist",
         LOG_LEVEL: "warn",
+        // No downloading music from tests.
+        DJ_FETCH: "false",
       },
     },
     {

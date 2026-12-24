@@ -27,7 +27,7 @@ charging other people.
 | 12 | [Pre-launch checks only the owner can run](#12-pre-launch-checks-only-the-owner-can-run) | Not done | Paid launch |
 | 13 | [Voice provider and voice rights](#13-voice-provider-and-voice-rights) | Fish Audio Drama 3 through OpenRouter, six designed voices from Fish's public library (Bia by default) | Paid launch |
 | 14 | [Gift powers, challenges and "sem filtro"](#14-gift-powers-challenges-and-sem-filtro) | Gift powers and challenges on; "sem filtro" off | Nothing |
-| 15 | [The automatic DJ's music](#15-the-automatic-djs-music) | 34 CC BY tracks by Kevin MacLeod, off until a creator turns it on | Nothing |
+| 15 | [The show's music](#15-the-shows-music) | 74 recorded CC0 and CC BY 4.0 tracks in five styles, on by default | Nothing |
 | 16 | [Whose turn when gifts and chat compete](#16-whose-turn-when-gifts-and-chat-compete) | Every gift goes first | Nothing |
 
 ## 1. Prices, hours and AI models per plan
@@ -318,26 +318,26 @@ are free to play and pay points only.
 analytics (likes and messages a minute around a challenge, gifts around the
 powers card) before changing the numbers.
 
-## 15. The automatic DJ's music
+## 15. The show's music
 
-**Today:** the automatic DJ ([ADR-0045](adr/0045-automatic-dj.md)) plays 34
-electronic tracks by Kevin MacLeod under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with the credit on
-stage. It's off until a creator turns it on. The server fetches the files
-from incompetech.com the first time each plays and keeps them on disk.
+**Today:** the DJ ([ADR-0054](adr/0054-recorded-music-that-cannot-go-silent.md))
+plays 74 recorded tracks by Loyalty Freak Music, Komiku, Jason Shaw and Kevin
+MacLeod, under CC0 1.0 or CC BY 4.0, with the credit on stage. It's on until
+a creator turns it off. The server fetches the files ahead of time and keeps
+them on a volume (`DJ_CACHE_DIR`, about 500 MB).
 
 **To decide:**
 
-- Whether the catalog suits the product, or should grow with other CC BY or
-  CC0 artists. Famous hits aren't an option: they're copyrighted and TikTok
-  mutes the live.
-- Whether creators may add their own tracks (links they confirm they have the
-  rights to), and on which plans.
-- Where the files live in production: a temp directory works (they're fetched
-  again after a restart); a volume or object storage saves the refetch.
+- Which styles suit the channel. The tracks were chosen by license, style and
+  what their publishers say of them; nobody has judged them on a live yet.
+- Whether creators may add their own tracks, confirming they have the rights
+  to them. That would open up music that is free to use but can't be fetched
+  by a server, like modern Brazilian phonk and house from sites that only
+  allow downloads by hand.
 
-**Recommendation:** keep the catalog, turn the DJ on in one real stream first
-and check that TikTok doesn't flag any track, then offer it on every plan.
+**Recommendation:** listen to the list on the character page, turn off the
+styles that don't fit, and check in one real stream that TikTok doesn't flag
+any track. A free license doesn't stop a wrong automatic claim.
 
 ## 16. Whose turn when gifts and chat compete
 

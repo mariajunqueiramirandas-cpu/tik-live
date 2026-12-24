@@ -104,7 +104,7 @@ export class AudioEngine {
   }
 
   /**
-   * Where music and sound effects join the voice (ADR-0024): after the
+   * Where music and sound effects join the voice: after the
    * speech analyser, so they don't move the mouth, and before volume, mute
    * and the broadcast tap.
    */

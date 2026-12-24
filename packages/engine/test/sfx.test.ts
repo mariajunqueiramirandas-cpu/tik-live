@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SOUNDS } from "@tik-live/shared";
 import { playSound, SoundBoard } from "../src/audio/sfx";
-import { FakeAudioContext } from "./music-fakes";
+import { FakeAudioContext } from "./audio-fakes";
 
 function board() {
   const ctx = new FakeAudioContext();

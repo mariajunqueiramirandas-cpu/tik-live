@@ -1,5 +1,5 @@
 /**
- * Just enough of WebAudio for MusicPlayer and SoundBoard smoke tests: nodes
+ * Just enough of WebAudio for the audio tests (EffectsPlayer, SoundBoard, DjDeck): nodes
  * record their connections and scheduled sources, params record automation.
  */
 export class FakeParam {
@@ -164,7 +164,7 @@ export class FakeAudioContext {
   }
 }
 
-/** A manual `every` for MusicPlayer: `tick()` runs the scheduler once. */
+/** A manual `every`: `tick()` runs the function once. */
 export class ManualInterval {
   private fn: (() => void) | null = null;
   readonly every = (fn: () => void): (() => void) => {

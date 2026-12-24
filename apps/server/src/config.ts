@@ -107,11 +107,13 @@ const envSchema = z.object({
   BROADCAST_QUALITY: z.enum(["720p", "1080p"]).default("720p"),
 
   /**
-   * Where the automatic DJ keeps the tracks it fetched (ADR-0045), up to about
-   * 280 MB for the whole catalog. A temporary directory when unset: losing it
-   * only means fetching each track again the first time it plays.
+   * Where the DJ keeps the tracks it fetched (ADR-0054), about 500 MB for the
+   * whole catalog. Give it a folder that survives a deploy: with none, it's a
+   * temporary one, and the music has to be fetched again every time.
    */
   DJ_CACHE_DIR: z.string().optional(),
+  /** Off: the DJ plays only what's already in DJ_CACHE_DIR and fetches nothing (tests). */
+  DJ_FETCH: bool.default(true),
 
   /**
    * The Windows build of the Local Bridge Agent (ADR-0047) the dashboard
@@ -210,5 +212,5 @@ export function loadConfig(source: Record<string, string | undefined> = process.
 
 /** Configuration for tests: in-memory database, no external services. */
 export function testConfig(overrides: Record<string, string> = {}): AppConfig {
-  return loadConfig({ NODE_ENV: "test", DATABASE_URL: "pglite://memory", LOG_LEVEL: "error", ...overrides });
+  return loadConfig({ NODE_ENV: "test", DJ_FETCH: "false", DATABASE_URL: "pglite://memory", LOG_LEVEL: "error", ...overrides });
 }

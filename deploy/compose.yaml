@@ -52,6 +52,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    volumes:
+      # The show's music, fetched once (ADR-0054). In /tmp it would be lost, and use memory, on every deploy.
+      - dj_music:/data/dj
     init: true
     # The app drains on SIGTERM: flushes stores, tells stages to hold, closes sockets.
     stop_grace_period: 25s
@@ -192,3 +195,4 @@ volumes:
   caddy_data: {}
   caddy_config: {}
   db_data: {}
+  dj_music: {}

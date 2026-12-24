@@ -276,16 +276,14 @@ describe("ClaudeHost", () => {
     expect(await collect(host, turn({ kind: "react", items }))).toHaveLength(3);
   });
 
-  it("offers the music tool and plays only scores that parse", async () => {
+  it("offers the music tool and passes on only moods the DJ knows", async () => {
     const played: string[] = [];
-    const score = { title: "Tiny beat", bpm: 120, bars: 1, repeat: 2, swing: 0, parts: [{ instrument: "kick", pattern: "x . . . x . . . x . . . x . . .", volume: 0.9 }] };
-    const broken = { ...score, title: "Broken", parts: [{ instrument: "kick", pattern: "boom boom", volume: 1 }] };
     const captured: Captured = {};
     const host = new ClaudeHost({
       client: fakeClient(["[excited] Here comes a beat! [notes]"], captured, {
         content: [
-          { type: "tool_use", id: "t1", name: "play_music", input: score },
-          { type: "tool_use", id: "t2", name: "play_music", input: broken },
+          { type: "tool_use", id: "t1", name: "play_music", input: { mood: "hype" } },
+          { type: "tool_use", id: "t2", name: "play_music", input: { mood: "sleepy" } },
         ],
       }),
       persona,
@@ -294,9 +292,9 @@ describe("ClaudeHost", () => {
       effort: "low",
     });
     const out = [];
-    for await (const u of host.generate(turn(), new AbortController().signal, { playMusic: (track) => played.push(track.title) })) out.push(u);
+    for await (const u of host.generate(turn(), new AbortController().signal, { playMusic: (mood) => played.push(mood) })) out.push(u);
     expect(out).toEqual([{ text: "Here comes a beat!", emotion: "excited", fx: ["notes"] }]);
-    expect(played).toEqual(["Tiny beat"]);
+    expect(played).toEqual(["hype"]);
     expect((captured.params?.tools as Array<{ name: string }>)[0]?.name).toBe("play_music");
 
     const quiet = new ClaudeHost({

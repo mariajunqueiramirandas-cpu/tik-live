@@ -1,6 +1,6 @@
 # ADR-0045: An automatic DJ with Creative Commons tracks
 
-**Status:** Proposed
+**Status:** Superseded by [ADR-0054](0054-recorded-music-that-cannot-go-silent.md)
 **Date:** 2026-10-20
 **Deciders:** Project owner
 

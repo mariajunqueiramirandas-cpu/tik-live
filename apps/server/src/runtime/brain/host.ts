@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { wellFormedDeep, type Effect, type MusicTrack, type Persona, type SafetySettings } from "@tik-live/shared";
+import { hostPicksMusic, wellFormedDeep, type DjMood, type Effect, type Persona, type SafetySettings } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import { THINKING_OFF_MODELS } from "../safety/gate";
 import type { UsageReport } from "../usage";
@@ -9,8 +9,8 @@ import { asksForMore, effectTags, SentenceSplitter, toUtterance, type Emotion, t
 
 /** Things the host can do besides talking. */
 export interface HostActions {
-  /** The host composed a piece of music (validated). */
-  playMusic?(track: MusicTrack): void;
+  /** The host asked the DJ for another track. */
+  playMusic?(mood: DjMood): void;
   /** The host has more to say on this and would like the floor again ([more], ADR-0051). */
   keepThread?(): void;
 }
@@ -154,7 +154,7 @@ export class ClaudeHost implements HostBrain {
   }
 
   requestOverheadBytes(): number {
-    const music = this.options.persona.sound?.music !== false;
+    const music = hostPicksMusic(this.options.persona);
     return Buffer.byteLength(JSON.stringify({ system: this.system, ...(music ? { tools: [PLAY_MUSIC_TOOL] } : {}) }));
   }
 
@@ -188,7 +188,7 @@ export class ClaudeHost implements HostBrain {
     const { client, model, effort, persona, log } = this.options;
     const thinkingOff = this.options.thinking === "off" && THINKING_OFF_MODELS.has(model);
     // Stable per persona, so the cached prefix (tools, then system) survives across turns.
-    const music = persona.sound?.music !== false;
+    const music = hostPicksMusic(persona);
     const local = new AbortController();
     const abort = () => local.abort();
     signal.addEventListener("abort", abort, { once: true });
@@ -306,13 +306,9 @@ export class ClaudeHost implements HostBrain {
       if (final.stop_reason === "refusal") log?.warn("host turn ended in a refusal");
       for (const block of final.content) {
         if (block.type !== "tool_use" || block.name !== PLAY_MUSIC_TOOL_NAME) continue;
-        if (final.stop_reason === "max_tokens") {
-          log?.warn("the host's music was cut off; not playing it");
-          continue;
-        }
-        const call = readMusicCall(block.input);
-        if (call.ok) actions.playMusic?.(call.track);
-        else log?.warn(`the host wrote music that doesn't parse (${call.error})`);
+        const mood = readMusicCall(block.input);
+        if (mood) actions.playMusic?.(mood);
+        else log?.warn("the host asked for music without saying which mood");
       }
     } catch (err) {
       if (stalled && !signal.aborted) throw new HostStalledError(this.options.stallMs ?? STREAM_STALL_MS);

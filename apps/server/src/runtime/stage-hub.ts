@@ -8,7 +8,6 @@ import {
   type GameScene,
   type GoalView,
   type LiveEvent,
-  type MusicTrack,
   type Look,
   type Segment,
   type Sound,
@@ -16,6 +15,7 @@ import {
   type StageServerPayload,
   type BoostKind,
   type DjStageTrack,
+  type DjSound,
   type DjTrack,
   type Challenge,
   type LeaderBoard,
@@ -70,6 +70,8 @@ interface StagePeer {
    * can't add the start grace to every line.
    */
   lagging: boolean;
+  /** What it last said it hears of the DJ's track. */
+  dj: { id: string; sound: DjSound } | null;
 }
 
 export interface StageHubOptions {
@@ -81,6 +83,11 @@ export interface StageHubOptions {
   log?: Logger;
   now?: () => number;
 }
+
+/** With several stages on air, the show sounds as good as the best of them. */
+const SOUND_ORDER: readonly DjSound[] = ["playing", "loading", "blocked", "ended", "failed"];
+
+export type DjListener = (id: string, sound: DjSound) => void;
 
 export type CueListener = (cue: SpeechCue, at: number) => void;
 
@@ -107,9 +114,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private readonly playing = new Map<string, Playback>();
   private lastSegment: Segment | undefined;
   private lastGame: GameScene | null = null;
-  /** The piece playing now and when it ends, so a stage that reconnects picks it up. */
-  private lastMusic: { track: MusicTrack; endsAt: number } | null = null;
-  /** The DJ's track, when it started and what comes next, so a stage that connects joins it mid-track (ADR-0045). */
+  /** The DJ's track, when it started and what comes next, so a stage that connects joins it mid-track (ADR-0054). */
   private lastDj: { track: DjTrack; startedAt: number; next: DjTrack | undefined } | null = null;
   private lastStats: { viewers: number; likes: number } | undefined;
   /** What's up next and when it was sent, so a stage that connects gets the countdowns from now. */
@@ -133,6 +138,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private statsTimer: ReturnType<typeof setTimeout> | undefined;
   private telemetry: EngineTelemetry | null = null;
   private cueListener: CueListener | null = null;
+  private djListener: DjListener | null = null;
   private readonly now: () => number;
 
   constructor(private readonly options: StageHubOptions) {
@@ -140,7 +146,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   }
 
   attach(peer: Peer, role: StageRole): void {
-    this.peers.set(peer.id, { peer, role, heardAt: this.now(), lagging: false });
+    this.peers.set(peer.id, { peer, role, heardAt: this.now(), lagging: false, dj: null });
     this.sendTo(peer, {
       t: "hello",
       serverTime: this.now(),
@@ -167,8 +173,6 @@ export class StageHub implements SpeechOutput, StageNotifier {
     const challenge = this.replayedChallenge();
     if (challenge) this.sendTo(peer, { t: "challenge", challenge });
     if (this.lastGoals.length) this.sendTo(peer, { t: "goals", goals: this.lastGoals });
-    // A piece that's nearly over isn't worth restarting from the top.
-    if (this.lastMusic && this.lastMusic.endsAt - this.now() > 8_000) this.sendTo(peer, { t: "music", track: this.lastMusic.track });
     if (this.lastDj) {
       const offsetMs = this.now() - this.lastDj.startedAt;
       // Past its end the next track is on its way; nothing to join.
@@ -219,6 +223,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
             error: message.error ?? null,
             at: this.now(),
           };
+          entry.dj = message.dj ?? null;
+          this.hearDj();
         }
         break;
     }
@@ -410,13 +416,20 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.broadcast({ t: "fx", fx, ...(intensity !== undefined ? { intensity } : {}) });
   }
 
-  /** Starts a piece of music (replacing any playing one), or stops it with null. */
-  music(track: MusicTrack | null, endsAt = 0): void {
-    this.lastMusic = track ? { track, endsAt } : null;
-    this.broadcast({ t: "music", track });
+  /** Who to tell what the stages on air hear of the DJ's track. */
+  setDjListener(listener: DjListener | null): void {
+    this.djListener = listener;
   }
 
-  /** The automatic DJ's track (ADR-0045), started at `startedAt` (server clock), or null to fade it out. */
+  private hearDj(): void {
+    const id = this.lastDj?.track.id;
+    if (!id) return;
+    const heard = [...this.peers.values()].flatMap((p) => (p.role !== "preview" && p.dj?.id === id ? [p.dj.sound] : []));
+    const best = SOUND_ORDER.find((sound) => heard.includes(sound));
+    if (best) this.djListener?.(id, best);
+  }
+
+  /** The DJ's track (ADR-0054), started at `startedAt` (server clock), or null to fade it out. */
   dj(track: DjTrack | null, startedAt = this.now(), next?: DjTrack): void {
     this.lastDj = track ? { track, startedAt, next } : null;
     this.broadcast(track ? this.djMessage(track, Math.max(0, this.now() - startedAt), next) : { t: "dj", track: null });

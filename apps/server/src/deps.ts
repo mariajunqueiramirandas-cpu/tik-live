@@ -32,7 +32,7 @@ export interface AppDeps {
   billing: BillingService;
   voices: VoiceCatalog;
   audio: AudioStore;
-  /** The automatic DJ's tracks on disk (ADR-0045). */
+  /** The DJ's tracks on disk (ADR-0054). */
   djCache: DjCache;
   manager: RuntimeManager;
   /** Present when cloud broadcast is on for this server. */
@@ -86,8 +86,8 @@ export async function createDeps(config: AppConfig, database: Database, override
   const djCache = new DjCache({
     dir: config.DJ_CACHE_DIR ?? path.join(tmpdir(), "lantern-dj"),
     ...(overrides.fetch ? { fetch: overrides.fetch } : {}),
+    fetching: config.DJ_FETCH,
     log: createLogger("dj"),
-    now,
   });
   const anthropic = overrides.anthropic !== undefined ? overrides.anthropic : config.aiEnabled ? new Anthropic({ apiKey: config.ANTHROPIC_API_KEY }) : null;
   const broadcasterClient =

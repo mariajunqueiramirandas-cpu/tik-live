@@ -1,7 +1,12 @@
-import { midiToHz, type Instrument } from "@tik-live/shared";
+/** The voices the sound effects are built from. */
+export type Instrument = "lead" | "pluck" | "bell" | "kick" | "snare";
+
+export function midiToHz(midi: number): number {
+  return 440 * 2 ** ((midi - 69) / 12);
+}
 
 /**
- * Synth voices for music and sound effects (ADR-0024): plain WebAudio nodes,
+ * Synth voices for sound effects: plain WebAudio nodes,
  * no samples. A voice is a small node graph scheduled at an absolute time on
  * the audio clock; every node is stopped and disconnected when it ends, so
  * nothing piles up over a long show.
@@ -9,8 +14,6 @@ import { midiToHz, type Instrument } from "@tik-live/shared";
 export interface Voice {
   /** Audio-clock time when the voice is silent and its nodes are released. */
   readonly end: number;
-  /** Fades the voice out quickly from `at` (voice stealing, track changes). */
-  stop(at: number): void;
 }
 
 type Ctx = BaseAudioContext;
@@ -114,15 +117,6 @@ export class Patch implements Voice {
     return this;
   }
 
-  stop(at: number): void {
-    if (at >= this.end) return;
-    const g = this.out.gain;
-    hold(g, at);
-    g.setTargetAtTime(0, at, 0.006);
-    this.end = Math.max(at, this.t) + 0.04;
-    for (const source of this.sources) source.stop(this.end);
-  }
-
   private link<T extends AudioNode>(node: T, to?: AudioNode | AudioParam): T {
     this.nodes.push(node);
     // An AudioParam has a value; a node doesn't.
@@ -140,8 +134,7 @@ export class Patch implements Voice {
 
 /**
  * Plays one note of an instrument at `t` for `dur` seconds (drums ignore
- * `dur`), at `vel` 0..1, into `dest`. Levels are balanced so a full mix sits
- * around -12 dBFS before the music bus.
+ * `dur`), at `vel` 0..1, into `dest`.
  */
 export function voice(ctx: Ctx, dest: AudioNode, instrument: Instrument, midi: number, t: number, dur: number, vel: number): Voice {
   const p = new Patch(ctx, t, dest);
@@ -162,18 +155,6 @@ export function voice(ctx: Ctx, dest: AudioNode, instrument: Instrument, midi: n
       sweep(f.frequency, t, 6000, hz * 1.5, 0.06);
       return p.play(adsr(g, t, 0.4 * vel, 0.003, 0.15, 0, Math.min(off, t + 0.6), 0.05));
     }
-    case "bass": {
-      const f = p.filter("lowpass", hz, 1.5, p.out);
-      p.osc("triangle", hz, f);
-      p.osc("sawtooth", hz, p.gain(0.35, f));
-      sweep(f.frequency, t, hz * 10, hz * 3 + 80, 0.08);
-      return p.play(adsr(g, t, 0.3 * vel, 0.005, 0.25, 0.75, off, 0.04));
-    }
-    case "pad": {
-      const f = p.filter("lowpass", 900 + hz, 0.5, p.out);
-      for (const detune of [-14, 0, 14]) p.osc("sawtooth", hz, f, detune);
-      return p.play(adsr(g, t, 0.11 * vel, Math.min(0.4, dur * 0.5), 1, 1, off, 0.3));
-    }
     case "bell": {
       // Rings longer the longer the note is held.
       const ring = Math.min(0.8, 0.2 + dur * 0.6);
@@ -183,13 +164,6 @@ export function voice(ctx: Ctx, dest: AudioNode, instrument: Instrument, midi: n
       adsr(partial.gain, t, 0.4, 0.002, 0.12, 0, t, 0.12);
       adsr(g, t, 0.3 * vel, 0.002, ring, 0, t + ring * 5, 0.05);
       return p.play(t + ring * 4.5);
-    }
-    case "keys": {
-      const tremolo = p.gain(0.8, p.out);
-      p.osc("sine", 5.5, p.gain(0.2, tremolo.gain));
-      p.osc("sine", hz, tremolo);
-      p.osc("triangle", hz * 2, p.gain(0.15, tremolo));
-      return p.play(adsr(g, t, 0.25 * vel, 0.005, 0.6, 0.35, off, 0.25));
     }
     case "kick": {
       const o = p.osc("sine", 150, p.out);
@@ -207,46 +181,5 @@ export function voice(ctx: Ctx, dest: AudioNode, instrument: Instrument, midi: n
       adsr(body.gain, t, 0.45, 0.001, 0.03, 0, t + 0.3, 0.01);
       return p.play(t + 0.3);
     }
-    case "hat":
-      p.noise(p.filter("highpass", 7500, 0.7, p.out));
-      return p.play(adsr(g, t, 0.25 * vel, 0.001, 0.022, 0, t + 0.12, 0.01));
-    case "clap": {
-      p.noise(p.filter("bandpass", 1100, 1.4, p.out));
-      const peak = vel;
-      g.setValueAtTime(0, t);
-      for (let k = 0; k < 4; k++) {
-        const at = t + k * 0.011;
-        g.setValueAtTime(peak, at);
-        g.setTargetAtTime(0, at + 0.0005, k === 3 ? 0.06 : 0.003);
-      }
-      return p.play(t + 0.45);
-    }
-    case "perc": {
-      sweep(p.osc("sine", hz, p.out).frequency, t, hz * 1.5, hz, 0.008);
-      return p.play(adsr(g, t, 0.5 * vel, 0.001, 0.06, 0, t + 0.35, 0.01));
-    }
-  }
-}
-
-/** Caps how many voices sound at once; the oldest is faded out to make room. */
-export class VoicePool {
-  private readonly voices: Voice[] = [];
-
-  constructor(readonly cap = 24) {}
-
-  get size(): number {
-    return this.voices.length;
-  }
-
-  add(v: Voice, now: number): void {
-    const list = this.voices;
-    for (let i = list.length - 1; i >= 0; i--) if ((list[i] as Voice).end <= now) list.splice(i, 1);
-    while (list.length >= this.cap) list.shift()?.stop(now);
-    list.push(v);
-  }
-
-  stopAll(at: number): void {
-    for (const v of this.voices) v.stop(at);
-    this.voices.length = 0;
   }
 }

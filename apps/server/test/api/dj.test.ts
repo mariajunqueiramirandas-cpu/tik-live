@@ -2,19 +2,24 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DJ_CATALOG, type ChannelDto, type RuntimeSnapshot } from "@tik-live/shared";
+import { DJ_CATALOG, djTrack, type ChannelDto, type RuntimeSnapshot } from "@tik-live/shared";
+import { fakeMp3 } from "../mp3-fixture";
 import { startTestServer, stageKeyFrom, type TestServer } from "../harness";
 
 let server: TestServer;
 let cacheDir: string;
-/** A small stand-in MP3 (an ID3 header and some bytes). */
-const FAKE_MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, ...Array.from({ length: 90 }, (_, i) => i)]);
+const FAKE_MP3 = fakeMp3(40);
 
 beforeAll(async () => {
   // Every catalog track is already on disk, so nothing is fetched from the internet.
   cacheDir = await mkdtemp(path.join(tmpdir(), "dj-api-"));
   await Promise.all(DJ_CATALOG.map((track) => Bun.write(path.join(cacheDir, `${track.id}.mp3`), FAKE_MP3)));
   server = await startTestServer({ env: { DJ_CACHE_DIR: cacheDir } });
+  await new Promise<void>((resolve) => {
+    let left = DJ_CATALOG.length;
+    server.deps.djCache.onChange(() => --left === 0 && resolve());
+    server.deps.djCache.stock(DJ_CATALOG);
+  });
 });
 afterAll(async () => {
   await server.close();
@@ -40,7 +45,7 @@ describe("the automatic DJ", () => {
     expect(part.headers.get("content-range")).toBe(`bytes 10-19/${FAKE_MP3.length}`);
     expect(new Uint8Array(await part.arrayBuffer())).toEqual(FAKE_MP3.slice(10, 20));
 
-    const beyond = await server.api(`/api/stage/${key}/dj/werq`, { headers: { range: "bytes=5000-" } });
+    const beyond = await server.api(`/api/stage/${key}/dj/werq`, { headers: { range: "bytes=9000000-" } });
     expect(beyond.status).toBe(416);
     expect(beyond.headers.get("content-range")).toBe(`bytes */${FAKE_MP3.length}`);
 
@@ -50,7 +55,7 @@ describe("the automatic DJ", () => {
     expect((await server.api("/api/stage/AAAAAAAAAAAAAAAAAAAAAA/dj/werq")).status).toBe(404);
   });
 
-  it("starts when switched on while live, plays to the stage, skips, and stops when switched off", async () => {
+  it("plays by itself from the start, follows the studio, and says what the stage hears", async () => {
     const channel = await newChannel();
     const key = stageKeyFrom(channel.stageUrl);
     const stage = await server.socket(`/ws/stage/${key}?role=program`);
@@ -62,31 +67,39 @@ describe("the automatic DJ", () => {
     const studio = await server.socket(`/ws/studio/${channel.id}`, "dj");
     await studio.next((m) => m.t === "snapshot");
     await server.json(`/api/channels/${channel.id}/start`, { method: "POST", user: "dj" });
-    await stage.next((m) => m.t === "speak");
 
-    // Off by default.
-    studio.send({ v: 1, t: "command", id: "s0", command: { kind: "dj_skip" } });
-    expect(await studio.next((m) => m.t === "ack" && m.id === "s0")).toMatchObject({ ok: false });
-
-    const persona = { ...channel.persona, sound: { music: true, effects: true, dj: true } };
-    expect((await server.json(`/api/channels/${channel.id}`, { method: "PATCH", user: "dj", json: { persona } })).status).toBe(200);
-    const first = await stage.next<{ track: { id: string; url: string; credit: string }; next: string }>((m) => m.t === "dj" && m.track !== null);
+    const playing = (m: any) => m.t === "dj" && m.track !== null;
+    const first = await stage.next<{ track: { id: string; url: string; seconds: number }; next: string }>(playing);
     expect(first.track.url).toBe(`/api/stage/${key}/dj/${first.track.id}`);
-    expect(first.track.credit).toContain("CC BY 4.0");
+    expect(first.track.seconds).toBeCloseTo(40, 0);
     expect(first.next).toStartWith(`/api/stage/${key}/dj/`);
     // The stage can fetch what it was told to play.
     expect((await server.api(first.track.url)).status).toBe(200);
-    const status = await studio.next<{ state: RuntimeSnapshot }>((m) => m.t === "patch" && m.state.dj?.id === first.track.id);
-    expect(status.state.dj).toMatchObject({ artist: "Kevin MacLeod" });
 
-    studio.send({ v: 1, t: "command", id: "s1", command: { kind: "dj_skip" } });
-    expect(await studio.next((m) => m.t === "ack" && m.id === "s1")).toMatchObject({ ok: true });
-    const second = await stage.next<{ track: { url: string } }>((m) => m.t === "dj" && m.track !== null);
+    const report = (id: string, sound: string) => stage.send({ v: 1, t: "telemetry", fps: 60, frameP95: 4, quality: 0, dj: { id, sound } });
+    report(first.track.id, "playing");
+    const status = await studio.next<{ state: RuntimeSnapshot }>((m) => m.t === "patch" && m.state.dj?.sound === "playing");
+    expect(status.state.dj).toMatchObject({ track: { id: first.track.id }, stock: { ready: DJ_CATALOG.length, total: DJ_CATALOG.length, error: null } });
+
+    // A track the stage can't play makes way for the next by itself.
+    report(first.track.id, "failed");
+    const second = await stage.next<{ track: { id: string; url: string } }>(playing);
     expect(second.track.url).toBe(first.next);
 
-    const off = { ...channel.persona, sound: { music: true, effects: true, dj: false } };
-    await server.json(`/api/channels/${channel.id}`, { method: "PATCH", user: "dj", json: { persona: off } });
+    studio.send({ v: 1, t: "command", id: "s1", command: { kind: "dj_skip", mood: "calm" } });
+    expect(await studio.next((m) => m.t === "ack" && m.id === "s1")).toMatchObject({ ok: true });
+    const third = await stage.next<{ track: { id: string } }>(playing);
+    expect(djTrack(third.track.id)?.mood).toBe("calm");
+
+    const save = (sound: object) => server.json(`/api/channels/${channel.id}`, { method: "PATCH", user: "dj", json: { persona: { ...channel.persona, sound } } });
+    expect((await save({ music: true, effects: true, styles: ["beats"] })).status).toBe(200);
+    const fourth = await stage.next<{ track: { id: string } }>(playing);
+    expect(djTrack(fourth.track.id)?.style).toBe("beats");
+
+    await save({ music: true, effects: true, dj: false });
     await stage.next((m) => m.t === "dj" && m.track === null);
+    studio.send({ v: 1, t: "command", id: "s2", command: { kind: "dj_skip" } });
+    expect(await studio.next((m) => m.t === "ack" && m.id === "s2")).toMatchObject({ ok: false });
 
     await server.json(`/api/channels/${channel.id}/stop`, { method: "POST", user: "dj" });
     stage.close();
