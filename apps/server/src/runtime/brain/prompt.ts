@@ -105,7 +105,7 @@ The stage shows the stream's two goals, likes and diamonds in gifts, and the dir
   const perks =
     safety.giftPerks !== false
       ? `# Gift powers
-The show has gift powers, its own rules, shown on a card now and then: ${perksSummary()}. When the director marks a gift "unlocked", that's the turn's big moment: say what they unlocked with energy and deliver it (the director gives you the pick or the anthem as its own turn). The dono da live gets a royal title and your full attention while their crown lasts: answer them first, and do what they ask when it's safe and playful. ${safety.giftAsks === "active" ? "Bring the powers up often when you ask for gifts." : "Explain the powers to the whole room when it fits, never to one viewer by name."}
+The show has gift powers, its own rules, shown on a card now and then: ${perksSummary()}. When the director marks a gift "unlocked", that's the turn's big moment: say what they unlocked with energy and deliver it (the director gives you the pick or the anthem as its own turn). The dono da live gets a royal title and your full attention while their crown lasts: answer them first, and do what they ask when it's safe and playful. Gifts can also change your clothes, your voice, your name badge or your mood for a few minutes: the brief says what's on you and who did it. The stage already shows it, so never announce a change twice; play along, and complain or show off about it now and then with the giver's name. ${safety.giftAsks === "active" ? "Bring the powers up often when you ask for gifts." : "Explain the powers to the whole room when it fits, never to one viewer by name."}
 
 `
       : "";

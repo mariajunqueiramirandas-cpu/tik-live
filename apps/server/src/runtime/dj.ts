@@ -169,7 +169,7 @@ export class Dj {
     const wanted = mood ?? this.options.mood?.() ?? "groove";
     // What was announced as next plays next, unless the show changed since.
     const planned = this.upcoming && this.playable(this.upcoming) && this.rested(this.upcoming) && FITS[wanted].includes(this.upcoming.mood) ? this.upcoming : null;
-    const track = planned ?? this.draw(wanted);
+    const track = planned ?? this.draw(wanted, mood ? 1 : MOOD_MIN);
     if (!track) return this.halt();
     this.cancel?.();
     const startedAt = this.now();
@@ -191,8 +191,8 @@ export class Dj {
     return this.now() >= (this.benched.get(track.id) ?? 0);
   }
 
-  /** A track that fits the mood, one of those not played for longest. The one that's on only when there's no other. */
-  private draw(mood: DjMood): DjTrack | null {
+  /** A track that fits the mood, one of those not played for longest. The one that's on only when there's no other. `enough`: with fewer fitting, any will do. */
+  private draw(mood: DjMood, enough = MOOD_MIN): DjTrack | null {
     const stocked = this.tracks.filter((t) => this.playable(t));
     if (!stocked.length) return null;
     const rested = stocked.filter((t) => this.rested(t));
@@ -200,7 +200,7 @@ export class Dj {
     const on = this.current?.track.id;
     const others = ready.length > 1 ? ready.filter((t) => t.id !== on) : ready;
     const fitting = others.filter((t) => FITS[mood].includes(t.mood));
-    const pool = fitting.length >= Math.min(MOOD_MIN, others.length) ? fitting : others;
+    const pool = fitting.length >= Math.min(enough, others.length) ? fitting : others;
     const oldest = Math.min(...pool.map((t) => this.played.get(t.id) ?? 0));
     const candidates = pool.filter((t) => (this.played.get(t.id) ?? 0) === oldest);
     return candidates[Math.min(candidates.length - 1, Math.floor(this.random() * candidates.length))] as DjTrack;

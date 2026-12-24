@@ -51,6 +51,7 @@ import {
   type Canvas2D,
 } from "./kit";
 import { measureWith, TextSprite, truncate } from "./sprites";
+import { PLAQUE_LEFT } from "./powers";
 
 /**
  * The stage's calm edges (ADR-0049): what stays on screen, small and
@@ -109,7 +110,10 @@ const TITLE = { size: 42, minSize: 28, maxWidth: HUD.right - HUD.margin - 48, he
 export class Chrome {
   readonly title: TextSprite;
   readonly badge: TextSprite;
+  /** The segment's title, and what goes over it while a gift has the show's name (ADR-0054), on gold. */
   private titleText = "";
+  private takenBy: string | null = null;
+  private narrow = false;
   private badgeText = "";
   constructor(gl: Gl) {
     this.title = new TextSprite(gl);
@@ -125,6 +129,21 @@ export class Chrome {
   setTitle(text: string, scale: number): void {
     if (text === this.titleText) return;
     this.titleText = text;
+    if (this.takenBy === null) this.slide(scale);
+  }
+
+  /** The show carries a gifter's name (or null: the segment's title again). `narrow` leaves room for the legends' plaque. */
+  takeTitle(text: string | null, narrow: boolean, scale: number): void {
+    if (text === this.takenBy && narrow === this.narrow) return;
+    const changed = text !== this.takenBy;
+    this.takenBy = text;
+    this.narrow = narrow;
+    if (changed) this.slide(scale);
+    else if (this.titleText) this.paintTitle(scale);
+  }
+
+  private slide(scale: number): void {
+    if (!this.takenBy && !this.titleText) return;
     this.paintTitle(scale);
     this.title.opacity.snap(0);
     this.title.opacity.target = 1;
@@ -138,7 +157,7 @@ export class Chrome {
   }
 
   repaint(scale: number): void {
-    if (this.titleText) this.paintTitle(scale);
+    if (this.titleText || this.takenBy) this.paintTitle(scale);
     if (this.badgeText) this.paintBadge(scale);
   }
 
@@ -148,13 +167,13 @@ export class Chrome {
   }
 
   private paintTitle(scale: number): void {
-    const text = shrinkToFit(this.titleText, fat, TITLE.size, TITLE.minSize, TITLE.maxWidth);
+    const text = shrinkToFit(this.takenBy ?? this.titleText, fat, TITLE.size, TITLE.minSize, this.narrow ? PLAQUE_LEFT - LEFT - 52 : TITLE.maxWidth);
     const width = measureWith(text.font)(text.text) + 44;
     const height = TITLE.height;
     place(this.title, LEFT - 6, HUD.titleTop - 2);
     paintPanel(this.title, width, height, scale, (ctx) => {
       askew(ctx, width, height, -0.7);
-      paper(ctx, 0, 0, width, height, WHITE, { seed: 11 });
+      paper(ctx, 0, 0, width, height, this.takenBy ? goldLeaf(ctx, 0, 0, width, height) : WHITE, { seed: 11 });
       ctx.font = text.font;
       ctx.fillStyle = BLACK;
       ctx.fillText(text.text, 22, height / 2 + text.size * 0.38);
@@ -1017,7 +1036,7 @@ export function toastSlots(top: number, floor: number): number {
   return Math.max(0, Math.min(3, Math.floor((floor - top + TOAST.gap) / (TOAST.height + TOAST.gap))));
 }
 
-const TOAST_MARKS: Record<AlertKind, Mark> = { gift: diamond, follow: plus, share, level: star, crown, perk: diamond, raffle: sparkle };
+const TOAST_MARKS: Record<AlertKind, Mark> = { gift: diamond, follow: plus, share, level: star, crown, perk: diamond, raffle: sparkle, back: star };
 
 /**
  * Alerts as name cards, right of the character, newest on top: the
@@ -1126,6 +1145,7 @@ const TOAST_INKS: Record<AlertKind, readonly [string, string]> = {
   share: [GREEN, BLACK],
   level: [ORANGE, BLACK],
   raffle: [GREEN, BLACK],
+  back: [ORANGE, BLACK],
 };
 
 // ---- the "dono da live" ------------------------------------------------------------
@@ -1195,6 +1215,11 @@ export class BossBadge {
     this.top.step(dt);
     place(this.sprite, LEFT, this.top.value);
     this.sprite.update(dt, now);
+  }
+
+  /** Where the badge ends, or `below` itself while nobody reigns. */
+  bottom(below: number): number {
+    return this.name ? this.topFor(below) + BOSS.height : below;
   }
 
   repaint(scale: number): void {

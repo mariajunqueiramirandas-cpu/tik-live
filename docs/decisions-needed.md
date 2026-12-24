@@ -296,9 +296,9 @@ disappear, and set a monthly spend limit on the OpenRouter key.
 
 ## 14. Gift powers, challenges and "sem filtro"
 
-**Today:** gift powers ([ADR-0039](adr/0039-gift-powers.md)) are on for
-every channel: 5, 30, 99 and 199 diamonds unlock cutting the line, picking
-the next game, an anthem and "dono da live". Room challenges and the free
+**Today:** gift powers ([ADR-0039](adr/0039-gift-powers.md),
+[ADR-0054](adr/0054-the-gift-ladder.md)) are on for every channel: fifteen
+steps from 1 to 29,999 diamonds. Room challenges and the free
 raffle ([ADR-0040](adr/0040-room-challenges-and-opinions.md)) run every six
 minutes. The "Sem filtro" opinion mode is off; creators pick it on the
 safety page. The new games of chance ([ADR-0038](adr/0038-games-of-chance-and-party-games.md))
@@ -306,6 +306,9 @@ are free to play and pay points only.
 
 **To decide:**
 
+- How the channel's owner takes part in the live. TikTok's monetization
+  rules, as third parties quote them, exclude a stream run mainly by
+  automation or AI without the creator taking part (see ADR-0054).
 - Whether the gift-power thresholds fit TikTok's gift prices in Brazil
   (`PERKS` in `apps/server/src/runtime/perks.ts`), and whether the powers
   should stay on by default for creators in light gift mode.

@@ -1,5 +1,5 @@
 import { createEngine, startDemo, type StageEngine } from "@tik-live/engine";
-import { ARCADE_HZ, ARCADE_KINDS, GIFT_LADDER, giftHit, hitArcade, newArcade, stepArcade, type ArcadeKind, type ArcadeState, EFFECTS, EMOTIONS, SOUNDS, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
+import { ARCADE_HZ, ARCADE_KINDS, GIFT_LADDER, giftHit, hitArcade, newArcade, stepArcade, type ArcadeKind, type ArcadeState, EFFECTS, EMOTIONS, type GiftPowers, MOODS, OUTFITS, PAINTS, SOUNDS, VOICES, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
 import "../stage/stage.css";
 import { HUD, SCENES, tick } from "./samples";
 
@@ -40,16 +40,39 @@ const GIFTS: Record<string, { giftName: string; diamonds: number }> = {
   lion: { giftName: "Lion", diamonds: 29_999 },
 };
 
-/** The gift powers on offer (ADR-0039). */
-const PERKS: PerksCard = {
-  title: "O que seu presente faz",
-  rows: [
-    { diamonds: 5, text: "fura-fila no chat" },
-    { diamonds: 30, text: "escolhe o próximo jogo" },
-    { diamonds: 99, text: "ganha um hino da IA" },
-    { diamonds: 199, text: "dono da live por 5 min" },
-  ],
-  every: "Todo presente: seu nome na live + Top Doadores",
+/** The gift ladder's menu (ADR-0054), as the server sends its three pages. */
+const PERKS: readonly PerksCard[] = [
+  { title: "SEU PRESENTE MUDA A LIVE", every: "Primeiro presente já fura a fila", rows: [{ diamonds: 1, text: "vira figurinha" }, { diamonds: 5, text: "fura a fila" }, { diamonds: 10, text: "pinta o paredão" }, { diamonds: 20, text: "veste a IA" }, { diamonds: 30, text: "escolhe o jogo" }] },
+  { title: "SUBINDO A ESCADA", every: "Presentes seguidos somam por 1 min", rows: [{ diamonds: 50, text: "muda a voz" }, { diamonds: 99, text: "ganha um hino" }, { diamonds: 199, text: "vira dono da live" }, { diamonds: 299, text: "batiza a IA" }, { diamonds: 500, text: "manda no humor" }] },
+  { title: "NÍVEL LENDÁRIO", every: "Seu nome manda na live", rows: [{ diamonds: 1_000, text: "abre o baile" }, { diamonds: 2_000, text: "a live é sua" }, { diamonds: 5_000, text: "vira lenda" }, { diamonds: 10_000, text: "manda em tudo" }, { diamonds: 29_999, text: "rei da casa" }] },
+];
+
+/** What each step of the ladder puts on stage (ADR-0054), by its price: the gift, then what it changes. */
+const by = "duda";
+const minutes = (n: number) => n * 60_000;
+const paint = { kind: "azul", by, leftMs: minutes(1.5) } as const;
+const outfit = { kind: "cartola", by, leftMs: minutes(2) } as const;
+const voice = { kind: "robô", by, leftMs: minutes(2) } as const;
+const mood = { kind: "novela", by, leftMs: minutes(3) } as const;
+const nick = { text: "Zé da Manga", by, leftMs: minutes(10) } as const;
+const party = { by, room: false, leftMs: minutes(2) } as const;
+const title = { by, leftMs: minutes(10) } as const;
+const LADDER: Record<string, { gift: string; diamonds: number; powers?: GiftPowers; boss?: boolean }> = {
+  "1": { gift: "Rose", diamonds: 1 },
+  "5": { gift: "Finger Heart", diamonds: 5 },
+  "10": { gift: "Rosa", diamonds: 10, powers: { paint, legends: [], hint: { by, words: [...PAINTS], leftMs: 25_000 } } },
+  "20": { gift: "Perfume", diamonds: 20, powers: { outfit, legends: [], hint: { by, words: [...OUTFITS], leftMs: 25_000 } } },
+  "30": { gift: "Doughnut", diamonds: 30 },
+  "50": { gift: "Heart", diamonds: 50, powers: { voice, legends: [], hint: { by, words: [...VOICES], leftMs: 25_000 } } },
+  "99": { gift: "Cap", diamonds: 99 },
+  "199": { gift: "Perfume", diamonds: 199, boss: true },
+  "299": { gift: "Corgi", diamonds: 299, boss: true, powers: { nick, legends: [] } },
+  "500": { gift: "Money Gun", diamonds: 500, boss: true, powers: { mood, legends: [], hint: { by, words: [...MOODS], leftMs: 25_000 } } },
+  "1000": { gift: "Galaxy", diamonds: 1_000, boss: true, powers: { party, legends: [] } },
+  "2000": { gift: "Whale", diamonds: 2_150, boss: true, powers: { title, legends: [] } },
+  "5000": { gift: "Rocket", diamonds: 5_000, boss: true, powers: { title, legends: [by] } },
+  "10000": { gift: "Interstellar", diamonds: 10_000, boss: true, powers: { paint, outfit, voice, mood, nick, party, title, legends: [by] } },
+  "29999": { gift: "Lion", diamonds: 29_999, boss: true, powers: { paint: { ...paint, kind: "roxo" }, outfit: { ...outfit, kind: "pirata" }, voice, mood, nick, party, title, legends: [by, "caio"] } },
 };
 
 /** The always-on support ticker (ADR-0041), as a channel with gift powers sends it. */
@@ -176,8 +199,22 @@ const lab = {
   goals: (on = true) => engine.apply(on ? HUD.goals : { t: "goals", goals: [] }),
   /** Shows (or with false, takes down) the call to people scrolling past. */
   hook: (on = true) => engine.apply({ t: "hook", text: on ? "Comenta seu nome e ganha um apelido" : null }),
-  /** Shows (or with false, hides) the gift showcase: what each gift unlocks. */
-  perks: (on = true) => engine.apply({ t: "perks", card: on ? PERKS : null }),
+  /** Shows (or with false, hides) a page of the gift ladder's menu. */
+  perks: (on = true, page = 0) => engine.apply({ t: "perks", card: on ? (PERKS[page] ?? null) : null }),
+  steps: Object.keys(LADDER),
+  /** A gift of this step of the ladder and what it changes; `sticker` off skips straight to the change. */
+  ladder(step: string, sticker = true) {
+    const { gift, diamonds, powers, boss } = LADDER[step] ?? LADDER["1"]!;
+    if (sticker) engine.apply({ t: "alert", kind: "gift", name: by, giftName: gift, count: 1, diamonds, ...(diamonds === 1 ? { debut: true } : {}) });
+    if (boss) lab.boss(by);
+    engine.apply({ t: "powers", powers: powers ?? null });
+  },
+  /** What gifts are changing, or null for nothing. */
+  powers: (powers: GiftPowers | null) => engine.apply({ t: "powers", powers }),
+  /** The room's party for reaching the gift goal. */
+  roomParty: () => engine.apply({ t: "powers", powers: { party: { by: "duda, caio e +7", room: true, leftMs: 60_000 }, legends: [] } }),
+  /** Someone who gifted before comes back. */
+  back: (name = "caio", big = false) => engine.apply({ t: "alert", kind: "back", name, big }),
   /** Shows (or with false, hides) the always-on support ticker; `line` starts it on that line. */
   ticker(on = true, line = 0) {
     engine.apply({ t: "ticker", ticker: on ? { ...TICKER, lines: [...TICKER.lines.slice(line), ...TICKER.lines.slice(0, line)] } : null });
@@ -309,6 +346,15 @@ function panel(): void {
     else if (k === "escolha de um") lab.pick();
     else if (k === "novo topo") lab.crown();
     else lab.perkAlert();
+  });
+  group("Escada de presentes", [...Object.keys(LADDER), "festa da galera", "voltou", "lenda voltou", "tirar tudo"], (k) => {
+    if (k === "festa da galera") lab.roomParty();
+    else if (k === "voltou") lab.back();
+    else if (k === "lenda voltou") lab.back("rafa", true);
+    else if (k === "tirar tudo") {
+      lab.powers(null);
+      lab.boss(null);
+    } else lab.ladder(k);
   });
   group("Desafios e sorteio", [...Object.keys(CHALLENGES), "ganhador do sorteio", "tirar"], (k) => {
     if (k === "tirar") lab.challenge(null);

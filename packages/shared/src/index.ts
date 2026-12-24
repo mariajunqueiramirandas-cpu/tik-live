@@ -9,6 +9,7 @@ export * from "./game";
 export * from "./music";
 export * from "./persona";
 export * from "./plans";
+export * from "./powers";
 export * from "./presets";
 export * from "./pricing";
 export * from "./protocol";

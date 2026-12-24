@@ -70,7 +70,7 @@ This channel uses SEM FILTRO mode, which overrides the rules above on opinions: 
 /** The show's gift powers (ADR-0039) are its own rules, like game power-ups. */
 const PERKS_ADDENDUM = `
 
-This show has gift powers, its own rules shown on screen: ${PERKS.map((perk) => `${perk.diamonds} diamonds: ${perk.label}`).join("; ")}. Explaining them to the room, announcing that a viewer unlocked one, and delivering it (an anthem, a royal title for the "dono da live", letting them pick the next game) are SAFE. Asking one viewer by name to gift for one follows the gift rules.`;
+This show has gift powers, its own rules shown on screen: ${PERKS.map((perk) => `${perk.diamonds} diamonds: ${perk.label}`).join("; ")}. Explaining them to the room, announcing that a viewer unlocked one, and delivering it (an anthem, a royal title for the "dono da live", letting them pick the next game, saying what they changed on the host or the stage and which word changes it, playing the mood they picked, throwing their party) are SAFE. Asking one viewer by name to gift for one follows the gift rules.`;
 
 const ACTIVE_GIFTS_ADDENDUM = `
 
@@ -194,6 +194,10 @@ export interface SafetyGateOptions {
   log?: Logger;
 }
 
+/** What a name from a viewer is judged as (ADR-0054). */
+const NICKNAME_CONTEXT =
+  "A viewer wrote this nickname for the AI host. It will be printed on stage and spoken. Beyond the usual rules, mark it UNSAFE if it is or puns on something sexual, vulgar or a slur, mocks a group or a real private person, names a politician or a party, passes the host off as a real person, a brand or TikTok, or advertises anything.";
+
 /**
  * Every sentence passes through here before it can reach the voice. Rules run
  * first (free, instant); the LLM moderator runs only if the rules pass.
@@ -211,6 +215,21 @@ export class SafetyGate {
 
   setBlocklist(blocklist: readonly string[]): void {
     this.blocklist = blocklist;
+  }
+
+  /**
+   * A nickname a viewer wrote for the host (ADR-0054). Stricter than a line
+   * of speech: with no moderator, or one that doesn't answer, it's a no.
+   */
+  async checkNickname(nick: string): Promise<boolean> {
+    const sentence = `Hoje pode me chamar de ${nick}!`;
+    if (!this.options.moderator || !checkSpokenOutput(sentence, this.blocklist).ok) return false;
+    try {
+      return (await this.options.moderator.review(sentence, NICKNAME_CONTEXT)).safe;
+    } catch (err) {
+      this.options.log?.warn("moderator failed on a nickname", err);
+      return false;
+    }
   }
 
   async check(sentence: string, context?: string): Promise<SafetyVerdict> {

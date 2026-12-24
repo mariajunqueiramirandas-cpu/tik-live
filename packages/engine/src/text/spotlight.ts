@@ -357,7 +357,7 @@ export class GiftShowcase {
         ctx.fillStyle = best ? goldLeaf(ctx, 0, 0, w, h) : i === 0 ? WHITE : i === 1 ? YELLOW : ORANGE;
         ctx.fillRect(0, 0, w, h);
         const price = formatCount(row.diamonds);
-        const f = fat(42);
+        const f = shrinkToFit(price, fat, 42, 26, w - 44).font;
         ctx.font = f;
         ctx.fillStyle = BLACK;
         const pw = measureWith(f)(price);

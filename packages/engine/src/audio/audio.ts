@@ -1,3 +1,5 @@
+import type { VoiceEffect } from "@tik-live/shared";
+import { VOICE_RATE, voiceChain } from "./voice-fx";
 import { syllableEnvelope, type Envelope, type MouthShape } from "./envelope";
 
 /**
@@ -55,6 +57,8 @@ export class AudioEngine {
   private readonly fetcher: (url: string) => Promise<Response>;
   private muted: boolean;
   private volume = 1;
+  /** A gift's effect on the voice (ADR-0054): from the next line on. */
+  private effect: VoiceEffect | null = null;
   private readonly stateListeners = new Set<(state: AudioState) => void>();
 
   constructor(private readonly options: AudioEngineOptions = {}) {
@@ -86,6 +90,11 @@ export class AudioEngine {
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.applyGain();
+  }
+
+  /** Puts an effect on the voice from the next line on, or takes it off with null. */
+  setVoiceEffect(effect: VoiceEffect | null): void {
+    this.effect = effect;
   }
 
   setVolume(volume: number): void {
@@ -150,6 +159,7 @@ export class AudioEngine {
       this.source = null;
     }
     this.envelope = null;
+    // Also takes the line's effect down.
     this.resolveCurrent?.();
     this.resolveCurrent = null;
   }
@@ -284,12 +294,19 @@ export class AudioEngine {
   private playBuffer(ctx: AudioContext, buffer: AudioBuffer, token: number): PlaybackHandle {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.analyser!);
+    const { effect } = this;
+    const rate = effect ? VOICE_RATE[effect] : 1;
+    source.playbackRate.value = rate;
+    const duration = buffer.duration / rate;
+    const chain = effect ? voiceChain(ctx, effect, this.analyser!) : null;
+    source.connect(chain?.input ?? this.analyser!);
     this.source = source;
     const done = new Promise<void>((resolve) => {
       const finish = () => {
         clearTimeout(watchdog);
         source.onended = null;
+        // An echo rings out after the line.
+        if (chain) setTimeout(() => chain.dispose(), chain.tail * 1000);
         if (this.source === source) {
           try {
             source.stop();
@@ -306,11 +323,11 @@ export class AudioEngine {
       source.onended = finish;
       // If the audio clock stalls (the context got suspended), `onended` never
       // fires: without this the stage would hang on this line for good.
-      const watchdog = setTimeout(finish, buffer.duration * 1000 + END_SLACK_MS);
+      const watchdog = setTimeout(finish, duration * 1000 + END_SLACK_MS);
     });
     // A hair of lead time keeps the start sample-accurate and glitch-free.
     source.start(ctx.currentTime + 0.02);
-    return { done, duration: buffer.duration, stop: () => this.stopIf(token) };
+    return { done, duration, stop: () => this.stopIf(token) };
   }
 
   private playEnvelope(text: string, durationMs: number, token: number): PlaybackHandle {

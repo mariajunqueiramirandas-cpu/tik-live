@@ -153,7 +153,7 @@ describe("Dj", () => {
   });
 
   it("switches at once when asked, to the mood asked for", () => {
-    const { dj, sent } = setup([...tracks(6), ...tracks(4, "hype")]);
+    const { dj, sent } = setup([...tracks(6), ...tracks(2, "hype")]);
     expect(dj.skip()).toBeNull();
     dj.start();
     dj.start(); // already running: nothing new

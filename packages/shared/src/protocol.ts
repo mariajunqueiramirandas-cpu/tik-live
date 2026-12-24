@@ -6,6 +6,7 @@ import { injectEventSchema } from "./events";
 import { BOOST_KINDS, gameConfigSchema, gameSceneSchema, type GameStatus, type LoopRankingStatus, type SegmentGame } from "./game";
 import { DJ_MOODS, DJ_SOUND, djStageTrackSchema, type DjStatus } from "./dj";
 import { SOUNDS } from "./music";
+import { giftPowersSchema } from "./powers";
 import { effectSchema, emotionSchema, lookSchema } from "./persona";
 
 /**
@@ -72,7 +73,7 @@ export type PerksCard = z.infer<typeof perksCardSchema>;
  * the stage takes turns showing on its own. A `gift` line with `diamonds`
  * is a gift power, shown with its price.
  */
-export const TICKER_MAX = 12;
+export const TICKER_MAX = 20;
 export const tickerSchema = z.object({
   title: z.string().max(24),
   lines: z
@@ -120,7 +121,7 @@ export const goalViewSchema = z.object({
 });
 export type GoalView = z.infer<typeof goalViewSchema>;
 
-export const ALERT_KINDS = ["gift", "follow", "share", "level", "crown", "perk", "raffle"] as const;
+export const ALERT_KINDS = ["gift", "follow", "share", "level", "crown", "perk", "raffle", "back"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export const stageServerMessageSchema = z.discriminatedUnion("t", [
@@ -154,7 +155,8 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
     /**
      * "level": a viewer just reached a new fan level (ADR-0037). "crown": a
      * viewer just took first place among the gifters; "perk": a gift unlocked
-     * a gift power (ADR-0039); "raffle": a viewer won the raffle (ADR-0040).
+     * a gift power (ADR-0039); "raffle": a viewer won the raffle (ADR-0040);
+     * "back": someone who gifted on an earlier stream just came in (ADR-0054).
      */
     kind: z.enum(ALERT_KINDS),
     name: z.string(),
@@ -165,6 +167,10 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
     level: z.number().int().min(1).optional(),
     /** The power unlocked, for "perk" ("Dono da live"). */
     perk: z.string().max(40).optional(),
+    /** For "gift": the first gift this viewer ever sent here. */
+    debut: z.boolean().optional(),
+    /** For "back": one of the show's biggest supporters, who gets a bigger entrance. */
+    big: z.boolean().optional(),
   }),
   z.object({ v, t: z.literal("segment"), title: z.string() }),
   z.object({ v, t: z.literal("stats"), viewers: z.number(), likes: z.number() }),
@@ -228,6 +234,8 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("ticker"), ticker: tickerSchema.nullable() }),
   /** Who's the "dono da live" right now and for how much longer (relative to receipt), or null when nobody is (ADR-0039). */
   z.object({ v, t: z.literal("boss"), boss: z.object({ name: z.string().max(40), leftMs: z.number().min(0) }).nullable() }),
+  /** What gifts are changing on the show right now, or null for nothing (ADR-0054). */
+  z.object({ v, t: z.literal("powers"), powers: giftPowersSchema.nullable() }),
   /** A challenge for the whole room or a raffle, with its live count, or null to take it down (ADR-0040). */
   z.object({ v, t: z.literal("challenge"), challenge: challengeSchema.nullable() }),
   /** A big call to people scrolling past, under the character for a few seconds, or null to take it down (ADR-0037). */

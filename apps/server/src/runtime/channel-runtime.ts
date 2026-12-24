@@ -284,6 +284,7 @@ export class ChannelRuntime {
       ...(lastStream ? { lastStream } : {}),
       giftAsks: () => this.channel.safety.giftAsks ?? "light",
       giftPerks: () => this.channel.safety.giftPerks !== false,
+      reviewNick: (nick) => this.gate.checkNickname(nick),
       giftsFirst: () => (this.channel.safety.giftFloor ?? "first") === "first",
       log: this.log,
       now: this.now,
