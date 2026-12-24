@@ -74,6 +74,27 @@ test("captions and alerts appear when the host speaks and gifts arrive", async (
   expect(gold, "the rose's sticker, printed on yellow").toBeGreaterThan(20);
 });
 
+test("the AI notice stays readable at rest, in a game and during a big gift", async ({ page }) => {
+  // White letters on the dark wall, under the title at the left edge.
+  const letters = async () => {
+    let n = 0;
+    for (let y = 172; y <= 204; y += 2) for (let x = 50; x <= 200; x += 4) if (brightness(await probe(page, x, y)) > 620) n++;
+    return n;
+  };
+  await page.evaluate(() => (window as any).__lab.frame(2));
+  expect(await letters(), "at rest").toBeGreaterThan(60);
+  await page.evaluate(() => {
+    (window as any).__lab.scene("trivia");
+    (window as any).__lab.frame(5);
+  });
+  expect(await letters(), "in a game").toBeGreaterThan(60);
+  await page.evaluate(() => {
+    (window as any).__lab.gift("galaxy");
+    (window as any).__lab.frame(6.5);
+  });
+  expect(await letters(), "under a big gift").toBeGreaterThan(60);
+});
+
 test("up next and the rankings show under the badge, and leave when emptied", async ({ page }) => {
   // The panel's top-left corner area, clear of the orb and the alerts.
   const lit = async () => {
