@@ -31,6 +31,7 @@ export function powerRows(powers: GiftPowers | null, now: number): PowerRow[] {
   const add = (held: { by: string; leftMs: number } | undefined, tag: string, ink: string, letters = BLACK) => {
     if (held) rows.push({ tag: tag.toUpperCase(), ink, letters, by: held.by, until: now + held.leftMs / 1000 });
   };
+  add(powers.fan, "ídolo", YELLOW);
   add(powers.nick, "nome", WHITE);
   add(powers.mood, powers.mood?.kind ?? "", PINK);
   add(powers.voice, powers.voice?.kind ?? "", SKY);
@@ -63,7 +64,7 @@ export function hintPages(words: readonly string[], width: number, measure: (tex
 
 /**
  * Who changed what (ADR-0054): one line per change, left of the host under
- * the "dono da live", each with what it is, who gave it and how long it has
+ * the king's sheet, each with what it is, who gave it and how long it has
  * left. Right after a gift, the words its giver can type to change it.
  */
 export class PowerCard {

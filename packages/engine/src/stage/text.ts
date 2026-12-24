@@ -1,5 +1,5 @@
 import type { GiftPowers, LeaderBoard, LeaderRow } from "@tik-live/shared";
-import { Alerts, BossBadge, Chrome, giftCameIn, GoalPanel, LeaderCard, SupportTicker, toastSlots, UpNext, type NextPlacement } from "../text/hud";
+import { Alerts, Chrome, giftCameIn, GoalPanel, LeaderCard, SupportTicker, toastSlots, UpNext, type NextPlacement } from "../text/hud";
 import { HUD } from "../text/kit";
 import { ChallengeBanner, GiftShowcase, HookBanner, MomentStage, SupportBanner } from "../text/spotlight";
 import { LegendPlaque, PowerCard, poweredTitle } from "../text/powers";
@@ -20,7 +20,7 @@ function podiumKey(rows: readonly LeaderRow[]): string {
 /**
  * The HUD (ADR-0049), always on top. Calm edges: the title and the AI
  * badge, the kings left of the character, the goals, the support line and
- * the name cards right of it, the "dono da live". A busy center: the
+ * the name cards right of it. A busy center: the
  * moment stage under the character, where a challenge, a call to
  * passers-by, how to support the show, the gift showcase, a goal almost
  * reached or a ranking's top three take turns, and up next rests when
@@ -35,7 +35,6 @@ export class TextLayer implements Layer {
   readonly card: LeaderCard;
   readonly goals: GoalPanel;
   readonly hook: HookBanner;
-  readonly boss: BossBadge;
   readonly challenge: ChallengeBanner;
   readonly ticker: SupportTicker;
   readonly showcase: GiftShowcase;
@@ -52,7 +51,6 @@ export class TextLayer implements Layer {
     this.card = new LeaderCard(ctx.gl);
     this.goals = new GoalPanel(ctx.gl);
     this.hook = new HookBanner(ctx.gl);
-    this.boss = new BossBadge(ctx.gl);
     this.challenge = new ChallengeBanner(ctx.gl);
     this.ticker = new SupportTicker(ctx.gl);
     this.showcase = new GiftShowcase(ctx.gl);
@@ -126,9 +124,7 @@ export class TextLayer implements Layer {
     this.ticker.update(dt, f.t, this.goals.bottom(), compact, nameCard, f.scale);
     const top = (compact ? this.goals.bottom() : this.ticker.bottom(this.goals.bottom())) + HUD.gap;
     this.alerts.update(dt, f.t, top, toastSlots(top, compact ? HUD.boardTop : ALERTS_FLOOR), compact, f.scale);
-    const kings = this.card.bottom(this.upNext.columnHeight);
-    this.boss.update(dt, f.t, kings, f.game, f.scale);
-    this.powers.update(dt, f.t, this.boss.bottom(kings), f.game, f.scale);
+    this.powers.update(dt, f.t, this.card.bottom(this.upNext.columnHeight), f.game, f.scale);
     this.plaque.update(dt, f.t, f.scale);
   }
 
@@ -146,7 +142,6 @@ export class TextLayer implements Layer {
     ctx.drawSprite(this.hook.sprite);
     ctx.drawSprite(this.challenge.sprite);
     ctx.drawSprite(this.challenge.timer);
-    ctx.drawSprite(this.boss.sprite);
     ctx.drawSprite(this.powers.sprite);
     ctx.drawSprite(this.plaque.sprite);
     // The disclosure badge is a legal requirement: it's drawn last but one and never hidden.
@@ -164,7 +159,6 @@ export class TextLayer implements Layer {
     this.card.repaint(scale);
     this.goals.repaint(scale);
     this.hook.repaint(scale);
-    this.boss.repaint(scale);
     this.powers.repaint(scale);
     this.plaque.repaint(scale);
     this.challenge.repaint(scale);

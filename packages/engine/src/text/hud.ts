@@ -1,4 +1,4 @@
-import type { AlertKind, GoalKind, GoalView, LeaderBoard, LeaderRow, Ticker, UpNextItem } from "@tik-live/shared";
+import type { GiftSumView, KingView, AlertKind, GoalKind, GoalView, LeaderBoard, LeaderRow, Ticker, UpNextItem } from "@tik-live/shared";
 import { Spring, SPRINGS } from "../anim/spring";
 import type { Gl } from "../gl/gl";
 import {
@@ -452,13 +452,16 @@ export function giftCameIn(before: readonly LeaderRow[], after: readonly LeaderR
   return total(after) > total(before);
 }
 
+/** On every vote, so nobody wonders how it was decided (ADR-0056). */
+export const VOTE_RULE = "Presente vale 2, 99+ vale 3, rei 5";
+
 /** The vote's tab: what to type. */
 export function voteTab(options: number): string {
   return options <= 2 ? "VOTE: DIGITE 1 OU 2" : `VOTE: DIGITE 1 A ${options}`;
 }
 
 /** The two sheets' heights and the gap between them, at rest and in a game. */
-const KINGS = { rest: { owner: 164, likes: 78 }, game: { owner: 118, likes: 98 }, overlap: 6 };
+const KINGS = { rest: { owner: 164, likes: 78 }, game: { owner: 118, likes: 98 }, reign: 216, overlap: 6 };
 
 /**
  * Who's on top, left of the character. The top gifter owns the paredão: its
@@ -472,6 +475,9 @@ export class LeaderCard {
   readonly sprite: TextSprite;
   private readonly boards: Record<LeaderBoard, { rows: LeaderRow[]; windowMin: number }> = { likes: { rows: [], windowMin: 15 }, gifts: { rows: [], windowMin: 60 } };
   private vote: HudVote | null = null;
+  /** The king of the live, on the stage clock (seconds). Their sheet takes the owner's place. */
+  private king: { name: string; beat: number; until: number; next?: { name: string; at: number } | undefined } | null = null;
+  private kingSecond = -1;
   private visible = false;
   private compact = false;
   /** In a game with up next over it, there's only room for the owner. */
@@ -508,6 +514,14 @@ export class LeaderCard {
     if (gift || newKing) this.sprite.pop(newKing ? 1.14 : 1.05);
   }
 
+  setKing(king: KingView | null, now: number, scale: number): void {
+    const before = this.king?.name;
+    this.king = king && { name: king.name, beat: king.beat, until: now + king.leftMs / 1000, next: king.next && { name: king.next.name, at: now + king.next.inMs / 1000 } };
+    if (this.vote) return;
+    this.paint(scale, this.visible, now);
+    if (king && king.name !== before) this.sprite.pop(1.2);
+  }
+
   /** Shows a vote instead of the kings (null: back to the kings). */
   setVote(vote: HudVote | null, now: number, scale: number): void {
     const crossfade = this.visible;
@@ -530,6 +544,8 @@ export class LeaderCard {
       this.alone = alone;
       if (this.visible) this.paint(scale, true, now);
     }
+    if (this.king && now >= this.king.until) this.setKing(null, now, scale);
+    if (this.king && !this.vote && Math.ceil(this.king.until - now) !== this.kingSecond) this.paint(scale, false, now);
     this.top.target = HUD.sideTop + above;
     this.top.step(dt);
     place(this.sprite, LEFT, this.top.value);
@@ -543,7 +559,7 @@ export class LeaderCard {
   private paint(scale: number, crossfade: boolean, now: number): void {
     const wasHidden = !this.visible;
     const vote = this.vote;
-    if (!vote && !this.boards.gifts.rows.length && !this.boards.likes.rows.length) {
+    if (!vote && !this.king && !this.boards.gifts.rows.length && !this.boards.likes.rows.length) {
       this.visible = false;
       this.sprite.opacity.target = 0;
       return;
@@ -564,7 +580,10 @@ export class LeaderCard {
 
   private paintKings(scale: number, crossfade: boolean, now: number): void {
     const width = columnWidth(this.compact);
-    const { owner: ownerH, likes: likesH } = this.compact ? KINGS.game : KINGS.rest;
+    const { king } = this;
+    const { likes: likesH } = this.compact ? KINGS.game : KINGS.rest;
+    const ownerH = this.compact ? KINGS.game.owner : king ? KINGS.reign : KINGS.rest.owner;
+    if (king) this.kingSecond = Math.ceil(king.until - now);
     const height = this.alone ? ownerH : ownerH + likesH - KINGS.overlap;
     const owner = this.boards.gifts.rows[0];
     const liker = this.boards.likes.rows[0];
@@ -593,6 +612,11 @@ export class LeaderCard {
         }
         ctx.save();
         askew(ctx, width, ownerH, -0.8);
+        if (king) {
+          this.reign(ctx, king, width, ownerH, now);
+          ctx.restore();
+          return;
+        }
         // Gold only once somebody paid for it.
         paper(ctx, 0, 0, width, ownerH, owner ? goldLeaf(ctx, 0, 0, width, ownerH) : KRAFT, { seed: 30 });
         const price = owner ? formatCount(owner.value) : "";
@@ -608,6 +632,49 @@ export class LeaderCard {
       crossfade,
       now,
     );
+  }
+
+  /** "REI DA LIVE", the name as big as it fits, and what takes the crown, or who's about to. */
+  private reign(ctx: Canvas2D, king: NonNullable<typeof this.king>, width: number, height: number, now: number): void {
+    paper(ctx, 0, 0, width, height, goldLeaf(ctx, 0, 0, width, height), { seed: 30 });
+    crown(ctx, 36, 32, 42, BLACK);
+    ctx.font = slim(36);
+    ctx.fillStyle = BLACK;
+    ctx.fillText(this.compact ? "REI" : "REI DA LIVE", 64, 45);
+    const left = Math.max(0, king.until - now);
+    const clock = formatClock(left);
+    const clockW = measureWith(slim(36))(clock);
+    if (this.compact) {
+      this.price(ctx, `${formatCount(king.beat)}+`, width - 14, 30, 32, 130);
+      setLine(ctx, king.name.toUpperCase(), 16, 60, width - 32, height - 74, BLACK);
+      return;
+    }
+    if (left <= 30) {
+      ctx.fillStyle = RED;
+      ctx.fillRect(width - clockW - 22, 12, clockW + 14, 42);
+      ctx.fillStyle = WHITE;
+    }
+    ctx.fillText(clock, width - 15 - clockW, 45);
+    setLine(ctx, king.name.toUpperCase(), 16, 62, width - 32, 80, BLACK);
+    ctx.fillStyle = BLACK;
+    ctx.fillRect(8, height - 60, width - 16, 50);
+    const soon = king.next && king.next.at > now ? king.next : null;
+    if (soon) {
+      const text = shrinkToFit(`${soon.name} assume em ${formatClock(soon.at - now)}`, slim, 36, 26, width - 36);
+      ctx.font = text.font;
+      ctx.fillStyle = YELLOW;
+      ctx.fillText(text.text, 18, height - 23);
+      return;
+    }
+    ctx.font = slim(36);
+    ctx.fillStyle = WHITE;
+    ctx.fillText("Toma com", 18, height - 22);
+    const price = formatCount(king.beat);
+    ctx.fillStyle = "#FFC52E";
+    const w = measureWith(slim(38))(price);
+    ctx.font = slim(38);
+    ctx.fillText(price, width - 18 - w, height - 21);
+    diamond(ctx, width - 18 - w - 22, height - 35, 30, "#FFC52E");
   }
 
   /** What it took: a diamond and the count, ending at `right`. */
@@ -684,7 +751,7 @@ export class LeaderCard {
     const shown = this.compact ? [Math.max(0, lead)] : all.map((_, i) => i);
     const head = this.compact ? 64 : 112;
     const rowH = 66;
-    const height = head + shown.length * rowH + 10;
+    const height = head + shown.length * rowH + (this.compact ? 10 : 52);
     this.draw(
       height,
       scale,
@@ -692,6 +759,10 @@ export class LeaderCard {
         paper(ctx, 0, 0, width, height, YELLOW, { seed: 42 });
         setLine(ctx, voteTab(all.length), PAD, 15, width - PAD * 2, 36, BLACK, "slim");
         if (!this.compact) {
+          const foot = shrinkToFit(VOTE_RULE, slim, 34, 28, width - PAD * 2);
+          ctx.font = foot.font;
+          ctx.fillStyle = BLACK;
+          ctx.fillText(foot.text, PAD, height - 16);
           const title = shrinkToFit(vote.title, slim, 38, 34, width - PAD * 2);
           ctx.font = title.font;
           ctx.fillStyle = BLACK;
@@ -917,6 +988,10 @@ const TICKER_COMPACT_H = 98;
 export class SupportTicker {
   readonly sprite: TextSprite;
   private ticker: Ticker | null = null;
+  /** What the last gifter's gifts add up to: every other turn while it runs, and at once when it moves. */
+  private sum: { name: string; diamonds: number; target: number; prize: string; until: number } | null = null;
+  private summing = false;
+  private sumSecond = -1;
   private index = 0;
   private turnedAt = 0;
   private compact = false;
@@ -939,26 +1014,49 @@ export class SupportTicker {
     if (wasHidden) enter(this.sprite, true);
   }
 
+  setSum(sum: GiftSumView | null, now: number, scale: number): void {
+    const showing = this.summing;
+    this.sum = sum && { ...sum, until: now + sum.leftMs / 1000 };
+    this.summing = sum !== null;
+    if (!sum && !showing) return;
+    this.turnedAt = now;
+    if (!this.ticker && !sum) {
+      this.sprite.opacity.target = 0;
+      return;
+    }
+    const wasHidden = !this.sprite.visible();
+    this.paint(scale, !wasHidden, now);
+    if (wasHidden) enter(this.sprite, true);
+    else if (sum) this.sprite.pop(1.06);
+  }
+
+  /** There's something in its spot. */
+  private get up(): boolean {
+    return this.ticker !== null || this.sum !== null;
+  }
+
   /** Where the line ends (stage px), or `fallback` when it's off. */
   bottom(fallback: number): number {
-    return this.ticker ? this.top.target + (this.compact ? TICKER_COMPACT_H : TICKER_H) : fallback;
+    return this.up ? this.top.target + (this.compact ? TICKER_COMPACT_H : TICKER_H) : fallback;
   }
 
   /** `above` is where the goals end; `yieldTo` is true while a name card has its spot. */
   update(dt: number, now: number, above: number, compact: boolean, yieldTo: boolean, scale: number): void {
-    const ticker = this.ticker;
-    if (ticker && compact !== this.compact) {
+    if (this.sum && now >= this.sum.until) this.setSum(null, now, scale);
+    const { ticker, up } = this;
+    if (up && compact !== this.compact) {
       this.compact = compact;
       this.paint(scale, true, now);
     } else this.compact = compact;
-    if (ticker && ticker.lines.length > 1 && now - this.turnedAt >= TICKER_TURN_S) {
-      this.index = (this.index + 1) % ticker.lines.length;
+    if (ticker && (ticker.lines.length > 1 || this.sum) && now - this.turnedAt >= TICKER_TURN_S) {
+      this.summing = this.sum !== null && !this.summing;
+      if (!this.summing) this.index = (this.index + 1) % ticker.lines.length;
       this.turnedAt = now;
       this.paint(scale, true, now);
       this.sprite.offsetX.snap(18);
       this.sprite.offsetX.target = 0;
-    }
-    if (ticker) this.sprite.opacity.target = yieldTo ? 0 : 1;
+    } else if (this.summing && this.sum && Math.ceil(this.sum.until - now) !== this.sumSecond) this.paint(scale, false, now);
+    if (up) this.sprite.opacity.target = yieldTo ? 0 : 1;
     const top = above + HUD.gap;
     if (this.top.target !== top && !this.sprite.visible()) this.top.snap(top);
     this.top.target = top;
@@ -968,10 +1066,54 @@ export class SupportTicker {
   }
 
   repaint(scale: number): void {
-    if (this.ticker) this.paint(scale, false, 0);
+    if (this.up) this.paint(scale, false, this.turnedAt);
+  }
+
+  /** "DUDA 99/199", the bar, and what the sum gets, with its clock. */
+  private paintSum(scale: number, crossfade: boolean, now: number): void {
+    const sum = this.sum as NonNullable<typeof this.sum>;
+    const width = columnWidth(this.compact);
+    const height = this.compact ? TICKER_COMPACT_H : TICKER_H;
+    this.sumSecond = Math.ceil(sum.until - now);
+    paintPanel(
+      this.sprite,
+      width,
+      height,
+      scale,
+      (ctx) => {
+        // Gold: it's somebody's gifts.
+        paper(ctx, 0, 0, width, height, goldLeaf(ctx, 0, 0, width, height), { seed: 62, flat: true });
+        ctx.fillStyle = BLACK;
+        const at = `${formatCount(sum.diamonds)} DE ${formatCount(sum.target)}`;
+        ctx.font = slim(36);
+        const atW = measureWith(slim(36))(at);
+        ctx.fillText(at, width - 14 - atW, 44);
+        diamond(ctx, width - 14 - atW - 20, 32, 28, BLACK);
+        const name = shrinkToFit(sum.name.toUpperCase(), slim, 38, 28, width - atW - 14 - 14 - 46);
+        ctx.font = name.font;
+        ctx.fillText(name.text, 14, 44);
+        const barY = this.compact ? 0 : 55;
+        if (!this.compact) {
+          ctx.fillRect(12, barY, width - 24, 26);
+          meter(ctx, 17, barY + 5, width - 34, 16, sum.diamonds / sum.target, "#FFC52E", 20);
+        }
+        const clock = formatClock(Math.max(0, sum.until - now));
+        const base = height - 17;
+        ctx.fillStyle = BLACK;
+        ctx.font = slim(34);
+        const clockW = measureWith(slim(34))(clock);
+        ctx.fillText(clock, width - 14 - clockW, base);
+        const prize = shrinkToFit(sum.prize, slim, 38, 28, width - clockW - 14 - 14 - 12);
+        ctx.font = prize.font;
+        ctx.fillText(prize.text, 14, base);
+      },
+      crossfade,
+      now,
+    );
   }
 
   private paint(scale: number, crossfade: boolean, now: number): void {
+    if (this.sum && (this.summing || !this.ticker)) return this.paintSum(scale, crossfade, now);
     const ticker = this.ticker as Ticker;
     const line = ticker.lines[this.index % ticker.lines.length] as Ticker["lines"][number];
     const width = columnWidth(this.compact);
@@ -1148,115 +1290,3 @@ const TOAST_INKS: Record<AlertKind, readonly [string, string]> = {
   back: [ORANGE, BLACK],
 };
 
-// ---- the "dono da live" ------------------------------------------------------------
-
-/**
- * Where the "dono da live" badge sits (ADR-0039): left of the character,
- * under the kings card (it follows the card's bottom), above the moment
- * stage. A game board covers that spot, so the badge gives way to it.
- */
-const BOSS = { gap: 10, height: 122 };
-
-/** Gold on black: "DONO DA LIVE", the name, and how long the reign has left. */
-export class BossBadge {
-  readonly sprite: TextSprite;
-  private name: string | null = null;
-  /** When the reign ends, on the stage clock (seconds). */
-  private endsAt = 0;
-  private second = Number.NaN;
-  private shownAt = 0;
-  private now = 0;
-  private below: number = HUD.sideTop;
-  private readonly top = new Spring(HUD.sideTop, SPRINGS.snappy);
-
-  constructor(gl: Gl) {
-    this.sprite = new TextSprite(gl);
-  }
-
-  set(boss: { name: string; leftMs: number } | null, now: number, scale: number): void {
-    if (!boss || boss.leftMs <= 0) {
-      this.name = null;
-      this.sprite.opacity.target = 0;
-      return;
-    }
-    const wasHidden = this.name === null;
-    const changed = boss.name !== this.name;
-    this.now = now;
-    this.name = boss.name;
-    this.endsAt = now + boss.leftMs / 1000;
-    this.second = Number.NaN;
-    this.paint(now, scale);
-    if (wasHidden) this.top.snap(this.topFor(this.below));
-    if (wasHidden || changed) {
-      // A new reign (or the crown changing hands) drops in.
-      this.shownAt = now;
-      this.sprite.opacity.snap(0);
-      this.sprite.offsetY.snap(-22);
-      this.sprite.offsetY.target = 0;
-      this.sprite.pop(0.88);
-    }
-  }
-
-  /** `below` is where the kings card ends; `away` (0 to 1) how far a game board has come in. */
-  update(dt: number, now: number, below: number, away: number, scale: number): void {
-    this.below = below;
-    this.now = now;
-    if (this.name) {
-      if (now >= this.endsAt) {
-        this.name = null;
-        this.sprite.opacity.target = 0;
-      } else {
-        this.paint(now, scale);
-        this.sprite.opacity.target = away > 0.05 ? 0 : 1;
-        if (now - this.shownAt > 0.6) this.sprite.offsetY.target = Math.sin((now - this.shownAt) * 2.4) * 3;
-      }
-    }
-    this.top.target = this.topFor(below);
-    this.top.step(dt);
-    place(this.sprite, LEFT, this.top.value);
-    this.sprite.update(dt, now);
-  }
-
-  /** Where the badge ends, or `below` itself while nobody reigns. */
-  bottom(below: number): number {
-    return this.name ? this.topFor(below) + BOSS.height : below;
-  }
-
-  repaint(scale: number): void {
-    this.second = Number.NaN;
-    if (this.name) this.paint(this.now, scale);
-  }
-
-  private topFor(below: number): number {
-    return below + BOSS.gap;
-  }
-
-  /** Repaints when the second on the countdown changes. */
-  private paint(now: number, scale: number): void {
-    const left = Math.max(0, Math.ceil(this.endsAt - now - 1e-6));
-    if (left === this.second || !this.name) return;
-    this.second = left;
-    const name = this.name;
-    const { height } = BOSS;
-    const width = HUD.column;
-    const ending = left <= 30;
-    paintPanel(this.sprite, width, height, scale, (ctx) => {
-      askew(ctx, width, height, 1);
-      paper(ctx, 0, 0, width, height, BLACK, { seed: 81 });
-      const leaf = goldLeaf(ctx, 0, 0, width, height);
-      ctx.font = slim(36);
-      ctx.fillStyle = leaf;
-      ctx.fillText("DONO DA LIVE", 14, 46);
-      // How long the reign has left, white on red in its last half minute.
-      const clock = formatClock(left);
-      const clockFont = slim(38);
-      const clockW = measureWith(clockFont)(clock) + 18;
-      ctx.fillStyle = ending ? RED : "#3A332C";
-      ctx.fillRect(width - clockW - 10, 10, clockW, 44);
-      ctx.font = clockFont;
-      ctx.fillStyle = WHITE;
-      ctx.fillText(clock, width - clockW - 1, 48);
-      setLine(ctx, name.toUpperCase(), 16, 64, width - 32, 44, leaf);
-    });
-  }
-}

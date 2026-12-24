@@ -106,10 +106,14 @@ const DUPLICATE_WINDOW_MS = 60_000;
 const SHARE_THANKS_MS = 5 * 60_000;
 /**
  * Gifts come first, every time (ADR-0046): their scores start here, above
- * anything a message can reach (a "dono da live" question to the host by
+ * anything a message can reach (the king's question to the host by
  * name tops out under 200), so no chat ever goes ahead of a gift.
  */
 export const GIFT_PRIORITY = 1_000;
+
+/** The king of the live, someone who gave enough to cut the line, or anyone else who gave lately. */
+export type Rank = "king" | "vip" | "patron";
+const RANK_TAGS: Record<Rank, string> = { king: "the king of the live", vip: "VIP: cut the line", patron: "gifted a little while ago" };
 
 /**
  * Decides which audience events deserve the host's attention, and in what
@@ -122,7 +126,7 @@ export class Triage {
   private readonly history = new Map<string, Array<{ text: string; at: number }>>();
   private readonly shared = new Map<string, number>();
   /** Viewers whose messages go first for a while (gift powers, ADR-0039), and until when. */
-  private readonly promoted = new Map<string, { rank: "boss" | "vip"; until: number }>();
+  private readonly promoted = new Map<string, { rank: Rank; boost: number; until: number }>();
   private readonly now: () => number;
   readonly dropped = new Map<string, number>();
 
@@ -131,33 +135,27 @@ export class Triage {
   }
 
   /**
-   * A gift power: this viewer's messages go first until `until`, and the
-   * brief marks them, so the host knows who's who. The "dono da live" ranks
-   * above someone who cut the line.
+   * Whoever gives is answered sooner for a while, the more the sooner
+   * (`boost`, on top of the message's own score), and the brief marks them,
+   * so the host knows who's who. The king goes ahead of everyone.
    */
-  promote(viewerId: string, rank: "boss" | "vip", until: number): void {
-    const now = this.now();
-    const current = this.promoted.get(viewerId);
-    const keep = current && current.until > now && current.rank === "boss" && rank === "vip";
-    this.promoted.set(viewerId, keep ? { rank: "boss", until: Math.max(current.until, until) } : { rank, until: Math.max(until, current?.rank === rank ? current.until : 0) });
+  promote(viewerId: string, rank: Rank, boost: number, until: number): void {
+    this.promoted.set(viewerId, { rank, boost, until });
     if (this.promoted.size > 5_000) this.promoted.delete(this.promoted.keys().next().value as string);
   }
 
-  /** A "dono da live" lost the crown: they still cut the line until their time runs out. */
-  demote(viewerId: string): void {
-    const entry = this.promoted.get(viewerId);
-    if (entry?.rank === "boss") this.promoted.set(viewerId, { rank: "vip", until: entry.until });
+  rankOf(viewerId: string): Rank | undefined {
+    return this.promotion(viewerId)?.rank;
   }
 
-  /** "boss", "vip", or undefined for everyone else. */
-  rankOf(viewerId: string): "boss" | "vip" | undefined {
+  private promotion(viewerId: string): { rank: Rank; boost: number } | undefined {
     const entry = this.promoted.get(viewerId);
     if (!entry) return undefined;
     if (entry.until <= this.now()) {
       this.promoted.delete(viewerId);
       return undefined;
     }
-    return entry.rank;
+    return entry;
   }
 
   /** Applies new safety settings or a renamed host without restarting the show. */
@@ -195,7 +193,7 @@ export class Triage {
       expiresAt: this.now() + ttl,
       queuedAt: this.now(),
       seq: ++this.seq,
-      ...(rank ? { tags: [rank === "boss" ? "the dono da live" : "VIP: cut the line"] } : {}),
+      ...(rank ? { tags: [RANK_TAGS[rank]] } : {}),
     };
     this.queue.push(item);
     this.rank();
@@ -306,7 +304,7 @@ export class Triage {
         if (event.kind === "chat" && !event.text.includes("?") && isQuestion(event)) priority += 15;
         // A gift power: their messages go before everyone else's chat (gifts still come first: GIFT_PRIORITY).
         const rank = this.rankOf(event.viewer.id);
-        if (rank) priority += rank === "boss" ? 55 : 45;
+        if (rank) priority += this.promotion(event.viewer.id)?.boost ?? 0;
         const text = event.text.toLowerCase();
         if (text.includes("?")) priority += 15;
         if (this.mentionsHost(event)) priority += 15;

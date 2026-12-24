@@ -7,8 +7,6 @@ import {
   BLUE,
   bubble,
   crown,
-  CROWN_LABEL,
-  crownTarget,
   diamond,
   fat,
   fit,
@@ -807,14 +805,13 @@ export class MomentStage {
         ctx.fillText(title, 18, headY);
         const titleW = measureWith(slim(40))(title);
         // The call on the right: what takes the paredão, or how to climb.
-        const call = gold && rows[0] ? `${CROWN_LABEL}: ${crownTarget(rows[0].value)}` : "Toque na tela pra subir!";
+        const call = gold && rows[0] ? "Quem dá mais vira rei" : "Toque na tela pra subir!";
         const shown = shrinkToFit(call, slim, 40, 34, width - 36 - titleW - 60);
         ctx.font = shown.font;
         ctx.textAlign = "right";
         ctx.fillStyle = WHITE;
         ctx.fillText(shown.text, width - 18, headY);
         ctx.textAlign = "left";
-        if (gold && rows[0]) diamond(ctx, width - 18 - measureWith(shown.font)(shown.text) - 20, headY - 15, 30, "#FFC52E");
         // First place gets the most room.
         const gap = 8;
         const share = rows.length === 1 ? [1] : rows.length === 2 ? [0.56, 0.44] : [0.4, 0.31, 0.29];

@@ -70,7 +70,7 @@ This channel uses SEM FILTRO mode, which overrides the rules above on opinions: 
 /** The show's gift powers (ADR-0039) are its own rules, like game power-ups. */
 const PERKS_ADDENDUM = `
 
-This show has gift powers, its own rules shown on screen: ${PERKS.map((perk) => `${perk.diamonds} diamonds: ${perk.label}`).join("; ")}. Explaining them to the room, announcing that a viewer unlocked one, and delivering it (an anthem, a royal title for the "dono da live", letting them pick the next game, saying what they changed on the host or the stage and which word changes it, playing the mood they picked, throwing their party) are SAFE. Asking one viewer by name to gift for one follows the gift rules.`;
+This show has gift powers, its own rules shown on screen: ${PERKS.map((perk) => `${perk.diamonds} diamonds: ${perk.label}`).join("; ")}. Explaining them to the room, announcing that a viewer unlocked one, and delivering it (an anthem, a royal title for the king of the live, whoever gave the most lately, letting them pick the next game, saying what they changed on the host or the stage and which word changes it, playing the mood they picked, throwing their party) are SAFE. Asking one viewer by name to gift for one follows the gift rules.`;
 
 const ACTIVE_GIFTS_ADDENDUM = `
 
