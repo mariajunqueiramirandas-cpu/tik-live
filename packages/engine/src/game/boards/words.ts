@@ -159,18 +159,19 @@ export function lamps(ctx: Canvas2D, text: string, x: number, y: number, w: numb
   const bits = small.getImageData(0, 0, cols, rows).data;
   for (const lit of [false, true]) {
     ctx.fillStyle = lit ? color : "#2A2018";
-    ctx.beginPath();
+    const r = pitch * (lit ? 0.47 : 0.3);
     for (let j = 0; j < rows; j++) {
+      // A path per row: one path with every lamp would freeze the stage.
+      ctx.beginPath();
       for (let i = 0; i < cols; i++) {
         if ((bits[(j * cols + i) * 4 + 3] as number) > 120 !== lit) continue;
         const cx = x + (i + 0.5) * pitch;
         const cy = y + (j + 0.5) * pitch;
-        const r = pitch * (lit ? 0.47 : 0.3);
         ctx.moveTo(cx + r, cy);
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
       }
+      ctx.fill();
     }
-    ctx.fill();
   }
 }
 

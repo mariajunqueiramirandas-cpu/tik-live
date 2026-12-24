@@ -123,9 +123,9 @@ void main() {
   }
   vec3 col = w.r * paint * light.rgb;
   col += w.g * vec3(0.92, 0.97, 1.0) * (0.12 + light.rgb * 0.95) * (1.0 + push * 0.9);
-  float around = atan(d.y, d.x) / 6.28318;
-  float run = 0.55 + 0.45 * sin(around * 6.28318 * 4.0 - u_time * u_beat.w);
-  col += w.b * u_led * u_beat.y * mix(1.0, run * 1.4, step(0.01, u_beat.w));
+  // Light only runs around the rings while a gift has the lights going.
+  float run = u_beat.w > 0.01 ? (0.55 + 0.45 * sin(atan(d.y, d.x) * 4.0 - u_time * u_beat.w)) * 1.4 : 1.0;
+  col += w.b * u_led * u_beat.y * run;
   // The LEDs spill onto the frame and the box around them.
   col += u_led * u_beat.y * 0.16 * exp(-abs(l - 0.89) * 16.0) * step(l, 1.6);
   col += u_primary * light.a;

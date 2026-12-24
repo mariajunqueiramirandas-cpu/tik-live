@@ -239,20 +239,21 @@ export function halftone(ctx: Canvas2D, x: number, y: number, w: number, h: numb
   ctx.rect(x, y, w, h);
   ctx.clip();
   ctx.fillStyle = ink;
-  ctx.beginPath();
   const rows = Math.ceil(h / cell);
   for (let j = 0; j <= rows; j++) {
     const p = (j / rows - from) / Math.max(0.001, to - from);
     const r = cell * 0.62 * Math.sqrt(Math.max(0, Math.min(1, p)));
     if (r < 0.6) continue;
+    // A path per row: one path with thousands of dots takes the rasterizer half a second.
+    ctx.beginPath();
     for (let i = -1; i <= Math.ceil(w / cell); i++) {
       const cx = x + (i + (j % 2) / 2) * cell;
       const cy = y + j * cell;
       ctx.moveTo(cx + r, cy);
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
     }
+    ctx.fill();
   }
-  ctx.fill();
   ctx.restore();
 }
 

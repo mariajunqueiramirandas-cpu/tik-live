@@ -63,11 +63,12 @@ export function tug(b: Board, scene: Tug): void {
       ctx.fill();
       setLine(ctx, String(i + 1), 18, 20, 48, 44, YELLOW, "fat");
     }, { at: 0.35 + i * 0.08, enter: "pop", move: out });
+    const count = b.label(`pulls${i}`);
     b.live(`pulls${i}`, cx, Y + 26 + nh + 62, 0.5, {
       at: 0.4,
       enter: "pop",
       move: (p, t) => {
-        const hit = Math.exp(-(t - b.label(`pulls${i}`).changedAt) * 8);
+        const hit = Math.exp(-(t - count.changedAt) * 8);
         p.sx *= 1 + 0.2 * hit;
         p.sy *= 1 + 0.2 * hit;
         out(p, t);

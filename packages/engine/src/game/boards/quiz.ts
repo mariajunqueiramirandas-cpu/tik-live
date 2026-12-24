@@ -353,11 +353,12 @@ function duel(b: Board, scene: Of<"poll">, y: number, lead: number): void {
       setLines(ctx, text, w / 2, top + Math.max(0, (room - blockHeight(text, 1.06)) / 2), BLACK, { face: "fat", lineHeight: 1.06 });
       disc(ctx, 62, h - 76, 46, letter);
     }, { at: 0.2, enter, rot, move: hang });
+    const count = b.label(`pct${i}`);
     b.live(`pct${i}`, x + w - 26, y + h - 78, 1, {
       at: 0.5,
       enter: "pop",
       move: (p, t) => {
-        const hit = Math.exp(-(t - b.label(`pct${i}`).changedAt) * 9);
+        const hit = Math.exp(-(t - count.changedAt) * 9);
         p.sx = p.sy = p.sx * (1 + 0.16 * hit);
         hang(p, t);
       },
