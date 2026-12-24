@@ -126,17 +126,20 @@ test("the character's profile picture downloads as a square PNG of the orb", asy
   expect(png.subarray(1, 4).toString()).toBe("PNG");
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 1080]);
 
-  // The orb fills the middle (bright); the corners are the water (dark).
-  const { center, corner } = await page.evaluate(async (bytes) => {
+  // The orb fills the middle (bright), in its speaker; the corners are the wall's paint (a strong color, darker than the orb).
+  const { center, corner, paint } = await page.evaluate(async (bytes) => {
     const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const ctx = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
     ctx.drawImage(bitmap, 0, 0);
-    const sum = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)].reduce((a, b) => a + b, 0);
-    return { center: sum(400, 380), corner: sum(10, 10) };
+    const at = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)];
+    const sum = (rgb: number[]) => rgb.reduce((a, b) => a + b, 0);
+    const wall = at(10, 10);
+    return { center: sum(at(400, 380)), corner: sum(wall), paint: Math.max(...wall) - Math.min(...wall) };
   }, [...png]);
   expect(center).toBeGreaterThan(450);
-  expect(corner).toBeLessThan(200);
+  expect(corner).toBeLessThan(center - 80);
+  expect(paint).toBeGreaterThan(60);
 
   // A voice-only host has no character to picture.
   await page.getByRole("radio", { name: "Só voz" }).click();

@@ -51,8 +51,10 @@ test("every emotion renders a face on the orb", async ({ page }) => {
 });
 
 test("captions and alerts appear when the host speaks and gifts arrive", async ({ page }) => {
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const lab = (window as any).__lab;
+    // The stickers load with the effects.
+    await lab.ready();
     lab.apply({ t: "speak", id: "c1", text: "Obrigado pelas rosas, pessoal do chat!", emotion: "happy", audioUrl: null, durationMs: 3000 });
     lab.apply({ t: "alert", kind: "gift", name: "mari", giftName: "Rose", count: 5, diamonds: 5 });
   });
