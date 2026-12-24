@@ -24,9 +24,9 @@ describe("Triage", () => {
     expect(order).toEqual(["Lion", "Rose", "chat"]);
   });
 
-  it("puts the smallest gift ahead of any message, the dono da live's included (ADR-0046)", () => {
+  it("puts the smallest gift ahead of any message, the king's included (ADR-0046)", () => {
     const { triage, ingest, clock } = setup();
-    triage.promote("boss", "boss", clock.now() + 60_000);
+    triage.promote("boss", "king", 80, clock.now() + 60_000);
     ingest(chat("boss", "Blip, qual seu time favorito?"));
     ingest(gift("b", "Rose", 1));
     expect(triage.take(2).map((item) => item.event.kind)).toEqual(["gift", "chat"]);

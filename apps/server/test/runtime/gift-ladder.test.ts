@@ -21,24 +21,23 @@ describe("the ladder", () => {
   it("climbs in price, and every step above a rose does something", () => {
     PERKS.slice(1).forEach((perk, i) => expect(perk.diamonds).toBeGreaterThan(PERKS[i]!.diamonds));
     for (const perk of PERKS.slice(2)) expect(Object.keys(perk.gives).length).toBeGreaterThan(0);
-    // From the crown up, a dearer step never reigns less.
-    const reigns = PERKS.filter((perk) => perk.diamonds >= 199).map((perk) => perk.gives.boss ?? 0);
-    expect([...reigns].sort((a, b) => a - b)).toEqual(reigns);
-    expect(reigns.every(Boolean)).toBe(true);
+    // The top is what one person really gives in five minutes, and nothing holds the live for longer than ten.
+    expect(PERKS.at(-1)?.diamonds).toBe(1_000);
+    for (const perk of PERKS) for (const value of Object.values(perk.gives)) if (value !== true) expect(value).toBeLessThanOrEqual(10 * MIN);
   });
 
   it("puts any amount on the step below it, so gifts nobody listed work too", () => {
     expect(perkFor(4)?.id).toBe("sticker");
-    expect(perkFor(2_150)?.id).toBe("takeover");
-    expect(perkFor(29_999)?.id).toBe("king");
-    expect(perkFor(44_999)?.id).toBe("king");
+    expect(perkFor(600)?.id).toBe("takeover");
+    expect(perkFor(29_999)?.id).toBe("max");
+    expect(perkFor(44_999)?.id).toBe("max");
     expect(perkFor(0)).toBeUndefined();
   });
 
   it("shows the menu five steps at a time, the cheap ones every other time, in words that fit a sign", () => {
     const pages = [0, 1, 2, 3].map((turn) => perksCard(turn));
     for (const page of pages) expect(perksCardSchema.parse(page)).toEqual(page);
-    expect(pages.map((page) => page.rows[0]!.diamonds)).toEqual([1, 50, 1, 1_000]);
+    expect(pages.map((page) => page.rows[0]!.diamonds)).toEqual([1, 50, 1, 399]);
     expect(new Set(pages.flatMap((page) => page.rows.map((row) => row.diamonds))).size).toBe(PERKS.length);
     for (const perk of PERKS) expect(perk.card.length).toBeLessThanOrEqual(18);
   });
@@ -231,7 +230,7 @@ describe("the ladder on a live", () => {
       },
     });
     await step();
-    director.handleEvent(gift("ana", "Corgi", 299));
+    director.handleEvent(gift("ana", "Óculos", 199));
     expect(got.powers.at(-1)?.nick?.text).toBe("Fã de ana");
     director.handleEvent(chat("bia", "nome Intrusa"));
     director.handleEvent(chat("ana", "nome Oscar Alho"));

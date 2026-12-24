@@ -8,7 +8,7 @@ describe("daily AI spend", () => {
     let now = Date.parse("2026-10-16T23:59:00Z");
     const meter = new UsageMeter(() => now);
     meter.seedToday("2026-10-16", 5);
-    meter.record({ kind: "turn", model: "claude-opus-5-5", inputTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0 });
+    meter.record({ kind: "turn", model: "mistral-large-latest", inputTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0 });
     expect(meter.spentToday()).toBeGreaterThan(5);
     now = Date.parse("2026-10-17T00:01:00Z");
     expect(meter.spentToday()).toBe(0);
@@ -20,14 +20,14 @@ describe("daily AI spend", () => {
     meter.record({ kind: "tts", characters: 10 });
     expect(meter.spentToday()).toBeCloseTo(0.0002, 10);
     expect(meter.drain()).toMatchObject({ ttsCharacters: 50, costUsd: 0.0002 });
-    // Voice isn't counted as Claude tokens.
+    // Voice isn't counted as Mistral tokens.
     expect(meter.tokensLastHour()).toBe(0);
   });
 
   it("every paid plan caps daily spend and names its models", () => {
     for (const id of ["free", "creator", "pro"] as const) {
       expect(Number.isFinite(PLANS[id].limits.dailySpendCapUsd)).toBe(true);
-      expect(PLANS[id].models.host).toMatch(/^claude-/);
+      expect(PLANS[id].models.host).toMatch(/^mistral-/);
     }
     expect(PLANS["self-hosted"].limits.dailySpendCapUsd).toBe(Number.POSITIVE_INFINITY);
   });

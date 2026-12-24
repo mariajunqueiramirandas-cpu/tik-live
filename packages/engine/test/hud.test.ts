@@ -3,13 +3,13 @@ import { describe, expect, it } from "bun:test";
 import type { Challenge } from "@tik-live/shared";
 import { alertDetail } from "../src/engine";
 import { alertVerb, nextLabel, nextMood, toastLine, toastSlots, voteTab } from "../src/text/hud";
-import { crownTarget, formatClock, goalLeft, goalNear, goalPercent, pickHeader, ringFraction, wrapLines } from "../src/text/kit";
+import { formatClock, goalLeft, goalNear, goalPercent, pickHeader, ringFraction, wrapLines } from "../src/text/kit";
 import { challengeBarText, challengeFraction, challengeHeadline, MomentQueue, nearLine, tileReveal, type MomentKind } from "../src/text/spotlight";
 
 const likes: Challenge = { kind: "likes", title: "DESAFIO DAS CURTIDAS", detail: "toque na tela", value: 640, target: 1_000, remainingMs: 30_000, durationMs: 45_000, result: null, winner: null };
 const raffle: Challenge = { kind: "raffle", title: "SORTEIO RELÂMPAGO", detail: "digite EU", value: 1, target: 0, remainingMs: 20_000, durationMs: 25_000, result: null, winner: null };
 
-describe("gift powers, the dono da live and challenges (ADR-0039, ADR-0040)", () => {
+describe("gift powers, the king and challenges (ADR-0039, ADR-0040)", () => {
   it("counts down in minutes and seconds, never 'já já'", () => {
     expect(formatClock(299.2)).toBe("5:00");
     expect(formatClock(65)).toBe("1:05");
@@ -106,11 +106,9 @@ describe("the HUD's hooks (ADR-0049)", () => {
     expect(nextLabel("game", true)).toBe("COMEÇA JÁ JÁ");
   });
 
-  it("puts what to type on the vote's tab, and what takes the crown under the gifters", () => {
+  it("puts what to type on the vote's tab", () => {
     expect(voteTab(3)).toBe("VOTE: DIGITE 1 A 3");
     expect(voteTab(2)).toBe("VOTE: DIGITE 1 OU 2");
-    expect(crownTarget(25_300)).toBe("25,3 mil+");
-    expect(crownTarget(99)).toBe("99+");
   });
 
   it("wraps a line into rows that fit, cutting only the last one", () => {

@@ -463,11 +463,14 @@ export class Engine implements StageEngine {
       case "ticker":
         this.text.ticker.set(message.ticker, this.time, this.scale);
         break;
+      case "sum":
+        this.text.ticker.setSum(message.sum, this.time, this.scale);
+        break;
       case "powers":
         this.setPowers(message.powers);
         break;
       case "boss":
-        this.text.boss.set(message.boss, this.time, this.scale);
+        this.text.card.setKing(message.boss, this.time, this.scale);
         break;
       case "challenge":
         this.text.challenge.set(message.challenge, this.time, this.scale);

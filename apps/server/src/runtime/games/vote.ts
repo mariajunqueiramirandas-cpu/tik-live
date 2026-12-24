@@ -27,7 +27,7 @@ export function voteOptions(loop: number): GameKind[] {
 
 /**
  * Chat picks the minigame the loop's last segment plays (ADR-0029). One
- * ballot per viewer (the first counts), read from a number or the game's
+ * ballot per viewer (the first counts, for more when they gave, ADR-0056), read from a number or the game's
  * name; a game round's own answers are the game's first.
  */
 export class FinalVote {
@@ -43,12 +43,12 @@ export class FinalVote {
   }
 
   /** Counts a chat message as a ballot. True when it was one (so it isn't queued for the host). */
-  cast(viewerId: string, text: string): boolean {
+  cast(viewerId: string, text: string, weight = 1): boolean {
     const choice = readBallot(text, this.labels);
     if (choice === undefined) return false;
     if (!this.ballots.has(viewerId)) {
       this.ballots.set(viewerId, choice);
-      this.counts[choice] = (this.counts[choice] ?? 0) + 1;
+      this.counts[choice] = (this.counts[choice] ?? 0) + weight;
     }
     return true;
   }
@@ -95,7 +95,7 @@ export class SoloPick {
     readonly viewerId: string,
     readonly name: string,
     readonly options: readonly GameKind[],
-    readonly reason: "gift" | "raffle",
+    readonly reason: "gift" | "raffle" | "king",
   ) {}
 
   get labels(): string[] {

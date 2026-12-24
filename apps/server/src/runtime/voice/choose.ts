@@ -1,6 +1,6 @@
 import type { Plan, VoiceSettings } from "@tik-live/shared";
 import type { AppConfig } from "../../config";
-import { FishTts } from "./fish";
+import { VoxtralTts } from "./voxtral";
 import { ElevenLabsTts, NoTts, PocketTts, type TtsProvider } from "./tts";
 
 /**
@@ -19,10 +19,15 @@ export function chooseTts(voice: VoiceSettings, plan: Plan, config: AppConfig): 
   // A voice chosen for another provider means nothing here.
   const chosen = plan.limits.voices === "curated" && provider === voice.provider ? voice.voiceId : null;
   switch (provider) {
-    case "fish": {
+    case "voxtral": {
       // Only voices on this server's list: a stale or hand-made id gets the default voice.
-      const id = chosen && config.fishVoices.some((v) => v.id === chosen) ? chosen : config.FISH_TTS_VOICE;
-      return new FishTts({ apiKey: config.OPENROUTER_API_KEY!, baseUrl: config.OPENROUTER_BASE_URL, model: config.FISH_TTS_MODEL, voice: id });
+      const id = chosen && config.voxtralVoices.some((v) => v.id === chosen) ? chosen : config.VOXTRAL_TTS_VOICE;
+      return new VoxtralTts({
+        apiKey: config.MISTRAL_API_KEY!,
+        baseUrl: config.MISTRAL_BASE_URL,
+        model: config.VOXTRAL_TTS_MODEL,
+        voice: id,
+      });
     }
     case "pocket":
       return new PocketTts({ url: config.POCKET_TTS_URL!, secret: config.POCKET_TTS_SECRET!, voice: chosen ?? config.POCKET_TTS_VOICE });

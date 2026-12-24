@@ -9,15 +9,15 @@
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "start": "bun dist/index.js",
-    "build": "bun build src/index.ts --target=bun --outdir=dist --sourcemap=linked",
+    "build": "bun build src/index.ts --target=bun --outdir=dist --sourcemap=linked --external @livekit/rtc-node --external @opentelemetry/api --external @opentelemetry/exporter-trace-otlp-http --external @opentelemetry/resources --external @opentelemetry/sdk-trace-base --external @opentelemetry/semantic-conventions --external @aws-sdk/client-s3 --external @azure/identity --external @azure/storage-blob --external @google-cloud/storage --external @hpcc-js/wasm-zstd --external @msgpack/msgpack --external livekit-client",
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.135.0",
     "@clerk/backend": "3.25.0",
     "@electric-sql/pglite": "^0.5.10",
     "@hono/zod-validator": "^0.9.1",
+    "@mistralai/mistralai": "^4.3.0",
     "@tik-live/shared": "workspace:*",
     "@workos-inc/node": "11.0.0",
     "drizzle-orm": "^0.45.4",
