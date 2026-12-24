@@ -87,3 +87,15 @@ test("pictures of each step of the gift ladder, once its sticker is on the wall"
   });
   await shoot(page, "ladder-in-a-game");
 });
+
+test("pictures of the stage dressed up for Christmas", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => (window as any).__lab.natal());
+  await page.waitForTimeout(500);
+  await page.evaluate(() => (window as any).__lab.frame(8));
+  await shoot(page, "natal-rest");
+  await page.evaluate(() => (window as any).__lab.robot("lava"));
+  await page.waitForTimeout(1_000);
+  await page.evaluate(() => (window as any).__lab.frame(16));
+  await shoot(page, "natal-robot");
+});

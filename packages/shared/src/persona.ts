@@ -158,6 +158,8 @@ export const personaSchema = z.object({
     })
     .optional(),
   look: lookSchema.default({ ...DEFAULT_LOOK }),
+  /** The show dresses up for Christmas by itself on December 24 and 25, where the host lives (ADR-0056). On when unset. */
+  christmas: z.boolean().optional(),
   /** What the stage may play besides the voice. All of it is on when unset. */
   sound: z
     .object({

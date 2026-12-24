@@ -23,6 +23,8 @@ import {
   type LiveEvent,
   type Persona,
   RETIRED_GAME_KINDS,
+  festiveAt,
+  festiveNote,
   giftSound,
   type PerksCard,
   runOfShow,
@@ -1301,6 +1303,7 @@ export class Director {
       undefined;
     const segment = this.segment();
     const segmentEndsAt = this.segmentEndsAt();
+    const festive = festiveAt(this.persona, now);
     const base = {
       segment,
       stats: { viewers: this.viewers, likes: this.counters.likes, uptimeMinutes: this.stats().uptimeMinutes },
@@ -1308,6 +1311,7 @@ export class Director {
       segmentLeftMin: Math.max(0, Math.ceil((segmentEndsAt - now) / 60_000)),
       ...(this.goalsOn() && !this.arcade.active() ? { goals: this.goals.describe() } : {}),
       ...(game ? { game } : {}),
+      ...(festive ? { festive: festiveNote(festive, now, this.persona.timezone) } : {}),
       ...(this.dj && this.dj.endsAt > now ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` } : {}),
       originAt: now,
     };
