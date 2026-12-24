@@ -364,7 +364,7 @@ export class Stickers {
         s.w = w * k;
         s.x = 540 + (compact ? 0 : (s.painted % 3) - 1) * (s.tier === 0 ? 60 : 0);
         // In a game a small one lands on the host's face, clear of the question; a big one takes the stage.
-        s.y = compact ? (s.tier <= 1 || beside ? 326 : 660) : s.tier <= 1 ? 800 : 860;
+        s.y = compact ? (beside ? 306 : s.tier <= 1 ? 326 : 660) : s.tier <= 1 ? 800 : 860;
         if (age >= SLAM_S && (before === 0 || age - dt < SLAM_S)) this.events.slam(s.tier, s.x, s.y);
         if (s.tier >= 2 && !beside) wash = Math.max(wash, lead > 0 && age < 0 ? Math.min(1, (t - s.at) * 5) : p);
         if (age > this.hold(s) - lead) this.toWall(s, t);

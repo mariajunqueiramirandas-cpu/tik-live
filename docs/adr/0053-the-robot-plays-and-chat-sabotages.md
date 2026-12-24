@@ -3,7 +3,8 @@
 **Status:** Proposed
 **Date:** 2026-12-24
 **Deciders:** Project owner
-**Amends:** ADR-0028 and ADR-0035 (the run of show waits while the robot plays), ADR-0039 (gift powers are off meanwhile), ADR-0051 (one more kind of moment)
+**Amends:** ADR-0028 and ADR-0035 (the run of show waits while the robot plays), ADR-0039 (gift powers are off meanwhile), ADR-0051 (one more kind of moment),
+ADR-0052 (where a sticker lands)
 
 ## Context
 
@@ -61,6 +62,8 @@ menu under the game shows all ten effects with their prices all the time.
 
 - The sender's name goes on what they sent (the ball, the truck, the
   meteor), and on the card at the end when it's their fault.
+- Its sticker (ADR-0052) lands on the host's face, so the game stays in view
+  while the gift hits it. Only a takeover (5,000 or more) takes the stage.
 - A gift that lands between two runs waits for the next one. None is lost.
 - Typing FERRA or AJUDA is free. Two bars fill as the room types (it takes
   about a fifth of the people watching), and the first to fill does

@@ -103,6 +103,36 @@ describe("running a channel end to end", () => {
     studio.close();
   });
 
+  it("puts the robot to play from the studio, and a gift lands on its game on the stage", async () => {
+    const channel = await newChannel();
+    const stage = await programStage(channel);
+    await stage.next((m) => m.t === "hello");
+    const studio = await server.socket(`/ws/studio/${channel.id}`, "streamer");
+    await studio.next((m) => m.t === "snapshot");
+    await server.json(`/api/channels/${channel.id}/start`, { method: "POST", user: "streamer" });
+    await stage.next((m) => m.t === "speak");
+
+    studio.send({ v: 1, t: "command", id: "r1", command: { kind: "arcade_start", game: "garcom" } });
+    expect(await studio.next((m) => m.t === "ack" && m.id === "r1")).toMatchObject({ ok: true });
+    const first = await stage.next<{ state: { kind: string } }>((m) => m.t === "arcade");
+    expect(first.state).toMatchObject({ kind: "garcom", phase: "ready", run: 1 });
+    const status = await studio.next<{ state: RuntimeSnapshot }>((m) => m.t === "patch" && m.state.arcade != null);
+    expect(status.state.arcade).toMatchObject({ kind: "garcom", rotating: false });
+
+    // Before the run starts, the gift waits for it.
+    server.sources.get(channel.id)!.push({ kind: "gift", at: Date.now(), viewer: { id: "v9", handle: "ana", nickname: "Ana" }, giftName: "Rose", count: 1, diamonds: 1 });
+    const hit = await stage.next<{ state: { log: unknown[] } }>((m) => m.t === "arcade" && m.state?.log.length > 0);
+    expect(hit.state.log).toEqual([expect.objectContaining({ side: "hurt", tier: 0, by: "Ana" })]);
+
+    studio.send({ v: 1, t: "command", id: "r2", command: { kind: "arcade_stop" } });
+    expect(await studio.next((m) => m.t === "ack" && m.id === "r2")).toMatchObject({ ok: true });
+    await stage.next((m) => m.t === "arcade" && m.state === null);
+    studio.send({ v: 1, t: "command", id: "r3", command: { kind: "arcade_stop" } });
+    expect(await studio.next((m) => m.t === "ack" && m.id === "r3")).toMatchObject({ ok: false });
+    stage.close();
+    studio.close();
+  });
+
   it("runs a minigame and music from the studio, all the way to the stage", async () => {
     const channel = await newChannel();
     const stage = await programStage(channel);

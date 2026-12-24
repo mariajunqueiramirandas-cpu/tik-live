@@ -242,7 +242,7 @@ describe("the show while the robot plays", () => {
     director.stopArcade();
     await step(5_000);
     expect(director.arcadeStatus()).toBeNull();
-    send({ kind: "stream_end", at: 0 });
+    send({ kind: "stream_end", at: 0, reason: "ended" } as LiveEvent);
     send(chat("ana", "oi"));
     await step(3_000);
     expect(director.arcadeStatus()).not.toBeNull();
