@@ -133,7 +133,8 @@ function drawPinguim(p: Pen, s: ArcadeState, g: Pinguim, v: View, t: number): vo
 
 function drawLava(p: Pen, s: ArcadeState, g: Lava, v: View, t: number): void {
   const goal = Math.max(g.y - 250, Math.min(g.y - 130, g.lava - 40));
-  v.cam = glide(v, v.cam, goal, 5);
+  // A rocket outruns a gliding camera: it never gets up behind the score and the names.
+  v.cam = Math.max(glide(v, v.cam, goal, 5), g.y - 300);
   const Y = (y: number) => WORLD.ground - (y - v.cam);
   for (const ledge of g.ledges) {
     const y = Y(ledge.y);
