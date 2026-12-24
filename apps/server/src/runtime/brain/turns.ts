@@ -1,4 +1,3 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { clip, viewerName, type LiveEvent, type Persona } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import { escapeForPrompt } from "../safety/gate";
@@ -17,16 +16,17 @@ import type { QueueItem } from "./triage";
 /**
  * Past `softTokens` the conversation is folded into the show summary at the
  * next chronicle, keeping `keepTurns` turns word for word; past `hardTokens`
- * old turns go even without a summary. Kept small: every turn reads the
- * whole conversation (from the cache, but still). Past turns carry a memo
- * of their brief instead of all of it, so this holds more of the show than
- * its size suggests (ADR-0051).
+ * old turns go even without a summary. Mistral 5 Nano's context window is
+ * ~1M tokens and cached prefixes bill at 10% of input, so the budget sits
+ * well above the old Haiku-era values: the host keeps more of the show
+ * word for word, and each turn still reads the whole conversation from
+ * the prompt cache. Past turns carry a memo of their brief instead of all
+ * of it, so this holds more of the show than its size suggests (ADR-0051).
  *
- * `maxRequestBytes` is a backstop above the hard limit (~96 KB of text plus
- * ~10 KB of system prompt and tools): a turn only compacts for it when one
- * room or reply is unusually large.
+ * `maxRequestBytes` is a backstop above the hard limit: a turn only
+ * compacts for it when one room or reply is unusually large.
  */
-const CONTEXT_BUDGET: ContextBudget = { softTokens: 12_000, hardTokens: 24_000, keepTurns: 12, maxRequestBytes: 140_000 };
+const CONTEXT_BUDGET: ContextBudget = { softTokens: 48_000, hardTokens: 96_000, keepTurns: 40, maxRequestBytes: 480_000 };
 
 export interface ContextBudget {
   softTokens: number;
@@ -203,7 +203,7 @@ export class TurnEngine {
     if (error !== undefined && bodyRejected(error)) {
       this.squeeze += 1;
       const dropped = this.compact(this.budget.keepTurns >> this.squeeze);
-      this.options.log?.warn(`the Claude API refused the request body; compacted ${dropped} turns (attempt ${this.squeeze})`);
+      this.options.log?.warn(`the Mistral API refused the request body; compacted ${dropped} turns (attempt ${this.squeeze})`);
     } else if (error === undefined) {
       this.squeeze = 0;
     }
@@ -415,8 +415,9 @@ async function within(promise: Promise<unknown>, ms: number): Promise<void> {
 
 /** The API refused the request body itself (malformed or too large): the same conversation would be refused again. */
 function bodyRejected(err: unknown): boolean {
-  if (!(err instanceof Anthropic.APIError)) return false;
-  return err.status === 413 || (err.status === 400 && /request body/i.test(err.message));
+  if (!(err instanceof Error)) return false;
+  const status = (err as { status?: number }).status;
+  return status === 413 || (status === 400 && /request body/i.test(err.message));
 }
 
 /** The model refers to events by id (e12) in its head, never out loud. */

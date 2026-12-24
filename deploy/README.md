@@ -54,9 +54,8 @@ Fill in `.env`. The essentials:
 | `APP_SECRET` | `openssl rand -base64 48`. Encrypts stream keys and stage links; **back it up**: without it, stored stream keys can't be decrypted |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` |
 | `DEV_GATE_PASSWORD` | Required while `AUTH_MODE=dev` (no sign-in yet): the whole site asks for this password, except stage links, webhooks and health checks |
-| `ANTHROPIC_API_KEY` | Without it, hosts run an offline scripted brain |
-| `OPENROUTER_API_KEY` | The default voice, Fish Audio's Drama 3 ([ADR-0030](../docs/adr/0030-fish-audio-default-voice.md)): an OpenRouter key with credits. Without it, ElevenLabs or the self-hosted voice, hosts speak in captions only |
-| `ELEVENLABS_API_KEY` | Optional: ElevenLabs voices next to Fish |
+| `MISTRAL_API_KEY` | Without it, hosts run an offline scripted brain. Also powers the default voice (Voxtral TTS) |
+| `ELEVENLABS_API_KEY` | Optional: ElevenLabs voices next to Voxtral |
 | `POCKET_TTS_SECRET` | The self-hosted voice: `openssl rand -hex 24`, then `docker compose --profile tts up -d --build` |
 | `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` | Mercado Pago; leave both empty to run without billing |
 

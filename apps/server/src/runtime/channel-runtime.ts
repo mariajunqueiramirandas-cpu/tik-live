@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { Mistral } from "@mistralai/mistralai";
 import {
   injectEventSchema,
   isUnlimited,
@@ -26,21 +26,21 @@ import { loadSegmentScores, saveSegmentScores } from "../repos/segment-scores";
 import { latestSummary } from "../repos/streams";
 import { addUsage, channelCostOn, dayKey } from "../repos/usage";
 import { loadViewers, saveViewers, type ViewerRow } from "../repos/viewers";
-import { ClaudeChronicler } from "./brain/chronicle";
+import { MistralChronicler } from "./brain/chronicle";
 import { Director } from "./brain/director";
-import { ClaudeHost, ScriptedHost, type HostBrain } from "./brain/host";
+import { MistralHost, ScriptedHost, type HostBrain } from "./brain/host";
 import { HostFacts } from "./brain/host-facts";
 import { ViewerMemory, type ViewerPersistence, type ViewerRecord } from "./brain/memory";
 import { toUtterance } from "./brain/sentences";
 import { Triage, type TriageResult } from "./brain/triage";
 import { GameMaster } from "./games/master";
 import { LoopRanking } from "./games/ranking";
-import { ClaudeGameWriter } from "./games/writer";
+import { MistralGameWriter } from "./games/writer";
 import { LatencyTracker } from "./latency";
 import { StreamPulse } from "./pulse";
 import { Dj } from "./dj";
 import type { DjCache } from "./dj-cache";
-import { ClaudeModerator, SafetyGate } from "./safety/gate";
+import { MistralModerator, SafetyGate } from "./safety/gate";
 import { SegmentScores } from "./segment-scores";
 import { sanitizeEvent } from "./sources/sanitize";
 import { SimulatorSource } from "./sources/simulator";
@@ -58,7 +58,7 @@ import { TtsError, type TtsProvider } from "./voice/tts";
 export interface RuntimeContext {
   db: Db;
   config: AppConfig;
-  anthropic: Anthropic | null;
+  mistral: Mistral | null;
   log: Logger;
   now?: () => number;
   /** Warms the automatic DJ's next track on disk (ADR-0045). */
@@ -109,7 +109,7 @@ export class ChannelRuntime {
   private segmentScores!: SegmentScores;
   private triage!: Triage;
   private gate!: SafetyGate;
-  private moderator: ClaudeModerator | null = null;
+  private moderator: MistralModerator | null = null;
   private host!: HostBrain;
   private speech!: SpeechPipeline;
   private director!: Director;
@@ -178,10 +178,10 @@ export class ChannelRuntime {
     this.hostFacts = new HostFacts(facts, { persistence: { save: (all) => saveHostFacts(ctx.db, channel.id, all, new Date(this.now())) }, now: this.now });
     this.triage = new Triage({ blocklist: channel.safety.blocklist, hostName: channel.persona.name, memory: this.memory, now: this.now });
 
-    const ai = ctx.anthropic;
+    const ai = ctx.mistral;
     this.moderator =
       ai && ctx.config.MODERATION_ENABLED
-        ? new ClaudeModerator({ client: ai, model: ctx.config.MODERATION_MODEL ?? this.plan.models.moderator, settings: channel.safety, onUsage: (u) => this.usage(u) })
+        ? new MistralModerator({ client: ai, model: ctx.config.MODERATION_MODEL ?? this.plan.models.moderator, settings: channel.safety, cacheKey: `mod:${channel.id}`, onUsage: (u) => this.usage(u) })
         : null;
     this.gate = new SafetyGate({
       blocklist: channel.safety.blocklist,
@@ -227,7 +227,7 @@ export class ChannelRuntime {
     const sounds = () => this.channel.persona.sound?.effects !== false;
     this.ranking = new LoopRanking({ stage, sounds, now: this.now, log: this.log });
     this.games = new GameMaster({
-      writer: ai ? new ClaudeGameWriter({ client: ai, model: ctx.config.HOST_MODEL ?? this.plan.models.host, onUsage: (u) => this.usage(u), log: this.log }) : null,
+      writer: ai ? new MistralGameWriter({ client: ai, model: ctx.config.HOST_MODEL ?? this.plan.models.host, cacheKey: `games:${channel.id}`, onUsage: (u) => this.usage(u), log: this.log }) : null,
       gate: this.gate,
       stage,
       blocklist: () => this.channel.safety.blocklist,
@@ -270,13 +270,14 @@ export class ChannelRuntime {
       ranking: this.ranking,
       hostFacts: this.hostFacts,
       segmentScores: this.segmentScores,
-      ...(ai && this.host instanceof ClaudeHost
+      ...(ai && this.host instanceof MistralHost
         ? {
-            chronicler: new ClaudeChronicler({
+            chronicler: new MistralChronicler({
               client: ai,
               model: ctx.config.MODERATION_MODEL ?? this.plan.models.moderator,
               memory: this.memory,
               blocklist: () => this.channel.safety.blocklist,
+              cacheKey: `chronicle:${channel.id}`,
               onUsage: (u) => this.usage(u),
               log: this.log,
             }),
@@ -444,7 +445,7 @@ export class ChannelRuntime {
           void this.playMusic(track, false);
           return { ok: true };
         }
-        if (command.prompt && !(this.host instanceof ClaudeHost)) {
+        if (command.prompt && !(this.host instanceof MistralHost)) {
           // The offline host can't compose; play something from the library instead.
           const ids = Object.keys(MUSIC_LIBRARY);
           const pick = ids[Math.floor(Math.random() * ids.length)] as string;
@@ -814,15 +815,15 @@ export class ChannelRuntime {
 
   private defaultHost(channel: ChannelRow, speechLanguage: string | undefined): HostBrain {
     const { ctx } = this.options;
-    if (!ctx.anthropic) return new ScriptedHost(channel.persona);
-    return new ClaudeHost({
-      client: ctx.anthropic,
+    if (!ctx.mistral) return new ScriptedHost(channel.persona);
+    return new MistralHost({
+      client: ctx.mistral,
       persona: channel.persona,
       safety: channel.safety,
       ...(speechLanguage ? { speechLanguage } : {}),
       model: ctx.config.HOST_MODEL ?? this.plan.models.host,
       effort: ctx.config.HOST_EFFORT,
-      thinking: ctx.config.HOST_THINKING,
+      cacheKey: `host:${channel.id}`,
       onUsage: (u) => this.usage(u),
       log: this.log,
     });
