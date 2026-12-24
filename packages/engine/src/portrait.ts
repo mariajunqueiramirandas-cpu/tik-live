@@ -1,20 +1,20 @@
 import type { Emotion, Look } from "@tik-live/shared";
 import { facePose } from "./character/face";
-import { hexToRgb } from "./color";
+import { hexToRgb, wallPaint } from "./color";
 import { Gl } from "./gl/gl";
-import { ATMOSPHERE_FRAGMENT, ORB_FRAGMENT, RECT_VERTEX } from "./gl/shaders";
-import { GOLD } from "./stage/atmosphere";
+import { ORB_FRAGMENT, RECT_VERTEX, SPEAKER_FRAGMENT } from "./gl/shaders";
+import { GOLD, SPEAKER_EXTENT } from "./stage/atmosphere";
 
 export interface PortraitOptions {
   /** Width and height of the picture, in pixels. */
   size?: number;
   emotion?: Emotion;
-  /** Moment of the orb's wobble and the water's motion, in seconds. */
+  /** Moment of the orb's wobble, in seconds. */
   time?: number;
 }
 
 /**
- * The character as a square profile picture: the stage's own atmosphere and
+ * The character as a square profile picture: the stage's own speaker and
  * orb shaders drawn once, so the picture matches what viewers see live. The
  * shaders' constants are tuned for a 1080 px wide stage, so it draws a
  * logical 1080×1080 square scaled to `size`. Throws without WebGL2.
@@ -38,26 +38,29 @@ export function renderPortrait(look: Look, options: PortraitOptions = {}): Promi
   try {
     const quad = gl.quad();
     g.viewport(0, 0, size, size);
-    g.disable(g.BLEND);
-    gl.program("atmosphere", RECT_VERTEX, ATMOSPHERE_FRAGMENT)
-      .use()
-      .v2("u_res", logical, logical)
-      .v4("u_rect", 0, 0, logical, logical)
-      .f("u_time", time)
-      .rgb("u_bg", hexToRgb(look.background))
-      .rgb("u_primary", primary)
-      .rgb("u_secondary", secondary)
-      .rgb("u_gold", GOLD)
-      .v2("u_orb", orb.x, orb.y)
-      .f("u_glow", 0.6)
-      .f("u_flash", 0)
-      .v4("u_halo", orb.r, 0, 0, 1)
-      .f("u_haloAa", 2.4 / (orb.r * scale))
-      .v2("u_fx", 0, 0);
-    quad.draw();
-
+    const [r, green, b] = hexToRgb(wallPaint(look.background));
+    g.clearColor(r, green, b, 1);
+    g.clear(g.COLOR_BUFFER_BIT);
     g.enable(g.BLEND);
     g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+    // The host in its speaker: the cone fills the circle the picture is cropped to.
+    const cone = logical * 0.52;
+    const reach = cone * SPEAKER_EXTENT;
+    gl.program("speaker", RECT_VERTEX, SPEAKER_FRAGMENT)
+      .use()
+      .v2("u_res", logical, logical)
+      .v4("u_rect", orb.x - reach, orb.y - reach, reach * 2, reach * 2)
+      .f("u_time", time)
+      .f("u_px", 1 / (cone * scale))
+      .f("u_push", 0)
+      .f("u_body", orb.r / cone)
+      .f("u_glow", 0.6)
+      .rgb("u_primary", primary)
+      .rgb("u_secondary", secondary)
+      .rgb("u_led", primary)
+      .v4("u_level", 0.9, 0, 0, 1);
+    quad.draw();
+
     const half = orb.r * orb.extent;
     gl.program("orb", RECT_VERTEX, ORB_FRAGMENT)
       .use()

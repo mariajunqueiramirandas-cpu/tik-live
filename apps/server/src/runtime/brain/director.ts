@@ -18,6 +18,7 @@ import {
   type LiveEvent,
   type Persona,
   RETIRED_GAME_KINDS,
+  giftSound,
   type PerksCard,
   runOfShow,
   seededRandom,
@@ -813,10 +814,9 @@ export class Director {
         // Gifts during an open round power it up for everyone (ADR-0029).
         this.options.games?.handleGift(event);
         this.options.stage.alert(event);
-        this.sound(event.diamonds >= 1_000 ? "fanfare" : event.diamonds >= 100 ? "levelup" : event.diamonds >= 10 ? "chime" : "pop");
-        // The stage goes full hype mode for every gift (ADR-0046): air horn and hitmarkers to go with it.
-        this.sound("airhorn");
-        this.sound("hitmarker");
+        // Each class of gift has its own sound; the air horn is for the dear ones, so a rose and a rocket never sound alike (ADR-0052).
+        this.sound(giftSound(event.diamonds));
+        if (event.diamonds >= 100) this.sound("airhorn");
         this.remember({ at: event.at, kind: "support", event });
         break;
       }

@@ -76,6 +76,14 @@ jobs:
       - run: bunx playwright install --with-deps chromium
       - run: bun run --filter @tik-live/web build
       - run: bun run e2e
+      # What the stage looks like in a real browser (e2e/pictures.e2e.ts), to review visual changes.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage-pictures
+          path: test-results/stage-pictures
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -63,15 +63,9 @@ export class TextLayer implements Layer {
     });
   }
 
-  setGlow(color: string, scale: number): void {
+  /** The host's color: the paper behind the word it is saying. */
+  setGlow(color: string): void {
     this.caption.setGlow(color);
-    this.alerts.setGlow(color);
-    this.chrome.setGlow(color, scale);
-  }
-
-  /** The look's two colors, for the countdown ring. */
-  setColors(primary: string, secondary: string, scale: number): void {
-    this.upNext.setColors(primary, secondary, scale);
   }
 
   /** A ranking changed: the kings card, and the top three on the stage when it matters. */
@@ -100,7 +94,7 @@ export class TextLayer implements Layer {
     const urgent = this.upNext.urgent && !compact;
     this.hook.update(dt, f.t, this.challenge.active ? 1 : f.game);
     this.challenge.update(dt, f.t, f.game, f.scale);
-    this.support.update(dt, f.t, loud || urgent ? 1 : f.game);
+    this.support.update(dt, f.t, loud || urgent ? 1 : f.game, f.scale);
     this.showcase.update(dt, f.t, loud || urgent || this.support.active ? 1 : f.game, f.scale);
     const banner = loud || this.support.active || this.showcase.active;
     // A goal close to done asks for the stage now and then while it's close.
@@ -108,7 +102,7 @@ export class TextLayer implements Layer {
     if (this.goals.near("gifts")) this.moments.queue.push("near-gifts", f.t);
     this.moments.update(dt, f.t, !compact && !banner && !urgent, f.scale);
     let placement: NextPlacement = "stage";
-    if (compact) placement = "column";
+    if (compact) placement = this.upNext.soon && !this.card.asking ? "column" : "hidden";
     else if ((banner && !urgent) || loud || this.moments.active) placement = "hidden";
     this.upNext.update(dt, f.t, placement, f.scale);
 
@@ -123,10 +117,9 @@ export class TextLayer implements Layer {
     this.boss.update(dt, f.t, this.card.bottom(this.upNext.columnHeight), f.game, f.scale);
   }
 
-  draw(): void {
+  draw(f: Frame): void {
     const { ctx } = this;
     ctx.drawSprite(this.chrome.title);
-    ctx.drawSprite(this.card.aura);
     ctx.drawSprite(this.card.sprite);
     ctx.drawSprite(this.goals.sprite);
     ctx.drawSprite(this.ticker.sprite);
@@ -142,7 +135,8 @@ export class TextLayer implements Layer {
     // The disclosure badge is a legal requirement: it's drawn last but one and never hidden.
     ctx.drawSprite(this.chrome.badge);
     this.alerts.forEachSprite(ctx.drawSprite);
-    ctx.drawSprite(this.caption.sprite);
+    // The caption waits while a big gift has the middle of the stage.
+    if (f.cover < 0.5) ctx.drawSprite(this.caption.sprite);
   }
 
   repaint(scale: number): void {

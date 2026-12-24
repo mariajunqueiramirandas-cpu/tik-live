@@ -22,6 +22,7 @@ import {
   timerFraction,
   trackPosition,
 } from "../src/game/model";
+import { matchLetters } from "../src/game/boards/words";
 import { alertDetail } from "../src/engine";
 import { giftFlavor, giftTier, KIND, nextCombo } from "../src/stage/fx";
 
@@ -268,7 +269,7 @@ describe("pt-BR board text", () => {
 
 describe("gift effects", () => {
   it("tiers gifts by diamonds", () => {
-    expect([1, 9, 10, 99, 100, 999, 1000, 44_999].map(giftTier)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+    expect([1, 9, 10, 99, 100, 999, 1000, 4_999, 5_000, 44_999].map(giftTier)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
   });
 
   it("gives roses and space gifts their own flavor", () => {
@@ -281,7 +282,7 @@ describe("gift effects", () => {
 
   it("knows a particle kind for every particle effect", () => {
     expect(EFFECTS.length).toBe(13);
-    expect(Object.keys(KIND)).toEqual(["dot", "confetti", "heart", "star", "sparkle", "note", "bubble", "streak", "petal", "hit"]);
+    expect(Object.keys(KIND)).toEqual(["dot", "confetti", "heart", "star", "sparkle", "note", "bubble", "streak", "petal", "hit", "leaf"]);
   });
 });
 
@@ -296,5 +297,19 @@ describe("gift combos", () => {
     // 0, 2, 4 are a run of three; 8.5 is 4.5 s later (still on), 9 makes five.
     expect(count).toBe(5);
     expect(nextCombo(5, 9, 14.5)).toBe(1);
+  });
+});
+
+describe("the scramble's blocks", () => {
+  it("walks each block from its shuffled place to its place in the word, using each one once", () => {
+    const word = [..."ABACAXI"];
+    const from = matchLetters([..."AIBACAX"], word);
+    expect(from.map((i) => "AIBACAX"[i])).toEqual(word);
+    expect(new Set(from).size).toBe(word.length);
+  });
+
+  it("still gives every letter a block when the word and the letters differ", () => {
+    expect(new Set(matchLetters(["A", "B"], ["B", "C"])).size).toBe(2);
+    expect(matchLetters([], ["A"])).toEqual([0]);
   });
 });

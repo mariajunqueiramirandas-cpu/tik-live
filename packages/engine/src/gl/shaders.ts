@@ -27,137 +27,174 @@ float noise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }`;
 
-export const ATMOSPHERE_FRAGMENT = /* glsl */ `#version 300 es
+/**
+ * The light on the paredão (ADR-0052): how much of each color reaches every
+ * point of the wall (rgb), and the haze that glows by itself (a). Everything
+ * here is soft, so it renders at a fraction of the output and WALL_FRAGMENT
+ * reads it back at full size.
+ */
+export const LIGHT_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 o;
 uniform vec2 u_res;
 uniform float u_time;
-uniform vec3 u_bg;
 uniform vec3 u_primary;
 uniform vec3 u_secondary;
 uniform vec3 u_gold;
-uniform vec2 u_orb;
+uniform vec4 u_orb;      // x, y, body radius, alpha
 uniform float u_glow;
 uniform float u_flash;
-uniform vec4 u_halo;     // body radius (stage px), squash, voice amplitude, character alpha
-uniform float u_haloAa;  // about two screen pixels, in body radii
 uniform vec2 u_fx;       // spotlight 0..1, gold over the whole stage 0..1
-${NOISE}
-// Rendered at reduced resolution into an offscreen buffer (everything here is
-// soft); UPSCALE_FRAGMENT brings it to full size and adds the dither.
+uniform float u_party;   // how hard the moving heads work, 0..1
+// A moving head's pool of light: an ellipse sliding over the wall.
+float pool(vec2 px, vec2 c, vec2 r, float a) {
+  float cs = cos(a), sn = sin(a);
+  vec2 d = px - c;
+  d = vec2(d.x * cs + d.y * sn, -d.x * sn + d.y * cs) / r;
+  return smoothstep(1.0, 0.55, length(d));
+}
 void main() {
   vec2 px = v_uv * u_res;
-  float y = v_uv.y;
-  vec3 top = mix(u_bg, u_primary, 0.10);
-  vec3 bottom = u_bg * 0.62;
-  vec3 col = mix(top, u_bg, smoothstep(0.0, 0.45, y));
-  col = mix(col, bottom, smoothstep(0.45, 1.0, y));
-
-  // Light shafts from the surface.
-  float shafts = 0.0;
-  for (int i = 0; i < 4; i++) {
-    float fi = float(i);
-    float sway = sin(u_time * 0.15 + fi * 1.7) * 90.0;
-    float d = (px.x - (160.0 + fi * 250.0 + sway)) - px.y * 0.32;
-    shafts += smoothstep(140.0, 0.0, abs(d - 60.0));
-  }
-  col += u_primary * shafts * 0.05 * (1.0 - smoothstep(0.0, 0.75, y));
-
-  // Caustics rippling near the top.
-  vec2 q = px / 150.0;
-  float c = noise(q + vec2(u_time * 0.07, u_time * 0.05)) + noise(q * 1.9 - vec2(u_time * 0.05, -u_time * 0.06));
-  float caustic = pow(1.0 - abs(c - 1.0), 8.0);
-  col += u_primary * caustic * 0.045 * (1.0 - smoothstep(0.0, 0.45, y));
-
-  // The character's light on the water, plus the gold flash from gifts.
-  float dist = length(px - u_orb);
-  col += (u_primary * 0.33 + u_secondary * 0.14) * exp(-dist / 270.0) * u_glow;
-  col += u_gold * exp(-dist / 230.0) * u_flash * 0.45;
-
-  // The character's halo. It used to be part of the orb pass, which then ran
-  // the whole face shader over a quad mostly covered by halo; here it costs a
-  // sixteenth of the pixels. The body, drawn on top at full resolution, covers
-  // the inside.
-  if (u_halo.w > 0.0) {
-    vec2 bp = (px - u_orb) / u_halo.x;
-    bp /= vec2(1.0 + u_halo.y, 1.0 - u_halo.y);
-    float ang = atan(bp.y, bp.x);
-    float wob = 1.0 + 0.025 * sin(3.0 * ang + u_time * 1.7) + 0.018 * sin(2.0 * ang - u_time * 1.1) + u_halo.z * 0.022 * sin(5.0 * ang + u_time * 7.0);
-    float dBody = length(bp) - wob;
-    float halo = exp(-max(dBody, 0.0) * 4.0) * (0.3 + u_halo.z * 0.35 + u_flash * 0.35) * smoothstep(-u_haloAa, u_haloAa, dBody) * u_halo.w;
-    vec3 haloCol = mix(u_primary, u_secondary, 0.3) + u_gold * u_flash * 0.4;
-    col = col * (1.0 - 0.5 * halo) + haloCol * halo;
-  }
-
-  // Spotlight: a cone of light from above onto the character, the rest dimmed.
+  float t = u_time;
+  // The street at night: more light up top, falling off to the pavement.
+  vec3 light = vec3(1.0, 0.96, 0.9) * mix(0.62, 0.3, smoothstep(0.1, 0.95, v_uv.y));
+  // The host lights the wall around it.
+  float d = length(px - u_orb.xy);
+  float near = exp(-d / (u_orb.z * 2.6));
+  light += (mix(vec3(1.0), u_primary, 0.45) * 0.95 * near + u_secondary * 0.25 * exp(-d / (u_orb.z * 4.6))) * u_glow * u_orb.w;
+  light += u_gold * u_flash * 1.1 * exp(-d / (u_orb.z * 3.4));
+  // Three moving heads sweep the boxes.
+  float reach = 0.35 + 0.5 * u_party;
+  light += mix(vec3(1.0), u_primary, 0.8) * reach * pool(px, vec2(540.0 + 470.0 * sin(t * 0.31), 980.0 + 380.0 * sin(t * 0.23 + 1.0)), vec2(210.0, 300.0), 0.5 * sin(t * 0.31));
+  light += mix(vec3(1.0), u_secondary, 0.8) * reach * pool(px, vec2(540.0 - 450.0 * sin(t * 0.27 + 0.6), 1240.0 + 420.0 * cos(t * 0.19)), vec2(190.0, 320.0), -0.5 * sin(t * 0.27));
+  light += vec3(1.0, 0.86, 0.55) * reach * 0.8 * pool(px, vec2(540.0 + 420.0 * cos(t * 0.21), 560.0 + 420.0 * sin(t * 0.29 + 2.0)), vec2(170.0, 250.0), 0.4 * cos(t * 0.21));
+  float haze = near * 0.16 * u_glow * u_orb.w;
+  // Spotlight: one hard cone from above, everything else goes down.
   if (u_fx.x > 0.0) {
-    float r = u_halo.x;
-    float spread = 50.0 + max(0.0, px.y + 200.0) / (u_orb.y + 200.0) * r * 1.4;
-    float cone = smoothstep(spread, spread * 0.5, abs(px.x - u_orb.x)) * smoothstep(u_orb.y + r * 2.4, u_orb.y + r * 0.8, px.y);
-    vec2 pd = (px - u_orb - vec2(0.0, r * 1.35)) / vec2(r * 1.7, r * 0.32);
-    col *= 1.0 - u_fx.x * 0.62 * (1.0 - cone);
-    col += (vec3(1.0, 0.95, 0.82) * 0.2 * cone + u_primary * 0.3 * exp(-dot(pd, pd))) * u_fx.x;
+    float r = u_orb.z;
+    float spread = r * (0.9 + 1.3 * clamp(px.y / max(u_orb.y, 1.0), 0.0, 1.4));
+    float cone = smoothstep(spread, spread * 0.82, abs(px.x - u_orb.x)) * smoothstep(u_orb.y + r * 3.1, u_orb.y + r * 1.9, px.y);
+    light = mix(light, vec3(0.1) + vec3(1.0, 0.95, 0.82) * 1.5 * cone, u_fx.x);
+    haze = mix(haze, cone * 0.1, u_fx.x);
   }
-  col += u_gold * u_fx.y * 0.4;
-
+  light += u_gold * u_fx.y * 1.3;
   vec2 vv = v_uv - 0.5;
-  col *= 1.0 - dot(vv, vv) * 0.55;
+  light *= 1.0 - dot(vv, vv) * 0.8;
+  o = vec4(light, haze);
+}`;
+
+/**
+ * The paredão itself: the wall's data texture (stage/wall.ts) painted, lit
+ * and moved. Red is painted wood, green is black or steel, blue is LED. The
+ * four big cones jump with the sound by reading the texture a little closer
+ * to or further from their centers, so a beat costs nothing extra. The
+ * dither is fixed: noise that changes every frame would make the encoder
+ * redo the whole wall every frame.
+ */
+export const WALL_FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 o;
+uniform sampler2D u_wall;
+uniform sampler2D u_light;
+uniform vec2 u_res;
+uniform float u_time;
+uniform vec3 u_paint;
+uniform vec3 u_primary;
+uniform vec3 u_led;
+uniform vec4 u_beat;  // cone travel, LED level, how gold the wall is, how fast the LEDs run
+${NOISE}
+void main() {
+  vec2 px = v_uv * u_res;
+  vec2 c = vec2(px.x < 540.0 ? 270.0 : 810.0, px.y < 1340.0 ? 1068.0 : 1612.0);
+  vec2 d = px - c;
+  float l = length(d) / 232.0;
+  float push = u_beat.x * (1.0 - smoothstep(0.1, 0.86, l));
+  vec3 w = texture(u_wall, (c + d * (1.0 - push * 0.07)) / u_res).rgb;
+  vec4 light = texture(u_light, vec2(v_uv.x, 1.0 - v_uv.y));
+  vec3 paint = u_paint;
+  if (u_beat.z > 0.0) {
+    // Gold leaf: bands of light slide over it. Nothing else on this stage is metal.
+    float band = sin((px.x + px.y * 0.55) * 0.0052 - u_time * 0.7) * 0.5 + 0.5;
+    vec3 leaf = mix(vec3(0.62, 0.33, 0.02), vec3(1.0, 0.8, 0.26), band);
+    leaf += vec3(1.0, 0.95, 0.75) * pow(band, 14.0) * 0.6;
+    paint = mix(paint, leaf, u_beat.z);
+  }
+  vec3 col = w.r * paint * light.rgb;
+  col += w.g * vec3(0.92, 0.97, 1.0) * (0.12 + light.rgb * 0.95) * (1.0 + push * 0.9);
+  // Light only runs around the rings while a gift has the lights going.
+  float run = u_beat.w > 0.01 ? (0.55 + 0.45 * sin(atan(d.y, d.x) * 4.0 - u_time * u_beat.w)) * 1.4 : 1.0;
+  col += w.b * u_led * u_beat.y * run;
+  // The LEDs spill onto the frame and the box around them.
+  col += u_led * u_beat.y * 0.16 * exp(-abs(l - 0.89) * 16.0) * step(l, 1.6);
+  col += u_primary * light.a;
+  col += (hash(px) - 0.5) / 255.0;
   o = vec4(col, 1.0);
 }`;
 
 /**
- * Scales the reduced-resolution atmosphere to full size and dithers it, so
- * gradients don't band after video encoding. The dither pattern is fixed,
- * not animated: noise that changes every frame forces video encoders to
- * re-encode the whole background each frame, instead of skipping it.
+ * The host's own speaker: the character floats where its dust cap would be,
+ * and the cone moves with its voice. One quad around the character.
  */
-export const UPSCALE_FRAGMENT = /* glsl */ `#version 300 es
+export const SPEAKER_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 o;
-uniform sampler2D u_tex;
-uniform vec2 u_res;
-${NOISE}
-void main() {
-  // Render targets store rows bottom-up; v_uv runs top-down.
-  vec3 col = texture(u_tex, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;
-  col += (hash(v_uv * u_res) - 0.5) / 255.0;
-  o = vec4(col, 1.0);
-}`;
-
-export const MOTES_VERTEX = /* glsl */ `#version 300 es
-layout(location = 0) in vec2 a_corner;
-layout(location = 1) in vec4 a_instance;
-uniform vec2 u_res;
 uniform float u_time;
-uniform vec2 u_orb;
-uniform float u_amp;
-out vec2 v_uv;
-out float v_alpha;
+uniform float u_px;      // one screen pixel, in speaker radii
+uniform float u_push;    // cone travel
+uniform float u_body;    // the character's radius, in speaker radii
+uniform float u_glow;
+uniform vec3 u_primary;
+uniform vec3 u_secondary;
+uniform vec3 u_led;
+uniform vec4 u_level;    // LED level, LED run speed, gold 0..1, alpha
+const float EXTENT = 1.12;
+float ring(float r, float at, float w) { return smoothstep(w, 0.0, abs(r - at)); }
 void main() {
-  float speed = 6.0 + a_instance.w * 18.0;
-  float size = 1.5 + 3.5 * fract(a_instance.x * 7.13);
-  float span = u_res.y + 40.0;
-  float x = a_instance.x * u_res.x + sin(u_time * 0.6 + a_instance.y * 6.2831) * 14.0;
-  float y = mod(a_instance.z * span - u_time * speed, span) - 20.0;
-  float near = max(0.0, 1.0 - length(vec2(x, y) - u_orb) / 520.0);
-  v_alpha = 0.15 + 0.45 * fract(a_instance.y * 3.7) + near * u_amp * 0.6;
-  vec2 p = vec2(x, y) + (a_corner - 0.5) * size * 6.0;
-  v_uv = a_corner - 0.5;
-  gl_Position = vec4(p.x / u_res.x * 2.0 - 1.0, 1.0 - p.y / u_res.y * 2.0, 0.0, 1.0);
-}`;
-
-export const GLOW_DOT_FRAGMENT = /* glsl */ `#version 300 es
-precision mediump float;
-in vec2 v_uv;
-in float v_alpha;
-out vec4 o;
-uniform vec3 u_color;
-void main() {
-  float d = length(v_uv) * 2.0;
-  float a = (smoothstep(0.35, 0.0, d) + smoothstep(1.0, 0.0, d) * 0.35) * v_alpha;
-  o = vec4(u_color * a, a);
+  vec2 p = (v_uv - 0.5) * 2.0 * EXTENT;
+  float r = length(p);
+  float aa = u_px * 1.2;
+  float a = atan(p.y, p.x);
+  float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+  float shadow = (1.0 - smoothstep(0.96, EXTENT, length(p - vec2(0.0, 0.03)))) * 0.75;
+  // Light comes off the character at the center, and a little from above.
+  float lit = exp(-max(0.0, r - u_body) * 3.4) * (0.35 + u_glow * 0.75);
+  float top = 0.5 - 0.5 * p.y;
+  vec3 lamp = mix(vec3(1.0), u_primary, 0.6);
+  // Steel frame.
+  vec3 steel = vec3(0.13, 0.135, 0.15) + vec3(0.36) * top * top;
+  float bolt = fract((a / 6.28318) * 8.0 + 0.5) - 0.5;
+  vec2 bp = vec2(bolt * 6.28318 / 8.0 * 0.948, r - 0.948);
+  float bd = length(bp);
+  steel = mix(steel, vec3(0.05), 1.0 - smoothstep(0.03, 0.03 + aa * 2.0, bd));
+  steel = mix(steel, vec3(0.78, 0.8, 0.84) * (0.6 + top * 0.5), 1.0 - smoothstep(0.021, 0.021 + aa * 2.0, bd));
+  vec3 gold = mix(vec3(0.5, 0.26, 0.02), vec3(1.0, 0.82, 0.32), 0.5 + 0.5 * sin(a * 3.0 + u_time * 1.4));
+  steel = mix(steel, gold, u_level.z);
+  vec3 col = steel;
+  // Rubber surround: a half-round that stretches as the cone moves.
+  float travel = u_push * 0.03;
+  float s = clamp((r - 0.72) / 0.165, 0.0, 1.0);
+  float bulge = sin(s * 3.14159);
+  vec3 rubber = vec3(0.028) + vec3(0.2) * pow(bulge, 3.0) * (0.35 + 0.65 * top) + lamp * 0.24 * lit * smoothstep(0.7, 0.1, s);
+  // Paper cone, ribbed, deeper toward the middle.
+  float q = r / (0.72 + travel);
+  float ribs = 0.5 + 0.5 * cos((q - u_push * 0.12) * 62.0);
+  vec3 cone = vec3(0.03, 0.03, 0.036) + vec3(0.05) * q * q;
+  cone += lamp * lit * (0.2 + 0.13 * ribs) + u_secondary * 0.1 * smoothstep(0.45, 1.0, q) * u_glow;
+  cone *= 0.8 + 0.2 * smoothstep(1.0, 0.82, q);
+  vec3 inner = mix(cone, rubber, smoothstep(0.72 - aa, 0.72 + aa, r));
+  col = mix(inner, vec3(0.012), smoothstep(0.885 - aa, 0.885 + aa, r));
+  col = mix(col, steel, smoothstep(0.915 - aa, 0.915 + aa, r));
+  // LED ring in the gap.
+  float run = mix(1.0, 0.45 + 0.75 * (0.5 + 0.5 * sin(a * 4.0 - u_time * u_level.y)), step(0.01, u_level.y));
+  float led = 1.0 - smoothstep(0.009, 0.009 + aa * 1.5, abs(r - 0.9));
+  col += u_led * u_level.x * run * (led + 0.3 * exp(-abs(r - 0.9) * 26.0));
+  // The character's shadow on its own cone.
+  col *= 1.0 - 0.45 * smoothstep(u_body * 1.35, u_body * 0.9, length(p - vec2(0.0, u_body * 0.16)));
+  float alpha = max(body, shadow * (1.0 - body));
+  o = vec4(col * body, alpha) * u_level.w;
 }`;
 
 export const ORB_FRAGMENT = /* glsl */ `#version 300 es
@@ -214,22 +251,22 @@ void main() {
   float ang = atan(p.y, p.x);
   float wob = 1.0 + 0.025 * sin(3.0 * ang + u_time * 1.7) + 0.018 * sin(2.0 * ang - u_time * 1.1) + u_amp * 0.022 * sin(5.0 * ang + u_time * 7.0);
   float dBody = length(p) - wob;
-  float body = fill(dBody, aa);
+  // Cut out of printed paper: flat ink inside a thick black line (ADR-0052).
+  float body = fill(dBody - 0.055, aa);
 
-  // Body: lit from the top left, primary into secondary toward the rim.
-  float g = clamp(length(p - vec2(-0.3, -0.35)) / 1.35, 0.0, 1.0);
-  vec3 c2 = mix(u_primary, u_secondary, 0.65);
-  vec3 col = mix(vec3(1.0), u_primary, smoothstep(0.0, 0.27, g));
-  col = mix(col, c2, smoothstep(0.27, 0.8, g));
-  col = mix(col, u_secondary, smoothstep(0.8, 1.0, g));
-  col += u_primary * smoothstep(-0.25, 0.0, dBody) * 0.22;
+  // Two inks and no gradient: the second one shades the first in dots, bigger toward the bottom right.
+  float shade = smoothstep(0.42, 1.12, length(p - vec2(-0.34, -0.42)) / 1.35);
+  vec2 cell = rot(0.62) * p / 0.082;
+  float dotR = sqrt(shade) * 0.78;
+  float second = shade < 0.004 ? 0.0 : fill(length(fract(cell) - 0.5) - dotR, aa / 0.082);
+  vec3 col = mix(u_primary, u_secondary, second);
+  // A flat catch of light, and a smaller one under it.
+  float gloss = fill(sdEllipse(rot(-0.62) * (p - vec2(-0.5, -0.56)), vec2(0.2, 0.085)), aa);
+  gloss = max(gloss, fill(length(p - vec2(-0.74, -0.27)) - 0.045, aa));
+  col = mix(col, vec3(1.0), gloss * 0.92);
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, vec3(lum) * 0.9, u_desat);
   col = mix(col, u_gold, u_flash * 0.22);
-
-  // Gloss.
-  float gloss = fill(sdEllipse(rot(-0.6) * (p - vec2(-0.38, -0.5)), vec2(0.2, 0.1)), aa * 3.0 + 0.03);
-  col = mix(col, vec3(1.0), gloss * 0.35);
 
   // Face.
   vec2 gaze = u_gaze * 0.08;
@@ -278,13 +315,15 @@ void main() {
   for (int i = 0; i < 2; i++) {
     float side = i == 0 ? -1.0 : 1.0;
     vec2 bq = (p - vec2(side * 0.5, 0.16) - gaze) / vec2(0.12, 0.06);
-    blush += exp(-dot(bq, bq) * 1.6);
+    blush = max(blush, fill((length(bq) - 1.0) * 0.06, aa));
   }
-  col = mix(col, u_secondary, clamp(blush, 0.0, 1.0) * u_blush * 0.5);
+  col = mix(col, vec3(1.0, 0.24, 0.42), blush * u_blush * 0.75);
   col = mix(col, u_ink, ink);
   col = mix(col, vec3(1.0), shine * 0.92);
 
-  // The soft outer glow is drawn with the atmosphere (ATMOSPHERE_FRAGMENT).
+  col = mix(col, vec3(0.082, 0.067, 0.055), fill(-dBody, aa));
+
+  // The light around it is on the wall (LIGHT_FRAGMENT).
   o = vec4(col * body, body) * u_alpha;
 }`;
 

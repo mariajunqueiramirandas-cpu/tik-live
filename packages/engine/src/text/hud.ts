@@ -2,52 +2,54 @@ import type { AlertKind, GoalKind, GoalView, LeaderBoard, LeaderRow, Ticker, UpN
 import { Spring, SPRINGS } from "../anim/spring";
 import type { Gl } from "../gl/gl";
 import {
-  bar,
+  BLACK,
   BLEED,
-  card,
+  BLUE,
   columnWidth,
-  CREAM,
   crown,
-  CYAN,
-  DEEP,
   diamond,
-  DIAMOND,
-  EMBER,
+  fat,
   fit,
-  font,
   formatClock,
   formatCount,
   formatCountdown,
   goalFraction,
   goalLeft,
   goalNear,
+  goldLeaf,
+  GREEN,
   heart,
-  HEART,
   HUD,
+  KRAFT,
   lineOrTwo,
   type Mark,
-  outlined,
+  meter,
+  ORANGE,
   paintPanel,
-  PERK_PINK,
+  paper,
   pickHeader,
+  PINK,
   place,
   play,
   plus,
-  RAFFLE_GREEN,
+  RED,
   ringFraction,
+  setLine,
   share,
   shrinkToFit,
+  slim,
   sparkle,
+  splitFountain,
   stageY,
   star,
-  sweep,
-  tab,
-  VIOLET,
   WAY_COLORS,
   WAY_MARKS,
+  WHITE,
+  wrapToFit,
+  YELLOW,
   type Canvas2D,
 } from "./kit";
-import { GOLD, HAZE, INK, measureWith, roundRect, TextSprite, truncate, withAlpha } from "./sprites";
+import { measureWith, TextSprite, truncate } from "./sprites";
 
 /**
  * The stage's calm edges (ADR-0049): what stays on screen, small and
@@ -72,8 +74,12 @@ const LEFT = HUD.margin;
 const PAD = 14;
 /** Anything that moves repaints at most this often. */
 const FRAME_S = 1 / 30;
-/** How far the glow around the kings card reaches past it. */
-const AURA = 30;
+/** Turns what's painted next a touch, around a sheet's center: pasted by hand, never quite level. */
+function askew(ctx: Canvas2D, w: number, h: number, degrees: number): void {
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate((degrees * Math.PI) / 180);
+  ctx.translate(-w / 2, -h / 2);
+}
 
 function enter(sprite: TextSprite, wasHidden: boolean): void {
   if (wasHidden) {
@@ -91,7 +97,9 @@ function rightX(compact: boolean): number {
 
 // ---- the title and its chips ---------------------------------------------------
 
-const TITLE = { size: 44, minSize: 34, maxWidth: HUD.right - HUD.margin, glow: 30 };
+/** The AI badge has to be read, not just be there. */
+export const BADGE_HEIGHT = 54;
+const TITLE = { size: 42, minSize: 28, maxWidth: HUD.right - HUD.margin - 48, height: 56 };
 
 /** The segment's title, and the AI-disclosure badge under it (a legal requirement: always on). */
 export class Chrome {
@@ -99,8 +107,6 @@ export class Chrome {
   readonly badge: TextSprite;
   private titleText = "";
   private badgeText = "";
-  private glow = CYAN;
-
   constructor(gl: Gl) {
     this.title = new TextSprite(gl);
     this.badge = new TextSprite(gl);
@@ -110,12 +116,6 @@ export class Chrome {
   /** Where the badge ends (stage px): the now-playing chip sits right of it. */
   get badgeRight(): number {
     return this.badge.width > 0 ? this.badge.x + this.badge.width - BLEED : LEFT + 240;
-  }
-
-  setGlow(color: string, scale: number): void {
-    this.glow = color;
-    if (this.titleText) this.paintTitle(scale);
-    if (this.badgeText) this.paintBadge(scale);
   }
 
   setTitle(text: string, scale: number): void {
@@ -144,49 +144,31 @@ export class Chrome {
   }
 
   private paintTitle(scale: number): void {
-    // Long titles shrink a little first, then squeeze into the safe frame.
-    let size = TITLE.size;
-    while (size > TITLE.minSize && measureWith(font(820, size))(this.titleText) > TITLE.maxWidth) size -= 1;
-    const f = font(820, size);
-    const pad = TITLE.glow;
-    const width = Math.min(TITLE.maxWidth, measureWith(f)(this.titleText)) + pad * 2;
-    this.title.x = LEFT - pad;
-    this.title.y = HUD.titleTop - pad;
-    const glow = this.glow;
-    const text = this.titleText;
-    this.title.draw(width, TITLE.size * 1.2 + pad * 2, scale, (ctx) => {
-      ctx.font = f;
-      ctx.textBaseline = "alphabetic";
-      ctx.shadowColor = withAlpha(glow, 0.6);
-      ctx.shadowBlur = 24;
-      ctx.fillStyle = INK;
-      ctx.fillText(text, pad, pad + TITLE.size * 0.95, TITLE.maxWidth);
-      ctx.shadowColor = "rgba(5,2,18,0.6)";
-      ctx.shadowBlur = 8;
-      ctx.fillText(text, pad, pad + TITLE.size * 0.95, TITLE.maxWidth);
+    const text = shrinkToFit(this.titleText, fat, TITLE.size, TITLE.minSize, TITLE.maxWidth);
+    const width = measureWith(text.font)(text.text) + 44;
+    const height = TITLE.height;
+    place(this.title, LEFT - 6, HUD.titleTop - 2);
+    paintPanel(this.title, width, height, scale, (ctx) => {
+      askew(ctx, width, height, -0.7);
+      paper(ctx, 0, 0, width, height, WHITE, { seed: 11 });
+      ctx.font = text.font;
+      ctx.fillStyle = BLACK;
+      ctx.fillText(text.text, 22, height / 2 + text.size * 0.38);
     });
   }
 
+  /** The AI badge: white on black tape, plain and always there. */
   private paintBadge(scale: number): void {
-    const f = font(760, 25);
+    const f = slim(38);
     const text = this.badgeText;
-    const height = 42;
-    const width = measureWith(f)(text) + 62;
-    const glow = this.glow;
-    place(this.badge, LEFT, HUD.chipsTop);
+    const height = BADGE_HEIGHT;
+    const width = measureWith(f)(text) + 34;
+    place(this.badge, LEFT, HUD.chipsTop - 2);
     paintPanel(this.badge, width, height, scale, (ctx) => {
-      ctx.fillStyle = "rgba(16,8,40,0.74)";
-      roundRect(ctx, 0, 0, width, height, height / 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(244,240,255,0.34)";
-      ctx.lineWidth = 1.5;
-      roundRect(ctx, 0.75, 0.75, width - 1.5, height - 1.5, (height - 1.5) / 2);
-      ctx.stroke();
-      sparkle(ctx, 23, height / 2, 20, glow);
+      paper(ctx, 0, 0, width, height, BLACK, { seed: 5, flat: true, lift: 3 });
       ctx.font = f;
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = INK;
-      ctx.fillText(text, 41, height / 2 + 1);
+      ctx.fillStyle = WHITE;
+      ctx.fillText(text, 17, height / 2 + 16);
     });
   }
 }
@@ -196,8 +178,8 @@ export class Chrome {
 /** Where up next is drawn: big in the moment stage, as a pill atop the left column in a game, or not at all. */
 export type NextPlacement = "stage" | "column" | "hidden";
 
-const NEXT_STAGE = { width: 620, height: 108, ring: 88, radius: 35, line: 10 };
-const NEXT_PILL = { height: 72, ring: 64, radius: 25, line: 7 };
+const NEXT_STAGE = { width: 780, height: 152, ring: 140, radius: 61, line: 16 };
+const NEXT_PILL = { height: 98, ring: 88, radius: 36, line: 9 };
 /** Under a minute the ring turns gold, in the last seconds it turns hot and pulses every second. */
 const NEXT_SOON_S = 60;
 const NEXT_FINAL_S = 10;
@@ -234,7 +216,6 @@ export class UpNext {
   private mood: NextMood = "calm";
   private ringPaintedAt = -1;
   private second = Number.NaN;
-  private primary = CYAN;
   /** Where it's drawn now, and where it's going (it fades out, moves, and fades back in). */
   private shown: NextPlacement = "hidden";
   private wanted: NextPlacement = "hidden";
@@ -249,6 +230,11 @@ export class UpNext {
     return this.item !== null;
   }
 
+  /** A minute left or less: worth a place beside a game. */
+  get soon(): boolean {
+    return this.item !== null && this.mood !== "calm";
+  }
+
   /** The last seconds, or due: it outranks the stage's other moments. */
   get urgent(): boolean {
     return this.item !== null && (this.mood === "final" || this.mood === "due");
@@ -257,11 +243,6 @@ export class UpNext {
   /** The room it takes atop the left column (0 unless it's a pill there). */
   get columnHeight(): number {
     return this.item && this.wanted === "column" ? NEXT_PILL.height + HUD.gap : 0;
-  }
-
-  setColors(primary: string, _secondary: string, scale: number): void {
-    this.primary = primary;
-    this.repaint(scale);
   }
 
   set(items: readonly UpNextItem[], now: number, scale: number): void {
@@ -286,6 +267,8 @@ export class UpNext {
 
   update(dt: number, now: number, placement: NextPlacement, scale: number): void {
     this.wanted = this.item ? placement : "hidden";
+    // Its mood follows the clock while it's out of sight too: that's what brings it back.
+    if (this.item && this.shown === "hidden") this.mood = nextMood(this.deadline - now);
     if (this.wanted !== this.shown) {
       // Out where it is, then in where it's going.
       this.card.opacity.target = 0;
@@ -328,27 +311,28 @@ export class UpNext {
     this.second = Number.NaN;
   }
 
+  /** The poster's ink: yellow, orange under a minute, red at the end. */
   private color(): string {
-    if (this.item?.kind === "podium") return GOLD;
     switch (this.mood) {
       case "calm":
-        return this.primary;
+        return YELLOW;
       case "soon":
-        return GOLD;
+        return ORANGE;
       default:
-        return EMBER;
+        return RED;
     }
   }
 
   private paintCard(scale: number, crossfade: boolean, now: number): void {
     const item = this.item as UpNextItem;
     const color = this.color();
+    const ink = color === RED ? WHITE : BLACK;
     if (this.shown === "column") {
-      // A pill atop the left column: the ring, then the title.
+      // A strip atop the left column: the clock, then the title.
       const width = HUD.gameColumn;
       const height = NEXT_PILL.height;
-      const textX = NEXT_PILL.ring + 18;
-      const title = shrinkToFit(item.title, 820, 28, 20, width - textX - PAD);
+      const textX = NEXT_PILL.ring + 20;
+      const title = lineOrTwo(item.title, slim, 44, 38, 38, 32, width - textX - PAD);
       place(this.card, LEFT, HUD.sideTop);
       paintPanel(
         this.card,
@@ -356,23 +340,21 @@ export class UpNext {
         height,
         scale,
         (ctx) => {
-          card(ctx, width, height, color, VIOLET, height / 2);
+          paper(ctx, 0, 0, width, height, color, { seed: 21 });
           ctx.font = title.font;
-          ctx.fillStyle = INK;
-          ctx.textBaseline = "middle";
-          ctx.fillText(title.text, textX, height / 2 + 1);
+          ctx.fillStyle = ink;
+          const lineH = title.size * 1.08;
+          title.lines.forEach((line, i) => ctx.fillText(line, textX, height / 2 + title.size * 0.4 + (i - (title.lines.length - 1) / 2) * lineH));
         },
         crossfade,
         now,
       );
       return;
     }
-    // The resting card in the moment stage: the ring, what it is, and its title, big.
     const { width, height, ring } = NEXT_STAGE;
-    const textX = ring + 34;
-    const room = width - textX - 22;
-    const label = shrinkToFit(nextLabel(item.kind, this.mood === "due"), 900, 24, 19, room);
-    const title = shrinkToFit(item.title, 840, 38, 26, room);
+    const textX = ring + 26;
+    const room = width - textX - 24;
+    const label = shrinkToFit(nextLabel(item.kind, this.mood === "due"), slim, 40, 34, room);
     place(this.card, 540 - width / 2, stageY(height));
     paintPanel(
       this.card,
@@ -380,21 +362,19 @@ export class UpNext {
       height,
       scale,
       (ctx) => {
-        card(ctx, width, height, color, VIOLET, 34);
-        ctx.textBaseline = "alphabetic";
+        askew(ctx, width, height, 0.6);
+        paper(ctx, 0, 0, width, height, color, { seed: 22 });
         ctx.font = label.font;
-        ctx.fillStyle = color;
-        ctx.fillText(label.text, textX, 42);
-        ctx.font = title.font;
-        ctx.fillStyle = INK;
-        ctx.fillText(title.text, textX, 84);
+        ctx.fillStyle = ink;
+        ctx.fillText(label.text, textX, 50);
+        setLine(ctx, item.title.toUpperCase(), textX, 68, room, 60, ink);
       },
       crossfade,
       now,
     );
   }
 
-  /** The ring and the time in it. */
+  /** The clock: a black disc with the time left cut out of it as a wedge. */
   private paintRing(now: number, scale: number): void {
     const item = this.item as UpNextItem;
     const left = Math.max(0, this.deadline - now);
@@ -405,41 +385,32 @@ export class UpNext {
     const color = this.color();
     const c = size / 2;
     const fraction = this.mood === "due" ? 1 : ringFraction(left, this.total);
-    if (pill) place(this.ring, LEFT + 5, HUD.sideTop + (NEXT_PILL.height - size) / 2);
-    else place(this.ring, 540 - NEXT_STAGE.width / 2 + 12, stageY(NEXT_STAGE.height) + (NEXT_STAGE.height - size) / 2);
+    if (pill) place(this.ring, LEFT + 6, HUD.sideTop + (NEXT_PILL.height - size) / 2);
+    else place(this.ring, 540 - NEXT_STAGE.width / 2 + 10, stageY(NEXT_STAGE.height) + (NEXT_STAGE.height - size) / 2);
     paintPanel(this.ring, size, size, scale, (ctx) => {
-      ctx.lineCap = "round";
-      ctx.lineWidth = line;
-      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.fillStyle = BLACK;
       ctx.beginPath();
-      ctx.arc(c, c, radius, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.arc(c, c, radius + line * 0.45, 0, Math.PI * 2);
+      ctx.fill();
       if (fraction > 0.002) {
-        ctx.save();
-        ctx.shadowColor = withAlpha(color, 0.85);
-        ctx.shadowBlur = 10;
-        ctx.strokeStyle = color;
+        ctx.lineWidth = line * 0.62;
+        ctx.strokeStyle = color === RED ? WHITE : color;
         ctx.beginPath();
-        ctx.arc(c, c, radius, -Math.PI / 2, -Math.PI / 2 + fraction * Math.PI * 2);
+        ctx.arc(c, c, radius - line * 0.05, -Math.PI / 2, -Math.PI / 2 + fraction * Math.PI * 2);
         ctx.stroke();
-        ctx.restore();
       }
       ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
       if (this.mood === "due") {
-        // It's due: a play mark (or a crown for the podium).
-        (item.kind === "podium" ? crown : play)(ctx, c + (item.kind === "podium" ? 0 : 3), c, radius * 0.85, color);
+        (item.kind === "podium" ? crown : play)(ctx, c + (item.kind === "podium" ? 0 : 3), c, radius * 0.85, WHITE);
         return;
       }
       // Under a minute, just the seconds, bigger.
       const s = Math.ceil(left);
       const text = s < 60 ? String(s) : formatCountdown(s);
-      const big = pill ? 26 : 34;
-      const small = pill ? 19 : 24;
-      const shown = shrinkToFit(text, 900, s < 60 ? big : small, 13, radius * 2 - line - 6);
+      const shown = shrinkToFit(text, s < 60 ? fat : slim, pill ? 42 : 60, 14, radius * 2 - line - 8);
       ctx.font = shown.font;
-      ctx.fillStyle = this.mood === "calm" ? INK : color;
-      ctx.fillText(shown.text, c, c + 2);
+      ctx.fillStyle = WHITE;
+      ctx.fillText(shown.text, c, c + shown.size * 0.38);
     });
   }
 }
@@ -465,37 +436,35 @@ export function voteTab(options: number): string {
   return options <= 2 ? "VOTE: DIGITE 1 OU 2" : `VOTE: DIGITE 1 A ${options}`;
 }
 
-/** Each king's row: its mark, label and color, and what it says when nobody's there yet. */
-const KINGS: Record<LeaderBoard, { label: string; color: string; mark: Mark; empty: string }> = {
-  gifts: { label: "TOP DOADOR", color: GOLD, mark: crown, empty: "Seja o primeiro!" },
-  likes: { label: "TOP CURTIDAS", color: HEART, mark: heart, empty: "Toque na tela!" },
-};
-const KING_ORDER: readonly LeaderBoard[] = ["gifts", "likes"];
+/** The two sheets' heights and the gap between them, at rest and in a game. */
+const KINGS = { rest: { owner: 164, likes: 78 }, game: { owner: 118, likes: 98 }, overlap: 6 };
 
 /**
- * Who's on top, left of the character: the top gifter (gold, crowned) and
- * the top liker, both at once, so nobody waits for their turn on screen.
- * Whoever isn't there yet is an invitation ("Seja o primeiro!"). A gift
- * flares the gold glow around the card. The full top three take the
- * moment stage when they change (`spotlight.ts`). A vote or one viewer's
- * pick takes this card's place while it's open.
+ * Who's on top, left of the character. The top gifter owns the paredão: its
+ * name goes up in gold, the way every real one is named after somebody
+ * ("PAREDÃO DE DUDA"), until someone outgives them. Under it, on pink, the
+ * top liker. Whoever isn't there yet is an invitation. The full top three
+ * take the moment stage when they change (`spotlight.ts`). A vote or one
+ * viewer's pick takes this card's place while it's open.
  */
 export class LeaderCard {
   readonly sprite: TextSprite;
-  /** The gold glow around the card, brighter for a moment when a gift comes in. */
-  readonly aura: TextSprite;
   private readonly boards: Record<LeaderBoard, { rows: LeaderRow[]; windowMin: number }> = { likes: { rows: [], windowMin: 15 }, gifts: { rows: [], windowMin: 60 } };
   private vote: HudVote | null = null;
   private visible = false;
   private compact = false;
+  /** In a game with up next over it, there's only room for the owner. */
+  private alone = false;
   private body = 0;
   private readonly top = new Spring(HUD.sideTop, SPRINGS.snappy);
-  private flashAt = -Infinity;
-  private auraKey = "";
 
   constructor(gl: Gl) {
     this.sprite = new TextSprite(gl);
-    this.aura = new TextSprite(gl);
+  }
+
+  /** Chat is voting, or somebody is picking: the card needs its whole column. */
+  get asking(): boolean {
+    return this.vote !== null;
   }
 
   /** A ranking's rows (top three), for the moment stage. */
@@ -512,11 +481,10 @@ export class LeaderCard {
     const before = this.boards[board].rows;
     this.boards[board] = { rows: rows.slice(0, 3), windowMin };
     const gift = board === "gifts" && giftCameIn(before, this.boards.gifts.rows);
-    if (gift) this.flashAt = now;
     if (this.vote) return;
     const newKing = (before[0]?.name ?? "") !== (rows[0]?.name ?? "");
     if (newKing || (before[0]?.value ?? 0) !== (rows[0]?.value ?? 0) || !this.visible) this.paint(scale, this.visible && newKing, now);
-    if (gift) this.sprite.pop(1.05);
+    if (gift || newKing) this.sprite.pop(newKing ? 1.14 : 1.05);
   }
 
   /** Shows a vote instead of the kings (null: back to the kings). */
@@ -535,26 +503,19 @@ export class LeaderCard {
 
   /** `above` is the room up next takes atop the column; `compact` folds the card for a game. */
   update(dt: number, now: number, above: number, compact: boolean, scale: number): void {
-    if (compact !== this.compact) {
+    const alone = compact && above > 0;
+    if (compact !== this.compact || alone !== this.alone) {
       this.compact = compact;
+      this.alone = alone;
       if (this.visible) this.paint(scale, true, now);
     }
     this.top.target = HUD.sideTop + above;
     this.top.step(dt);
     place(this.sprite, LEFT, this.top.value);
     this.sprite.update(dt, now);
-    // A soft warm glow while someone holds the crown; it flares when a gift comes in.
-    const flare = Math.max(0, 1 - (now - this.flashAt) / 1.6);
-    const crowned = !this.vote && this.visible && this.boards.gifts.rows.length > 0;
-    this.aura.x = LEFT - AURA;
-    this.aura.y = this.top.value + this.sprite.offsetY.value - AURA;
-    this.aura.zoom.snap(this.sprite.zoom.value);
-    this.aura.opacity.snap(crowned ? Math.min(1, 0.3 + flare) * Math.min(1, Math.max(0, this.sprite.opacity.value)) : 0);
-    this.aura.update(dt, now);
   }
 
   repaint(scale: number): void {
-    this.auraKey = "";
     this.paint(scale, false, 0);
   }
 
@@ -580,165 +541,117 @@ export class LeaderCard {
     paintPanel(this.sprite, columnWidth(this.compact), height, scale, paint, crossfade, now);
   }
 
-  /** Both kings: two lines a row at rest (what they are and the count, then the name), one line a row in a game. */
   private paintKings(scale: number, crossfade: boolean, now: number): void {
     const width = columnWidth(this.compact);
-    const rowH = this.compact ? 46 : 66;
-    const gap = 6;
-    const pad = 8;
-    const height = pad * 2 + rowH * 2 + gap;
-    this.paintAura(width, height, scale);
+    const { owner: ownerH, likes: likesH } = this.compact ? KINGS.game : KINGS.rest;
+    const height = this.alone ? ownerH : ownerH + likesH - KINGS.overlap;
+    const owner = this.boards.gifts.rows[0];
+    const liker = this.boards.likes.rows[0];
     this.draw(
       height,
       scale,
       (ctx) => {
-        const body = ctx.createLinearGradient(0, 0, 0, height);
-        body.addColorStop(0, "rgba(36,12,64,0.92)");
-        body.addColorStop(1, "rgba(20,8,44,0.9)");
-        card(ctx, width, height, GOLD, HEART, 24, body);
-        KING_ORDER.forEach((board, i) => {
-          const king = KINGS[board];
-          const row = this.boards[board].rows[0];
-          const y = pad + i * (rowH + gap);
-          const gold = board === "gifts";
-          // The crown's row sits on a soft gold band: it's the card's loudest thing.
-          if (gold) {
-            const band = ctx.createLinearGradient(pad, 0, width - pad, 0);
-            band.addColorStop(0, withAlpha(GOLD, row ? 0.3 : 0.1));
-            band.addColorStop(1, withAlpha(EMBER, 0.05));
-            ctx.fillStyle = band;
-            roundRect(ctx, pad - 2, y, width - pad * 2 + 4, rowH, 18);
-            ctx.fill();
-          }
-          // The mark in a solid disc.
-          const r = this.compact ? 16 : 20;
-          const cx = pad + 6 + r;
-          const cy = y + rowH / 2;
-          ctx.fillStyle = row ? king.color : withAlpha(king.color, 0.35);
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.fill();
-          king.mark(ctx, cx, cy + 1, r * 1.05, DEEP);
-          const textX = cx + r + 11;
-          const value = row ? formatCount(row.value) : "";
-          const valueMark = gold ? diamond : heart;
-          const valueColor = gold ? DIAMOND : HEART;
-          if (this.compact) {
-            // One line: the name, then the count on the right.
-            const valueFont = font(900, 22);
-            const valueW = value ? measureWith(valueFont)(value) + 22 : 0;
-            const name = shrinkToFit(row ? row.name : king.empty, 820, 23, 16, width - textX - PAD - valueW - 6);
-            ctx.font = name.font;
-            ctx.fillStyle = row ? (gold ? CREAM : INK) : HAZE;
-            ctx.fillText(name.text, textX, cy + 8);
-            if (value) {
-              ctx.font = valueFont;
-              ctx.textAlign = "right";
-              ctx.fillStyle = king.color;
-              ctx.fillText(value, width - PAD, cy + 8);
-              ctx.textAlign = "left";
-              valueMark(ctx, width - PAD - measureWith(valueFont)(value) - 11, cy, 15, valueColor);
-            }
-            return;
-          }
-          // The name big, and under it the count with its mark (or the invitation).
-          const name = shrinkToFit(row ? row.name : king.empty, row ? 850 : 760, 28, 19, width - textX - PAD);
+        // The top liker's strip goes up first, the owner's sheet overlaps it.
+        if (!this.alone) {
           ctx.save();
-          if (row && gold) {
-            ctx.shadowColor = withAlpha(GOLD, 0.7);
-            ctx.shadowBlur = 10;
-          }
+          ctx.translate(0, ownerH - KINGS.overlap);
+          askew(ctx, width, likesH, 0.8);
+          paper(ctx, 0, 0, width, likesH, PINK, { seed: 31, lift: 4 });
+          heart(ctx, 34, likesH / 2 + 2, 36, BLACK);
+          const count = liker ? formatCount(liker.value) : "";
+          const countFont = this.compact ? fat(34) : slim(38);
+          const countW = count ? measureWith(countFont)(count) + 14 : 0;
+          const name = shrinkToFit(liker ? liker.name : "Toque na tela!", slim, 44, 34, width - 62 - 14 - countW);
           ctx.font = name.font;
-          ctx.fillStyle = row ? (gold ? CREAM : INK) : HAZE;
-          ctx.fillText(name.text, textX, y + 31);
+          ctx.fillStyle = BLACK;
+          ctx.fillText(name.text, 62, likesH / 2 + 2 + name.size * 0.42);
+          ctx.font = countFont;
+          ctx.textAlign = "right";
+          ctx.fillText(count, width - 14, likesH / 2 + 15);
           ctx.restore();
-          if (value) {
-            valueMark(ctx, textX + 8, y + 47, 15, valueColor);
-            ctx.font = font(900, 22);
-            ctx.fillStyle = king.color;
-            ctx.fillText(value, textX + 22, y + 55);
-          } else {
-            ctx.font = font(860, 17);
-            ctx.fillStyle = withAlpha(king.color, 0.85);
-            ctx.fillText(king.label, textX, y + 55);
-          }
-        });
+        }
+        ctx.save();
+        askew(ctx, width, ownerH, -0.8);
+        // Gold only once somebody paid for it.
+        paper(ctx, 0, 0, width, ownerH, owner ? goldLeaf(ctx, 0, 0, width, ownerH) : KRAFT, { seed: 30 });
+        const price = owner ? formatCount(owner.value) : "";
+        ctx.font = slim(36);
+        ctx.fillStyle = BLACK;
+        // The narrow column at rest has no room for the "DE" beside the price.
+        const label = owner && this.compact ? "PAREDÃO DE" : "PAREDÃO";
+        ctx.fillText(label, 16, 45);
+        if (price) this.price(ctx, price, width - 14, 30, 32, width - 30 - measureWith(slim(36))(label) - 46);
+        setLine(ctx, owner ? owner.name.toUpperCase() : "SEM DONO", 16, 60, width - 32, ownerH - 60 - 14, BLACK);
+        ctx.restore();
       },
       crossfade,
       now,
     );
   }
 
-  /** The soft gold glow behind the card, repainted only when the card's size changes. */
-  private paintAura(width: number, height: number, scale: number): void {
-    const key = `${width}x${height}`;
-    if (key === this.auraKey) return;
-    this.auraKey = key;
-    this.aura.draw(width + AURA * 2, height + AURA * 2, scale, (ctx) => {
-      // Two passes, a wide warm halo and a tighter bright one, kept inside the texture so it never shows an edge.
-      for (const [blur, alpha] of [
-        [22, 0.7],
-        [9, 0.85],
-      ] as const) {
-        ctx.save();
-        ctx.shadowColor = withAlpha(GOLD, alpha);
-        ctx.shadowBlur = blur;
-        ctx.fillStyle = withAlpha(GOLD, alpha);
-        roundRect(ctx, AURA, AURA, width, height, 24);
-        ctx.fill();
-        ctx.restore();
-      }
-    });
+  /** What it took: a diamond and the count, ending at `right`. */
+  private price(ctx: Canvas2D, text: string, right: number, cy: number, size: number, room: number): void {
+    // A long count in the slim face rather than a small one.
+    const f = measureWith(fat(size))(text) <= room ? fat(size) : slim(size + 4);
+    const w = measureWith(f)(text);
+    ctx.font = f;
+    ctx.fillStyle = BLACK;
+    ctx.textAlign = "right";
+    ctx.fillText(text, right, cy + size * 0.38);
+    ctx.textAlign = "left";
+    diamond(ctx, right - w - size * 0.62, cy + 1, size * 0.85, BLACK);
   }
 
   /** One viewer chooses (a gift power or the raffle's prize): their name on the tab, the options numbered, no tally. */
   private paintPick(vote: HudVote & { by: string }, scale: number, crossfade: boolean, now: number): void {
     const width = columnWidth(this.compact);
     const options = this.compact ? [] : vote.options.slice(0, 3);
-    const head = this.compact ? 60 : 98;
-    const rowH = 46;
-    const foot = 46;
+    const hint = wrapToFit(`${vote.by}, manda o número no chat`, slim, 38, 34, width - PAD * 2, 2);
+    const head = 64;
+    const rowH = 64;
+    const foot = hint.lines.length * 42 + 18;
     const height = head + options.length * rowH + foot;
     this.draw(
       height,
       scale,
       (ctx) => {
-        card(ctx, width, height, GOLD, EMBER);
-        tab(ctx, PAD, PAD, fit(pickHeader(vote.by), font(900, 22), width - PAD * 2 - 58), GOLD, crown);
-        if (!this.compact) {
-          const title = shrinkToFit(vote.title, 800, 26, 20, width - PAD * 2);
-          ctx.font = title.font;
-          ctx.fillStyle = INK;
-          ctx.fillText(title.text, PAD, 84);
-        }
-        options.forEach((option, i) => {
-          const y = head + i * rowH;
-          ctx.fillStyle = "rgba(255,255,255,0.07)";
-          roundRect(ctx, PAD - 4, y + 3, width - PAD * 2 + 8, rowH - 6, 14);
-          ctx.fill();
-          // The number in a gold disc: that's what they type.
-          ctx.fillStyle = GOLD;
-          ctx.beginPath();
-          ctx.arc(PAD + 15, y + rowH / 2, 14, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.font = font(900, 18);
-          ctx.textAlign = "center";
-          ctx.fillStyle = DEEP;
-          ctx.fillText(String(i + 1), PAD + 15, y + rowH / 2 + 7);
-          ctx.textAlign = "left";
-          const text = shrinkToFit(option, 760, 23, 18, width - PAD * 2 - 42);
-          ctx.font = text.font;
-          ctx.fillStyle = INK;
-          ctx.fillText(text.text, PAD + 38, y + rowH / 2 + 8);
-        });
-        const hint = shrinkToFit(`${vote.by}, digite o número no chat`, 760, 21, 16, width - PAD * 2);
+        paper(ctx, 0, 0, width, height, goldLeaf(ctx, 0, 0, width, height), { seed: 41 });
+        setLine(ctx, pickHeader(vote.by), PAD, 16, width - PAD * 2, 36, BLACK, "slim");
+        options.forEach((option, i) => this.option(ctx, i, option, head + i * rowH, width, rowH, "", 0, false));
         ctx.font = hint.font;
-        ctx.fillStyle = GOLD;
-        ctx.fillText(hint.text, PAD, height - 17);
+        ctx.fillStyle = BLACK;
+        hint.lines.forEach((line, i) => ctx.fillText(line, PAD, height - 18 - (hint.lines.length - 1 - i) * 42));
       },
       crossfade,
       now,
     );
+  }
+
+  /** One numbered option on black: the number is what people type, so it's the biggest thing in the row. */
+  private option(ctx: Canvas2D, index: number, text: string, y: number, width: number, rowH: number, end: string, share: number, leading: boolean): void {
+    const x = PAD - 4;
+    const w = width - x * 2;
+    ctx.fillStyle = BLACK;
+    ctx.fillRect(x, y + 3, w, rowH - 6);
+    if (share > 0) {
+      ctx.fillStyle = leading ? PINK : "#6B2A45";
+      ctx.fillRect(x, y + 3, w * share, rowH - 6);
+    }
+    ctx.font = fat(40);
+    ctx.fillStyle = YELLOW;
+    ctx.fillText(String(index + 1), x + 10, y + rowH / 2 + 15);
+    const endFont = slim(36);
+    const endW = end ? measureWith(endFont)(end) + 14 : 0;
+    const label = shrinkToFit(text, slim, 38, 32, w - 54 - endW - 8);
+    ctx.font = label.font;
+    ctx.fillStyle = WHITE;
+    ctx.fillText(label.text, x + 48, y + rowH / 2 + label.size * 0.4);
+    if (end) {
+      ctx.font = endFont;
+      ctx.textAlign = "right";
+      ctx.fillText(end, x + w - 10, y + rowH / 2 + 15);
+      ctx.textAlign = "left";
+    }
   }
 
   /** Chat's vote: what to type on the tab, a bar per option, the leader in gold. In a game, only the leader. */
@@ -748,52 +661,26 @@ export class LeaderCard {
     const total = vote.tally.reduce((sum, n) => sum + n, 0);
     const lead = total ? vote.tally.indexOf(Math.max(...vote.tally)) : -1;
     const shown = this.compact ? [Math.max(0, lead)] : all.map((_, i) => i);
-    const head = this.compact ? 60 : 98;
-    const rowH = 48;
+    const head = this.compact ? 64 : 112;
+    const rowH = 66;
     const height = head + shown.length * rowH + 10;
     this.draw(
       height,
       scale,
       (ctx) => {
-        card(ctx, width, height, GOLD, "#FF5FA2");
-        tab(ctx, PAD, PAD, fit(voteTab(all.length), font(900, 22), width - PAD * 2 - 30), GOLD);
+        paper(ctx, 0, 0, width, height, YELLOW, { seed: 42 });
+        setLine(ctx, voteTab(all.length), PAD, 15, width - PAD * 2, 36, BLACK, "slim");
         if (!this.compact) {
-          const title = shrinkToFit(vote.title, 800, 26, 20, width - PAD * 2);
+          const title = shrinkToFit(vote.title, slim, 38, 34, width - PAD * 2);
           ctx.font = title.font;
-          ctx.fillStyle = INK;
-          ctx.fillText(title.text, PAD, 84);
+          ctx.fillStyle = BLACK;
+          ctx.fillText(title.text, PAD, 97);
         }
+        // The bars already say the share: the numbers go before a name gets cut.
+        const roomy = shown.every((index) => measureWith(slim(32))(all[index] ?? "") <= width - PAD * 2 - 134);
         shown.forEach((index, row) => {
-          const y = head + row * rowH;
-          const share = total ? (vote.tally[index] ?? 0) / total : 0;
-          const leading = index === lead;
-          const w = width - PAD * 2 + 8;
-          ctx.fillStyle = "rgba(255,255,255,0.07)";
-          roundRect(ctx, PAD - 4, y + 3, w, rowH - 6, 14);
-          ctx.fill();
-          if (share > 0) {
-            ctx.fillStyle = withAlpha(leading ? GOLD : VIOLET, 0.42);
-            roundRect(ctx, PAD - 4, y + 3, Math.max(28, w * share), rowH - 6, 14);
-            ctx.fill();
-          }
-          ctx.fillStyle = leading ? GOLD : "rgba(244,240,255,0.85)";
-          ctx.beginPath();
-          ctx.arc(PAD + 15, y + rowH / 2, 14, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.font = font(900, 18);
-          ctx.textAlign = "center";
-          ctx.fillStyle = DEEP;
-          ctx.fillText(String(index + 1), PAD + 15, y + rowH / 2 + 7);
-          ctx.textAlign = "right";
-          ctx.font = font(900, 23);
-          ctx.fillStyle = leading ? GOLD : INK;
-          const pct = total ? `${Math.round(share * 100)}%` : "";
-          ctx.fillText(pct, width - PAD, y + rowH / 2 + 9);
-          ctx.textAlign = "left";
-          const text = shrinkToFit(all[index] ?? "", 760, 23, 18, width - PAD * 2 - 42 - (pct ? 58 : 0));
-          ctx.font = text.font;
-          ctx.fillStyle = INK;
-          ctx.fillText(text.text, PAD + 38, y + rowH / 2 + 8);
+          const portion = total ? (vote.tally[index] ?? 0) / total : 0;
+          this.option(ctx, index, all[index] ?? "", head + row * rowH, width, rowH, total && roomy ? `${Math.round(portion * 100)}%` : "", portion, index === lead);
         });
       },
       crossfade,
@@ -816,18 +703,20 @@ const NEAR_SWEEP_S = 0.7;
  */
 const GOAL_FRAME_S = 1 / 20;
 const GOAL_STEP = 0.02;
-const GOAL_LOOK: Record<GoalKind, { color: string; color2: string; mark: Mark }> = {
-  likes: { color: HEART, color2: "#FF9AD5", mark: heart },
-  gifts: { color: DIAMOND, color2: "#B8F0FF", mark: diamond },
+const GOAL_LOOK: Record<GoalKind, { color: string; mark: Mark }> = {
+  likes: { color: PINK, mark: heart },
+  gifts: { color: "#FFC52E", mark: diamond },
 };
-const GOAL_BAR_H = 42;
+const GOAL_ROW = { rest: 80, game: 92 };
+/** In a game there's room for one goal at a readable size: they take turns this long. */
+const GOAL_TURN_S = 6;
 
 /**
- * The like and gift goals (ADR-0036), right of the character: a thick bar
- * each, with its mark, that fills with a spring as they come in and says
- * what's left ("FALTAM 1.760"). Near the goal a light runs along it (and
- * the moment stage says "QUASE LÁ!" big); reaching it turns the bar gold
- * with a pop. The same bars in a game, a little wider.
+ * The like and gift goals (ADR-0036), right of the character: the
+ * paredão's level meters. A row of lamps each, lit as they come in, under
+ * what's left ("FALTAM 1.760"). Near the goal the last lamps blink (and
+ * the moment stage says "QUASE LÁ!" big); reaching it lights the whole
+ * panel yellow with a pop.
  */
 export class GoalPanel {
   readonly sprite: TextSprite;
@@ -839,6 +728,7 @@ export class GoalPanel {
   private paintedAt = 0;
   private sweepPainted = false;
   private compact = false;
+  private turn = 0;
   private body = 0;
 
   constructor(gl: Gl) {
@@ -889,6 +779,11 @@ export class GoalPanel {
       this.compact = compact;
       dirty = crossfade = true;
     }
+    const turn = compact ? this.turnAt(now) : 0;
+    if (turn !== this.turn) {
+      this.turn = turn;
+      dirty = crossfade = true;
+    }
     // Only while a goal celebrates (the map is empty otherwise).
     if (this.celebrating.size)
       for (const [kind, until] of this.celebrating) {
@@ -923,6 +818,13 @@ export class GoalPanel {
     return this.goals.length ? HUD.sideTop + this.body : HUD.sideTop - HUD.gap;
   }
 
+  /** Which goal a game shows: one just reached, then one nearly there, else they take turns. */
+  private turnAt(now: number): number {
+    for (let i = 0; i < this.goals.length; i++) if (this.celebrating.has((this.goals[i] as GoalView).kind)) return i;
+    for (let i = 0; i < this.goals.length; i++) if (this.near((this.goals[i] as GoalView).kind)) return i;
+    return this.goals.length ? Math.floor(now / GOAL_TURN_S) % this.goals.length : 0;
+  }
+
   /** The light along a near goal's bar, 0 to 1, or null between sweeps (or when no goal is near). */
   private sweepAt(now: number): number | null {
     let any = false;
@@ -933,16 +835,16 @@ export class GoalPanel {
   }
 
   private paint(now: number, scale: number, crossfade = false): void {
-    const goals = this.goals;
+    const goals = this.compact ? this.goals.slice(this.turn, this.turn + 1) : this.goals;
     const width = columnWidth(this.compact);
     const shine = this.sweepAt(now);
     this.sweepPainted = shine !== null;
     this.paintedAt = now;
-    for (const goal of goals) this.painted[goal.kind] = this.fill[goal.kind].value;
+    for (const goal of this.goals) this.painted[goal.kind] = this.fill[goal.kind].value;
     const party = goals.some((goal) => this.celebrating.has(goal.kind));
-    const pad = 10;
-    const gap = 8;
-    const height = pad * 2 + goals.length * GOAL_BAR_H + (goals.length - 1) * gap;
+    const row = this.compact ? GOAL_ROW.game : GOAL_ROW.rest;
+    const pad = 9;
+    const height = pad * 2 + goals.length * row;
     this.body = height;
     place(this.sprite, rightX(this.compact), HUD.sideTop);
     paintPanel(
@@ -951,33 +853,24 @@ export class GoalPanel {
       height,
       scale,
       (ctx) => {
-        card(ctx, width, height, party ? GOLD : HEART, party ? EMBER : DIAMOND, 24);
+        paper(ctx, 0, 0, width, height, party ? YELLOW : BLACK, { seed: 51, flat: true });
         goals.forEach((goal, i) => {
-          const top = pad + i * (GOAL_BAR_H + gap);
+          const top = pad + i * row;
           const look = GOAL_LOOK[goal.kind];
           const done = this.celebrating.has(goal.kind);
           const near = !done && goalNear(goal);
-          const color = done ? GOLD : look.color;
-          const color2 = done ? CREAM : look.color2;
-          const barW = width - pad * 2;
+          const lamps = 16;
           const fraction = done ? 1 : this.fill[goal.kind].value;
-          bar(ctx, pad, top, barW, GOAL_BAR_H, fraction, color, color2);
-          if (near && shine !== null) sweep(ctx, pad, top, barW, GOAL_BAR_H, GOAL_BAR_H / 2, shine, 0.55);
-          // The mark in white at the bar's start, then what's left: the number that makes people tap.
-          ctx.save();
-          ctx.shadowColor = "rgba(10,4,26,0.8)";
-          ctx.shadowBlur = 6;
-          look.mark(ctx, pad + 22, top + GOAL_BAR_H / 2, 22, "#FFFFFF");
-          ctx.restore();
           const text = done ? "META BATIDA!" : near ? `${goalLeft(goal)}!` : goalLeft(goal);
-          const room = barW - 52;
-          const shown = shrinkToFit(text, 900, 24, 17, room);
+          const size = this.compact ? 46 : 38;
+          look.mark(ctx, 32, top + size * 0.62, size * 0.86, party ? BLACK : look.color);
+          const shown = shrinkToFit(text, slim, size, 32, width - 72);
           ctx.font = shown.font;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          outlined(ctx, shown.text, pad + 42 + room / 2, top + GOAL_BAR_H / 2 + 1);
-          ctx.textAlign = "left";
-          ctx.textBaseline = "alphabetic";
+          ctx.fillStyle = party ? BLACK : WHITE;
+          ctx.fillText(shown.text, 58, top + size * 1.02);
+          // The next lamp blinks when it's nearly there.
+          const blink = near && shine !== null ? 1 / lamps : 0;
+          meter(ctx, 14, top + row - (this.compact ? 30 : 24), width - 28, this.compact ? 22 : 17, fraction + blink, done ? "#FFC52E" : look.color, lamps, near ? WHITE : look.color);
         });
       },
       crossfade,
@@ -990,8 +883,8 @@ export class GoalPanel {
 
 /** How long each line stays up before the next. */
 const TICKER_TURN_S = 4.5;
-const TICKER_H = 78;
-const TICKER_COMPACT_H = 66;
+const TICKER_H = 136;
+const TICKER_COMPACT_H = 98;
 
 /**
  * Always on (ADR-0041), under the goals: one line at a time, taking turns
@@ -1062,43 +955,39 @@ export class SupportTicker {
     const line = ticker.lines[this.index % ticker.lines.length] as Ticker["lines"][number];
     const width = columnWidth(this.compact);
     const height = this.compact ? TICKER_COMPACT_H : TICKER_H;
-    const gift = line.way === "gift";
-    const accent = gift ? GOLD : WAY_COLORS[line.way];
-    const chipFont = font(900, 23);
-    const price = line.diamonds ? formatCount(line.diamonds) : "";
-    const chipW = price ? measureWith(chipFont)(price) + 42 : 0;
+    const priced = line.diamonds ? formatCount(line.diamonds) : "";
+    const priceFont = fat(40);
+    const priceW = priced ? Math.max(70, measureWith(priceFont)(priced) + (this.compact ? 54 : 18)) : 58;
     paintPanel(
       this.sprite,
       width,
       height,
       scale,
       (ctx) => {
-        card(ctx, width, height, accent, PERK_PINK, 24);
-        // A gift power's price in a chip, or the way's mark in a disc, then the line.
-        const cy = height / 2;
-        let x = 12;
-        if (price) {
-          ctx.fillStyle = withAlpha(GOLD, 0.24);
-          roundRect(ctx, x, cy - 18, chipW, 36, 18);
-          ctx.fill();
-          diamond(ctx, x + 17, cy + 1, 18, DIAMOND);
-          ctx.font = chipFont;
-          ctx.fillStyle = GOLD;
-          ctx.fillText(price, x + 31, cy + 8);
-          x += chipW + 10;
-        } else {
-          ctx.fillStyle = withAlpha(accent, 0.2);
-          ctx.beginPath();
-          ctx.arc(x + 18, cy, 18, 0, Math.PI * 2);
-          ctx.fill();
-          WAY_MARKS[line.way](ctx, x + 18, cy, 19, accent);
-          x += 46;
-        }
-        const text = lineOrTwo(line.text, 800, 23, 20, 21, 17, width - x - 12);
+        askew(ctx, width, height, 0.7);
+        // A shop's price sign: the price in white on red, what it buys in black on yellow.
+        paper(ctx, 0, 0, width, height, priced ? YELLOW : WHITE, { seed: 61 });
+        ctx.fillStyle = priced ? RED : WAY_COLORS[line.way];
+        ctx.fillRect(6, 6, priceW, height - 12);
+        if (priced) {
+          // Beside the price in a game's low strip, over it at rest.
+          ctx.font = priceFont;
+          ctx.fillStyle = WHITE;
+          if (this.compact) {
+            diamond(ctx, 28, height / 2 + 1, 28, WHITE);
+            ctx.fillText(priced, 47, height / 2 + 15);
+          } else {
+            diamond(ctx, 6 + priceW / 2, height / 2 - 27, 38, WHITE);
+            ctx.fillText(priced, 6 + (priceW - measureWith(priceFont)(priced)) / 2, height / 2 + 38);
+          }
+        } else WAY_MARKS[line.way](ctx, 6 + priceW / 2, height / 2, 32, line.way === "follow" ? WHITE : BLACK);
+        const x = priceW + 18;
+        const pair = wrapToFit(line.text, slim, 42, this.compact ? 30 : 35, width - x - 10, 2);
+        const text = pair.lines.join(" ").length >= line.text.length ? pair : wrapToFit(line.text, slim, 37, 30, width - x - 10, 3);
         ctx.font = text.font;
-        ctx.fillStyle = gift ? GOLD : INK;
-        const lineH = text.size * 1.12;
-        const first = cy - ((text.lines.length - 1) * lineH) / 2 + text.size * 0.36;
+        ctx.fillStyle = BLACK;
+        const lineH = text.size * 1.08;
+        const first = height / 2 - ((text.lines.length - 1) * lineH) / 2 + text.size * 0.4;
         text.lines.forEach((row, i) => ctx.fillText(row, x, first + i * lineH));
       },
       crossfade,
@@ -1109,7 +998,7 @@ export class SupportTicker {
 
 // ---- alerts ------------------------------------------------------------------------
 
-const TOAST = { minWidth: 220, height: 84, gap: 10, icon: 25, life: 6, loudLife: 7.5 };
+const TOAST = { minWidth: 240, height: 98, gap: 8, life: 6, loudLife: 7.5 };
 
 /** What goes between the name and the highlighted end: "duda enviou Rose", "duda ativou Fura-fila!". */
 export function alertVerb(kind: AlertKind): string {
@@ -1130,21 +1019,15 @@ const TOAST_MARKS: Record<AlertKind, Mark> = { gift: diamond, follow: plus, shar
 
 /**
  * Alerts as name cards, right of the character, newest on top: the
- * viewer's name big, what they did under it in the alert's color, and a
- * mark in a disc. Each slides in from the edge with a pop; the loud ones (a
- * gift, a new top gifter, a gift power) glow gold or pink.
+ * viewer's name big and what they did under it. Each slides in from the edge with a
+ * pop; the paid ones (a gift, a new top gifter, a gift power) are gold leaf.
  */
 export class Alerts {
   private readonly items: Array<{ sprite: TextSprite; bornAt: number; slot: Spring; kind: AlertKind; parts: [string, string]; width: number }> = [];
   private readonly pool: TextSprite[] = [];
-  private glow = CYAN;
   private compact = false;
 
   constructor(private readonly gl: Gl) {}
-
-  setGlow(color: string): void {
-    this.glow = color;
-  }
 
   /** A name card is up (or coming in). Runs every frame: no closures. */
   get showing(): boolean {
@@ -1206,65 +1089,42 @@ export class Alerts {
     if (item) this.pool.push(item.sprite);
   }
 
-  private accent(kind: AlertKind): string {
-    switch (kind) {
-      case "gift":
-      case "crown":
-        return GOLD;
-      case "level":
-        return "#FFB84D";
-      case "perk":
-        return PERK_PINK;
-      case "raffle":
-        return RAFFLE_GREEN;
-      default:
-        return this.glow;
-    }
-  }
-
-  /** Paints one name card and returns its width. */
+  /** Paints one slip and returns its width. */
   private paint(sprite: TextSprite, kind: AlertKind, parts: [string, string], scale: number): number {
-    const { height, icon } = TOAST;
+    const { height } = TOAST;
     const max = columnWidth(this.compact);
-    const accent = this.accent(kind);
-    const loud = kind === "gift" || kind === "crown" || kind === "perk";
-    const textX = 12 + icon * 2 + 12;
-    const room = max - textX - 14;
-    const name = shrinkToFit(parts[0], 860, 29, 20, room);
-    const line = shrinkToFit(parts[1], 780, 22, 17, room);
+    const paid = kind === "gift" || kind === "crown" || kind === "perk";
+    const [ink, letters] = TOAST_INKS[kind];
+    const textX = 62;
+    const room = max - textX - 16;
+    const name = shrinkToFit(parts[0], slim, 46, 34, room);
+    const line = shrinkToFit(parts[1], slim, 36, 30, room);
     const natural = Math.max(measureWith(name.font)(name.text), measureWith(line.font)(line.text));
-    const width = Math.max(TOAST.minWidth, Math.min(max, Math.ceil(textX + natural + 18)));
+    const width = Math.max(TOAST.minWidth, Math.min(max, Math.ceil(textX + natural + 20)));
     paintPanel(sprite, width, height, scale, (ctx) => {
-      let body: string | CanvasGradient = "rgba(13,7,34,0.9)";
-      if (loud) {
-        const warm = ctx.createLinearGradient(0, 0, width, 0);
-        warm.addColorStop(0, kind === "perk" ? "rgba(78,10,66,0.94)" : "rgba(84,52,10,0.94)");
-        warm.addColorStop(1, "rgba(20,8,40,0.92)");
-        body = warm;
-      }
-      card(ctx, width, height, accent, loud ? accent : VIOLET, height / 2, body);
-      // The mark in a solid disc in the alert's color.
-      const cx = 12 + icon;
-      ctx.save();
-      ctx.shadowColor = withAlpha(accent, 0.8);
-      ctx.shadowBlur = 12;
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.arc(cx, height / 2, icon, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      TOAST_MARKS[kind](ctx, cx, height / 2 + (kind === "crown" ? 2 : 0), 25, DEEP);
-      ctx.textBaseline = "alphabetic";
+      askew(ctx, width, height, parts[0].length % 2 ? 1.1 : -1.1);
+      paper(ctx, 0, 0, width, height, paid ? goldLeaf(ctx, 0, 0, width, height) : ink, { seed: 70 + parts[0].length });
+      TOAST_MARKS[kind](ctx, 32, height / 2 + 1, 34, letters);
       ctx.font = name.font;
-      ctx.fillStyle = kind === "crown" ? CREAM : INK;
-      ctx.fillText(name.text, textX, 38);
+      ctx.fillStyle = letters;
+      ctx.fillText(name.text, textX, 47);
       ctx.font = line.font;
-      ctx.fillStyle = accent;
-      ctx.fillText(line.text, textX, 67);
+      ctx.fillText(line.text, textX, 85);
     });
     return width;
   }
 }
+
+/** A slip's paper and letters. What was paid for is gold. */
+const TOAST_INKS: Record<AlertKind, readonly [string, string]> = {
+  gift: [YELLOW, BLACK],
+  crown: [YELLOW, BLACK],
+  perk: [YELLOW, BLACK],
+  follow: [BLUE, WHITE],
+  share: [GREEN, BLACK],
+  level: [ORANGE, BLACK],
+  raffle: [GREEN, BLACK],
+};
 
 // ---- the "dono da live" ------------------------------------------------------------
 
@@ -1273,9 +1133,9 @@ export class Alerts {
  * under the kings card (it follows the card's bottom), above the moment
  * stage. A game board covers that spot, so the badge gives way to it.
  */
-const BOSS = { gap: 12, height: 100, glow: 26 };
+const BOSS = { gap: 10, height: 122 };
 
-/** A loud gold badge: a crown, "DONO DA LIVE", the name, and how long the reign has left. */
+/** Gold on black: "DONO DA LIVE", the name, and how long the reign has left. */
 export class BossBadge {
   readonly sprite: TextSprite;
   private name: string | null = null;
@@ -1331,8 +1191,7 @@ export class BossBadge {
     }
     this.top.target = this.topFor(below);
     this.top.step(dt);
-    this.sprite.x = LEFT - BOSS.glow;
-    this.sprite.y = this.top.value - BOSS.glow;
+    place(this.sprite, LEFT, this.top.value);
     this.sprite.update(dt, now);
   }
 
@@ -1351,59 +1210,26 @@ export class BossBadge {
     if (left === this.second || !this.name) return;
     this.second = left;
     const name = this.name;
-    const { height, glow } = BOSS;
+    const { height } = BOSS;
     const width = HUD.column;
-    const clock = formatClock(left);
-    const shown = shrinkToFit(name, 860, 30, 20, width - 84 - 14);
-    const clockFont = font(820, 18);
     const ending = left <= 30;
-    this.sprite.draw(width + glow * 2, height + glow * 2, scale, (ctx) => {
-      ctx.translate(glow, glow);
-      // A warm gold glow around a deep body that turns gold at the bottom.
-      ctx.save();
-      ctx.shadowColor = withAlpha(GOLD, 0.75);
-      ctx.shadowBlur = 18;
-      const body = ctx.createLinearGradient(0, 0, 0, height);
-      body.addColorStop(0, "rgba(40,14,66,0.95)");
-      body.addColorStop(1, "rgba(96,58,10,0.93)");
-      ctx.fillStyle = body;
-      roundRect(ctx, 0, 0, width, height, 24);
-      ctx.fill();
-      ctx.restore();
-      const edge = ctx.createLinearGradient(0, 0, width, height);
-      edge.addColorStop(0, CREAM);
-      edge.addColorStop(0.5, GOLD);
-      edge.addColorStop(1, EMBER);
-      ctx.strokeStyle = edge;
-      ctx.lineWidth = 3;
-      roundRect(ctx, 1.5, 1.5, width - 3, height - 3, 23);
-      ctx.stroke();
-      // The crown, big, in a soft gold disc.
-      ctx.fillStyle = withAlpha(GOLD, 0.2);
-      ctx.beginPath();
-      ctx.arc(44, height / 2, 30, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.save();
-      ctx.shadowColor = withAlpha(GOLD, 0.9);
-      ctx.shadowBlur = 12;
-      crown(ctx, 44, height / 2 + 2, 36, GOLD);
-      ctx.restore();
-      sparkle(ctx, 64, height / 2 - 22, 12, "#FFF6D6");
-      ctx.textBaseline = "alphabetic";
-      ctx.font = font(900, 19);
-      ctx.fillStyle = GOLD;
-      ctx.fillText("DONO DA LIVE", 84, 30);
-      ctx.save();
-      ctx.shadowColor = withAlpha(GOLD, 0.85);
-      ctx.shadowBlur = 14;
-      ctx.font = shown.font;
-      ctx.fillStyle = CREAM;
-      ctx.fillText(shown.text, 84, 63);
-      ctx.restore();
-      // How long the reign has left, hot in its last half minute.
+    paintPanel(this.sprite, width, height, scale, (ctx) => {
+      askew(ctx, width, height, 1);
+      paper(ctx, 0, 0, width, height, BLACK, { seed: 81 });
+      const leaf = goldLeaf(ctx, 0, 0, width, height);
+      ctx.font = slim(36);
+      ctx.fillStyle = leaf;
+      ctx.fillText("DONO DA LIVE", 14, 46);
+      // How long the reign has left, white on red in its last half minute.
+      const clock = formatClock(left);
+      const clockFont = slim(38);
+      const clockW = measureWith(clockFont)(clock) + 18;
+      ctx.fillStyle = ending ? RED : "#3A332C";
+      ctx.fillRect(width - clockW - 10, 10, clockW, 44);
       ctx.font = clockFont;
-      ctx.fillStyle = ending ? "#FFB3BC" : withAlpha(GOLD, 0.85);
-      ctx.fillText(`por mais ${clock}`, 84, 88);
+      ctx.fillStyle = WHITE;
+      ctx.fillText(clock, width - clockW - 1, 48);
+      setLine(ctx, name.toUpperCase(), 16, 64, width - 32, 44, leaf);
     });
   }
 }

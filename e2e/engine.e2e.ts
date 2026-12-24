@@ -51,25 +51,27 @@ test("every emotion renders a face on the orb", async ({ page }) => {
 });
 
 test("captions and alerts appear when the host speaks and gifts arrive", async ({ page }) => {
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const lab = (window as any).__lab;
+    // The stickers load with the effects.
+    await lab.ready();
     lab.apply({ t: "speak", id: "c1", text: "Obrigado pelas rosas, pessoal do chat!", emotion: "happy", audioUrl: null, durationMs: 3000 });
     lab.apply({ t: "alert", kind: "gift", name: "mari", giftName: "Rose", count: 5, diamonds: 5 });
   });
   // The reveal starts once playback begins (a microtask later), so render separately.
   await page.evaluate(() => (window as any).__lab.frame(2.5));
-  // Caption text sits under the moment stage; the gift's name card right of the character (no goals: at the column's top).
+  // Caption text sits under the moment stage; the gift's sticker has had its moment by now, and is pasted on the wall, bottom left.
   let lit = 0;
   for (let x = 140; x <= 940; x += 20) if (brightness(await probe(page, x, 920)) > 450) lit++;
   expect(lit, "caption pixels").toBeGreaterThan(2);
   let gold = 0;
-  for (const y of [264, 284]) {
-    for (let x = 700; x <= 1030; x += 6) {
+  for (let y = 1200; y <= 1290; y += 10) {
+    for (let x = 60; x <= 204; x += 6) {
       const [r, g, b] = await probe(page, x, y);
       if (r > 180 && g > 140 && b < 140) gold++;
     }
   }
-  expect(gold, "the gift card's gold mark and line").toBeGreaterThan(2);
+  expect(gold, "the rose's sticker, printed on yellow").toBeGreaterThan(20);
 });
 
 test("up next and the rankings show under the badge, and leave when emptied", async ({ page }) => {
@@ -157,18 +159,19 @@ test("the call to passers-by drops in under the character and comes down again",
     return n;
   };
   await page.evaluate(() => (window as any).__lab.frame(2));
-  expect(await pink()).toBeLessThan(3);
+  // The wall is vermilion: where the light hits it, a few points count.
+  const before = await pink();
   await page.evaluate(() => {
     (window as any).__lab.hook(true);
     (window as any).__lab.levelUp("duda", 7);
     (window as any).__lab.frame(3.5);
   });
-  expect(await pink(), "the banner").toBeGreaterThan(15);
+  expect(await pink(), "the banner").toBeGreaterThan(before + 8);
   await page.evaluate(() => {
     (window as any).__lab.hook(false);
     (window as any).__lab.frame(5);
   });
-  expect(await pink(), "taken down").toBeLessThan(3);
+  expect(await pink(), "taken down").toBeLessThanOrEqual(before + 3);
   expect((await page.evaluate(() => (window as any).__lab.telemetry())).error).toBeNull();
 });
 
@@ -179,10 +182,10 @@ test("the support line stays up under the goals, and the gift showcase shows und
     for (let y = y0; y <= y1; y += 6) for (let x = x0; x <= x1; x += step) if (match(await probe(page, x, y))) n++;
     return n;
   };
-  // The support line sits right under the goals (they end near y 330), the showcase in the moment stage under the character.
-  const ticker = () => count(744, 1020, 346, 412, 12, gold);
+  // The support line sits right under the goals (they end near y 405), the showcase in the moment stage under the character.
+  const ticker = () => count(744, 1020, 424, 520, 12, gold);
   // Its lines take turns (gold for gifts, white for the free ways to help): up is any bright text there.
-  const tickerUp = () => count(744, 1020, 346, 412, 8, (rgba) => brightness(rgba) > 450);
+  const tickerUp = () => count(744, 1020, 424, 520, 8, (rgba) => brightness(rgba) > 450);
   const showcase = () => count(70, 1010, 710, 844, 30, gold);
   await page.evaluate(() => (window as any).__lab.frame(2));
   const before = { ticker: await ticker(), tickerUp: await tickerUp(), showcase: await showcase() };
@@ -219,10 +222,10 @@ test("up next rests on the moment stage, and a goal almost reached takes it over
     for (let y = y0; y <= y1; y += 6) for (let x = x0; x <= x1; x += 8) if (match(await probe(page, x, y))) n++;
     return n;
   };
-  // The countdown ring's cyan (the host's color) left on the stage card, and pink across the stage for the likes goal.
-  const cyan = ([r, g, b]: Rgba) => r < 190 && g > 190 && b > 200;
+  // The yellow of up next's sheet around its clock, left on the stage card, and pink across the stage for the likes goal.
+  const yellow = ([r, g, b]: Rgba) => r > 200 && g > 170 && b < 90;
   const pink = ([r, g, b]: Rgba) => r > 200 && r - g > 50 && b > 90;
-  const ring = () => count(245, 330, 735, 818, cyan);
+  const ring = () => count(245, 330, 735, 818, yellow);
   const stage = () => count(130, 950, 780, 824, pink);
   await page.evaluate(async () => {
     const lab = (window as any).__lab;
@@ -235,7 +238,7 @@ test("up next rests on the moment stage, and a goal almost reached takes it over
     lab.apply({ t: "schedule", items: [{ kind: "game", title: "Quiz: futebol", inMs: 154_000 }] });
     lab.frame(3.5);
   });
-  expect(await ring(), "up next's ring on the stage").toBeGreaterThan(before.ring + 4);
+  expect(await ring(), "up next's sheet on the stage").toBeGreaterThan(before.ring + 4);
   await page.evaluate(() => {
     const lab = (window as any).__lab;
     lab.apply({ t: "goals", goals: [{ kind: "likes", value: 4_420, target: 5_000, level: 2 }] });
@@ -269,7 +272,7 @@ test("during a game the side panels fold to fit above the board, and up next mov
   });
   // In a game: up next is a pill at the column's top, the kings fold to one line each under it, all above the board.
   expect(await count(60, 410, 314, 356, gold), "the crown's row, folded under up next").toBeGreaterThan(3);
-  expect(await count(60, 420, 470, 520, gold), "nothing gold past the board's edge").toBe(0);
+  expect(await count(60, 420, 442, 454, gold), "nothing gold past the board's edge").toBe(0);
   expect((await page.evaluate(() => (window as any).__lab.telemetry())).error).toBeNull();
 });
 

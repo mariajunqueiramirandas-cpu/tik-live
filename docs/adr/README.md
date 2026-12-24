@@ -57,6 +57,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0049](0049-stage-hud-redesign.md) | A stage HUD built to keep people watching | Proposed (the safe frame's numbers amended by 0050) |
 | [0050](0050-safe-frame-measured-on-a-phone.md) | The stage's safe frame, measured on a phone | Proposed |
 | [0051](0051-a-host-that-lives-in-the-moment.md) | A host that lives in the moment: worth instead of a queue, short beats, letting go | Proposed |
+| [0052](0052-the-paredao.md) | The paredão: a street-party stage, printed games and gift stickers | Proposed |
 
 ## Evidence used
 

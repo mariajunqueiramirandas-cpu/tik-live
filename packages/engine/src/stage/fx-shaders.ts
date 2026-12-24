@@ -16,11 +16,11 @@ out vec3 v_color;
 out float v_alpha;
 out float v_shade;
 flat out int v_kind;
-//                             dot  confetti heart star sparkle note bubble streak petal hitmarker
-const float GRAVITY[10] = float[10](180.0, 640.0, -40.0, 140.0, 0.0, -30.0, -50.0, 0.0, 170.0, 0.0);
-const float DRAG[10] = float[10](2.6, 2.3, 1.3, 2.2, 3.0, 1.0, 0.7, 0.05, 1.9, 1.0);
-const float SWAY[10] = float[10](0.0, 46.0, 22.0, 0.0, 0.0, 30.0, 24.0, 0.0, 52.0, 0.0);
-const float SPIN[10] = float[10](0.0, 9.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0);
+//                             dot  confetti heart star sparkle note bubble streak petal hitmarker leaf
+const float GRAVITY[11] = float[11](180.0, 640.0, -40.0, 140.0, 0.0, -30.0, -50.0, 0.0, 170.0, 0.0, 420.0);
+const float DRAG[11] = float[11](2.6, 2.3, 1.3, 2.2, 3.0, 1.0, 0.7, 0.05, 1.9, 1.0, 2.0);
+const float SWAY[11] = float[11](0.0, 46.0, 22.0, 0.0, 0.0, 30.0, 24.0, 0.0, 52.0, 0.0, 40.0);
+const float SPIN[11] = float[11](0.0, 9.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0, 7.0);
 void main() {
   int kind = int(a_instance2.w + 0.5);
   float age = u_time - a_instance2.x;
@@ -46,11 +46,11 @@ void main() {
   vec2 c = (a_corner - 0.5);
   vec2 scaleXY = vec2(size);
   v_shade = 1.0;
-  if (kind == 1 || kind == 8) {
+  if (kind == 1 || kind == 8 || kind == 10) {
     // Paper flutter: a fake 3D flip.
     float flip = cos(age * 9.0 + seed * 20.0);
     scaleXY.x *= max(0.15, abs(flip));
-    v_shade = 0.65 + 0.35 * abs(flip);
+    v_shade = kind == 10 ? 0.45 + 1.1 * pow(abs(flip), 5.0) : 0.65 + 0.35 * abs(flip);
   }
   if (kind == 7) {
     vec2 vel = a_instance.zw;
@@ -113,7 +113,7 @@ void main() {
     a = smoothstep(0.45, 0.0, r);
     glow = smoothstep(1.0, 0.0, r) * 0.5;
     col = mix(v_color, vec3(1.0), a * 0.6);
-  } else if (k == 1) {
+  } else if (k == 1 || k == 10) {
     vec2 d = abs(p) - vec2(0.55, 0.32);
     a = fill(max(d.x, d.y));
   } else if (k == 2) {
@@ -156,92 +156,4 @@ void main() {
   float s = a * v_alpha;
   float lit = glow * v_alpha;
   o = vec4(col * v_shade * s + col * lit, s + lit * 0.15);
-}`;
-
-export const OFFERINGS_VERTEX = /* glsl */ `#version 300 es
-layout(location = 0) in vec2 a_corner;
-layout(location = 1) in vec4 a_instance;  // origin.xy, start time, bend
-layout(location = 2) in vec4 a_instance2; // size, duration, big, unused
-uniform vec2 u_res;
-uniform float u_time;
-uniform vec2 u_orb;
-out vec2 v_uv;
-out float v_alpha;
-void main() {
-  float p = (u_time - a_instance.z) / a_instance2.y;
-  if (p <= 0.0 || p >= 1.0) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    v_uv = vec2(0.0);
-    v_alpha = 0.0;
-    return;
-  }
-  float e = p * p * (3.0 - 2.0 * p);
-  vec2 a = a_instance.xy;
-  vec2 dir = normalize(u_orb - a + vec2(0.0001));
-  vec2 perp = vec2(-dir.y, dir.x);
-  vec2 pos = mix(a, u_orb, e) + perp * sin(e * 3.14159) * a_instance.w;
-  float size = a_instance2.x * (1.0 - e * 0.6) * (a_instance2.z > 0.5 ? 1.5 : 1.0);
-  v_alpha = smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.92, 1.0, p));
-  vec2 corner = (a_corner - 0.5) * size * 8.0;
-  v_uv = a_corner - 0.5;
-  vec2 q = pos + corner;
-  gl_Position = vec4(q.x / u_res.x * 2.0 - 1.0, 1.0 - q.y / u_res.y * 2.0, 0.0, 1.0);
-}`;
-
-
-/**
- * Hype mode (ADR-0046): an RGB LED strip around the stage's edge, like a
- * gaming setup. Drawn as four strips along the edges (never the whole
- * screen), added to what's below. The rainbow runs around the stage and
- * light chases along the strip.
- */
-export const RGB_EDGE_FRAGMENT = /* glsl */ `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 o;
-uniform vec2 u_res;
-uniform vec4 u_rect;
-uniform float u_time;
-uniform float u_amount;
-vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
-void main() {
-  vec2 px = u_rect.xy + v_uv * u_rect.zw;
-  float d = min(min(px.x, px.y), min(u_res.x - px.x, u_res.y - px.y));
-  vec2 c = px - u_res * 0.5;
-  // Once around the stage is 1; whole turns keep the seam invisible.
-  float around = atan(c.y, c.x) / 6.28318;
-  vec3 col = hue(around * 2.0 - u_time * 0.45);
-  float chase = 0.62 + 0.38 * sin(around * 6.28318 * 28.0 - u_time * 14.0);
-  float strip = smoothstep(16.0, 3.0, d) * chase;
-  float glow = exp(-d / 46.0) * 0.8;
-  o = vec4(col * (strip * 1.15 + glow) * u_amount, 0.0);
-}`;
-
-/** A laser beam from a point in a direction (ADR-0046): one quad, `u_size` long and wide. */
-export const LASER_VERTEX = /* glsl */ `#version 300 es
-layout(location = 0) in vec2 a_corner;
-uniform vec2 u_res;
-uniform vec2 u_origin;
-uniform vec2 u_dir;
-uniform vec2 u_size;
-out vec2 v_uv;
-void main() {
-  vec2 n = vec2(-u_dir.y, u_dir.x);
-  vec2 p = u_origin + u_dir * a_corner.x * u_size.x + n * (a_corner.y - 0.5) * u_size.y;
-  v_uv = a_corner;
-  gl_Position = vec4(p.x / u_res.x * 2.0 - 1.0, 1.0 - p.y / u_res.y * 2.0, 0.0, 1.0);
-}`;
-
-export const LASER_FRAGMENT = /* glsl */ `#version 300 es
-precision mediump float;
-in vec2 v_uv;
-out vec4 o;
-uniform vec3 u_color;
-uniform float u_amount;
-void main() {
-  float across = abs(v_uv.y - 0.5) * 2.0;
-  float core = exp(-across * across * 90.0);
-  float halo = exp(-across * 5.0) * 0.3;
-  float along = smoothstep(0.0, 0.03, v_uv.x) * pow(1.0 - v_uv.x, 0.7);
-  o = vec4((u_color * (core * 0.9 + halo) + vec3(core * 0.5)) * along * u_amount, 0.0);
 }`;

@@ -6,7 +6,7 @@ import { AudioEngine, type PlaybackHandle } from "./audio/audio";
 import type { MusicPlayer } from "./audio/music";
 import type { DjDeck } from "./audio/dj";
 import { FrameCapture, type CaptureOptions, type CaptureStats } from "./capture";
-import { hexToRgb } from "./color";
+import { hexToRgb, wallPaint } from "./color";
 import type { GameLayer } from "./game/scene";
 import { Gl, ShaderError, type Program, type QuadGeometry, type RenderTarget } from "./gl/gl";
 import { FULLSCREEN_VERTEX, RECT_VERTEX, SPRITE_FRAGMENT, SPRITE_SINGLE_FRAGMENT, YUV_CHROMA_FRAGMENT, YUV_LUMA_FRAGMENT } from "./gl/shaders";
@@ -15,6 +15,7 @@ import { CharacterLayer } from "./stage/character";
 import type { FxLayer, NowPlayingSource } from "./stage/fx";
 import { Frame, type Layer, type StageContext } from "./stage/layer";
 import { TextLayer } from "./stage/text";
+import { fat, slim } from "./text/kit";
 import { FONT_FAMILY, type TextSprite } from "./text/sprites";
 
 export const ENGINE_VERSION = "1.2.0";
@@ -287,7 +288,7 @@ export class Engine implements StageEngine {
   private name = "O apresentador";
   private look: Look = DEFAULT_LOOK;
   private readonly colors = new SpringVector(
-    [...hexToRgb(DEFAULT_LOOK.primary), ...hexToRgb(DEFAULT_LOOK.secondary), ...hexToRgb(DEFAULT_LOOK.background)],
+    [...hexToRgb(DEFAULT_LOOK.primary), ...hexToRgb(DEFAULT_LOOK.secondary), ...hexToRgb(wallPaint(DEFAULT_LOOK.background))],
     SPRINGS.gentle,
   );
   /** 0 = normal show layout, 1 = game layout. */
@@ -349,7 +350,7 @@ export class Engine implements StageEngine {
       drawSprite: this.drawSprite,
       bindOutput: () => this.bindOutput(),
     };
-    this.atmosphere = new AtmosphereLayer(this.ctx, this.random);
+    this.atmosphere = new AtmosphereLayer(this.ctx);
     this.character = new CharacterLayer(this.ctx, this.audio, this.random);
     this.text = new TextLayer(this.ctx);
     this.stack();
@@ -410,10 +411,11 @@ export class Engine implements StageEngine {
         break;
       case "alert": {
         const { kind, name } = message;
-        this.text.alerts.push(kind, name, alertDetail(message), this.time, this.scale);
+        // A gift's sticker is its alert; everything else gets a slip by the character.
+        if (kind !== "gift") this.text.alerts.push(kind, name, alertDetail(message), this.time, this.scale);
         if (kind === "gift") this.character.face.lookAt(0.7, -0.4, this.time + 2.2);
         else this.character.kick(-4);
-        this.whenLoaded(() => this.fx?.alert(kind, name, message.giftName ?? "", message.diamonds ?? 0, this.time));
+        this.whenLoaded(() => this.fx?.alert(kind, name, message.giftName ?? "", message.diamonds ?? 0, this.time, message.count ?? 1));
         break;
       }
       case "segment":
@@ -479,10 +481,9 @@ export class Engine implements StageEngine {
     const nameChanged = name !== this.name;
     this.name = name;
     this.look = look;
-    this.colors.setTarget([...hexToRgb(look.primary), ...hexToRgb(look.secondary), ...hexToRgb(look.background)]);
+    this.colors.setTarget([...hexToRgb(look.primary), ...hexToRgb(look.secondary), ...hexToRgb(wallPaint(look.background))]);
     this.character.style.target = look.character === "orb" ? 1 : 0;
-    this.text.setGlow(look.primary, this.scale);
-    this.text.setColors(look.primary, look.secondary, this.scale);
+    this.text.setGlow(look.primary);
     if (nameChanged) this.text.chrome.setBadge(disclosureText(name), this.scale);
   }
 
@@ -629,6 +630,8 @@ export class Engine implements StageEngine {
     if (game) this.layers.push(game);
     if (fx) this.layers.push(fx.ahead);
     this.layers.push(text);
+    // A gift's moment covers the HUD; it stays clear of the AI badge.
+    if (fx) this.layers.push(fx.top);
   }
 
   /** Runs now if effects and games are loaded, otherwise once they are. */
@@ -840,9 +843,8 @@ export class Engine implements StageEngine {
     if (typeof document === "undefined" || !document.fonts) return;
     try {
       await Promise.all([
-        document.fonts.load(`720 64px ${FONT_FAMILY}`),
-        document.fonts.load(`800 32px ${FONT_FAMILY}`),
-        document.fonts.load(`560 26px ${FONT_FAMILY}`),
+        document.fonts.load(slim(64)),
+        document.fonts.load(fat(64)),
       ]);
     } catch {
       // Fall back to system fonts; text still renders.
@@ -962,11 +964,11 @@ class FallbackEngine implements StageEngine {
     ctx.fillRect(0, 0, w, h);
     ctx.textAlign = "center";
     ctx.fillStyle = "#F4F0FF";
-    ctx.font = `700 26px ${FONT_FAMILY}`;
+    ctx.font = `400 28px ${FONT_FAMILY}`;
     // OBS's own pt-BR menu names, so the creator can follow them as written.
     ctx.fillText(`${this.name} ainda não aparece aqui`, w / 2, h / 2 - 20, w - 48);
     ctx.fillStyle = "#A397D6";
-    ctx.font = `500 17px ${FONT_FAMILY}`;
+    ctx.font = `400 20px ${FONT_FAMILY}`;
     ctx.fillText("Ative a aceleração de hardware no OBS:", w / 2, h / 2 + 18, w - 48);
     ctx.fillText("Configurações > Avançado > Fontes", w / 2, h / 2 + 42, w - 48);
   }

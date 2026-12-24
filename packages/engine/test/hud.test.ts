@@ -69,10 +69,10 @@ describe("gift powers, the dono da live and challenges (ADR-0039, ADR-0040)", ()
   });
 
   it("stacks as many name cards as fit, at most three, none when there's no room", () => {
-    expect(toastSlots(606, 888)).toBe(3);
-    expect(toastSlots(552, 740)).toBe(2);
-    expect(toastSlots(412, 556)).toBe(1);
-    expect(toastSlots(500, 560)).toBe(0);
+    expect(toastSlots(584, 694)).toBe(1);
+    expect(toastSlots(552, 780)).toBe(2);
+    expect(toastSlots(334, 440)).toBe(1);
+    expect(toastSlots(500, 590)).toBe(0);
     expect(toastSlots(200, 1800)).toBe(3);
   });
 });

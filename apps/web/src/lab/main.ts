@@ -92,7 +92,7 @@ const lab = {
   emotion: (emotion: Emotion, hold = 30) => engine.setEmotion(emotion, hold),
   frame: (t: number) => engine.renderAt(t),
   telemetry: () => engine.telemetry(),
-  fontsReady: () => document.fonts.ready.then(() => document.fonts.load('720 64px "Bricolage Grotesque"')),
+  fontsReady: () => Promise.all(['400 64px "Anton"', '400 64px "Gasoek One"'].map((font) => document.fonts.load(font))).then(() => document.fonts.ready),
   /** Resolves when effects, game scenes and music have loaded. */
   ready,
   /** Shows a sample scene (null: back to the show). In live mode, it keeps changing. */
