@@ -133,10 +133,11 @@ describe("Dj", () => {
     expect(dj.status()).toEqual({ track: null, sound: null, stock: { ready: 0, total: 6, error: "archive.org: HTTP 503" } });
     stock.land(list[3]!);
     expect(sent.map((s) => s.id)).toEqual(["groove3"]);
-    // The only one there is loops until another lands.
+    // The only one there is loops until another lands, and then "next" is that other one.
     expect(run(1)).toEqual(["groove3"]);
+    expect(dj.skip()).toBeNull();
     stock.land(list[1]!);
-    run(1);
+    expect(dj.skip()?.id).toBe("groove1");
     expect(new Set(run(2))).toEqual(new Set(["groove1", "groove3"]));
     expect(dj.status()).toMatchObject({ track: { artist: "A" }, stock: { ready: 2, total: 6 } });
   });

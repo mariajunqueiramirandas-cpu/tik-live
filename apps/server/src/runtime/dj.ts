@@ -111,10 +111,10 @@ export class Dj {
   /** Puts on another track now, of this mood if one is given. Returns it, or null when nothing is ready. */
   skip(mood?: DjMood): DjTrack | null {
     if (!this.on) return null;
-    const before = this.current?.track;
+    const before = this.current?.track.id;
     this.advance(mood);
     const track = this.current?.track ?? null;
-    return track === before ? null : track;
+    return track?.id === before ? null : track;
   }
 
   /** What the stage on air hears of a track. One that failed or ran out makes way for the next. */
@@ -167,8 +167,8 @@ export class Dj {
   private advance(mood: DjMood | undefined = undefined): void {
     if (!this.on) return;
     const wanted = mood ?? this.options.mood?.() ?? "groove";
-    // What was announced as next plays next, unless the show changed since.
-    const planned = this.upcoming && this.playable(this.upcoming) && this.rested(this.upcoming) && FITS[wanted].includes(this.upcoming.mood) ? this.upcoming : null;
+    // What was announced as next plays next, unless the show changed since. (With one track on disk, "next" was that one again.)
+    const planned = this.upcoming && this.upcoming.id !== this.current?.track.id && this.playable(this.upcoming) && this.rested(this.upcoming) && FITS[wanted].includes(this.upcoming.mood) ? this.upcoming : null;
     const track = planned ?? this.draw(wanted, mood ? 1 : MOOD_MIN);
     if (!track) return this.halt();
     this.cancel?.();
