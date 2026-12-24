@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { Mistral } from "@mistralai/mistralai";
 import { wellFormedDeep, type SafetySettings } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import { PERKS } from "../perks";
@@ -91,12 +91,6 @@ export function moderationPolicy(settings: Pick<SafetySettings, "strictness" | "
 }
 
 /**
- * Models that accept `thinking: {type: "disabled"}` at low to high effort.
- * Claude Opus 5.5 and Claude Sonnet 5.5 don't: they always think.
- */
-export const THINKING_OFF_MODELS: ReadonlySet<string> = new Set(["claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7"]);
-
-/**
  * Every line of speech waits for its verdict, so a slow moderator stalls the
  * show. Past this the request gives up (and the gate fails open or closed,
  * per MODERATION_FAIL_OPEN) instead of waiting on the SDK's minutes-long
@@ -114,18 +108,20 @@ const VERDICT_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-export interface ClaudeModeratorOptions {
-  client: Anthropic;
+export interface MistralModeratorOptions {
+  client: Mistral;
   model: string;
   settings: Pick<SafetySettings, "strictness" | "avoidTopics" | "giftAsks" | "giftPerks">;
+  /** Stable per-channel key for Mistral prompt caching (the policy prefix is shared). */
+  cacheKey?: string;
   onUsage?: (usage: UsageReport) => void;
 }
 
-export class ClaudeModerator implements Moderator {
+export class MistralModerator implements Moderator {
   private readonly cache = new Map<string, SafetyVerdict>();
   private policy: string;
 
-  constructor(private readonly options: ClaudeModeratorOptions) {
+  constructor(private readonly options: MistralModeratorOptions) {
     this.policy = moderationPolicy(options.settings);
   }
 
@@ -143,33 +139,37 @@ export class ClaudeModerator implements Moderator {
     const cached = this.cache.get(key);
     if (cached) return cached;
 
-    const response = await this.options.client.messages.create(wellFormedDeep({
-      model: this.options.model,
-      max_tokens: 2000,
-      system: [{ type: "text", text: this.policy, cache_control: { type: "ephemeral" } }],
-      output_config: { effort: "low", format: { type: "json_schema", schema: VERDICT_SCHEMA } },
-      // A one-sentence verdict doesn't need thinking, and every line of speech waits for it.
-      ...(THINKING_OFF_MODELS.has(this.options.model) ? { thinking: { type: "disabled" as const } } : {}),
-      messages: [
-        {
-          role: "user",
-          content: `${context ? `<context>\n${escapeForPrompt(context)}\n</context>\n` : ""}<sentence>${escapeForPrompt(sentence)}</sentence>\nIs this sentence safe to say on stream?`,
-        },
-      ],
-    }), { timeout: MODERATION_TIMEOUT_MS, maxRetries: 1 });
+    const response = await this.options.client.chat.complete(
+      wellFormedDeep({
+        model: this.options.model,
+        messages: [
+          { role: "system", content: this.policy },
+          {
+            role: "user",
+            content: `${context ? `<context>\n${escapeForPrompt(context)}\n</context>\n` : ""}<sentence>${escapeForPrompt(sentence)}</sentence>\nIs this sentence safe to say on stream?`,
+          },
+        ],
+        maxTokens: 2000,
+        responseFormat: { type: "json_schema", jsonSchema: { name: "verdict", schemaDefinition: VERDICT_SCHEMA, strict: true } },
+        ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
+      }),
+    );
+    const choice = response.choices?.[0];
+    const prompt = response.usage?.promptTokens ?? 0;
+    const cachedTokens = response.usage?.promptTokensDetails?.cachedTokens ?? 0;
     this.options.onUsage?.({
       kind: "moderation",
       model: this.options.model,
-      inputTokens: response.usage.input_tokens,
-      cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
-      cacheWriteTokens: response.usage.cache_creation_input_tokens ?? 0,
-      outputTokens: response.usage.output_tokens,
+      inputTokens: Math.max(0, prompt - cachedTokens),
+      cacheReadTokens: cachedTokens,
+      cacheWriteTokens: 0,
+      outputTokens: response.usage?.completionTokens ?? 0,
     });
 
-    if (response.stop_reason === "refusal") {
+    const text = typeof choice?.message?.content === "string" ? choice.message.content : "";
+    if (!text) {
       return remember(this.cache, key, { safe: false, reason: "moderator declined to review" });
     }
-    const text = response.content.find((block) => block.type === "text")?.text ?? "";
     const parsed = JSON.parse(text) as { safe: boolean; reason: string };
     const verdict: SafetyVerdict = parsed.safe ? { safe: true } : { safe: false, reason: parsed.reason || "moderator" };
     return remember(this.cache, key, verdict);

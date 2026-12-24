@@ -118,9 +118,24 @@ describe("control tags", () => {
     expect(controlTag("[show: e12]")).toEqual({ name: "show", id: 12 });
     expect(controlTag("[later: cobrar a aposta]")).toEqual({ name: "later", idea: "cobrar a aposta" });
     expect(controlTag("[happy] Oi! [confetti]")).toBeUndefined();
-    for (const bad of ["[vote: Só uma? | Uma]", "[vote: A? | 1 | 2]", "[vote: A? | Sim | sim]", "[game: roleta]", "[challenge: gifts]", "[challenge: chat manda pix]", "[show: ana]", "[later]"]) {
+    for (const bad of ["[vote: Só uma? | Uma]", "[vote]", "[vote: A? | 1 | 2]", "[vote: A? | Sim | sim]", "[game: roleta]", "[challenge: gifts]", "[challenge: chat manda pix]", "[show: ana]", "[later]"]) {
       expect(controlTag(bad)).toMatchObject({ unreadable: true });
     }
+  });
+
+  it("reads a tag a small model wrote almost right, and never speaks one it can't read", () => {
+    const vote = { name: "vote", title: "Praia ou serra?", options: ["Praia", "Serra"] } as const;
+    for (const raw of ["[Vote: Praia ou serra? | 1) Praia | 2) Serra.]", "[ vote Praia ou serra? | Praia | Serra ]", "(vote: Praia ou serra? | Praia | Serra)", "[vote: Praia | Serra]"]) {
+      expect(controlTag(raw)).toMatchObject({ ...vote, title: expect.stringMatching(/praia ou serra\?/i) });
+    }
+    for (const raw of ["[vote: Praia ou serra? | Praia", "[vote]", "[game: roleta]", "(challenge: chat manda pix agora)", "[show: a mensagem dele]", "[vote: Praia ou serra?\n | Praia"]) {
+      const splitter = new SentenceSplitter();
+      const lines = [...splitter.push(`Agora vai ser bom demais! ${raw}`), ...splitter.flush()].map((one) => toUtterance(one)?.text).filter(Boolean);
+      expect(lines[0]).toBe("Agora vai ser bom demais!");
+      expect(lines.join(" ")).not.toMatch(/vote|game|roleta|challenge|show|\[/);
+    }
+    // Ordinary brackets are still just words.
+    expect(toUtterance("Eu (a IA mais linda do Brasil) cheguei!")?.text).toBe("Eu (a IA mais linda do Brasil) cheguei!");
   });
 
   it("stay with the sentence that announces them, however the text arrives, and are never spoken", () => {
@@ -142,7 +157,7 @@ describe("the host's own calls (ADR-0056)", () => {
   it("opens a vote as the line airs, counts it, and tells the host how it went", async () => {
     const { host, write, step, says, got, director, aired } = await setup();
     await write(VOTE);
-    expect(host.brief).toContain("Yours now: vote,");
+    expect(host.brief).toMatch(/Yours now.*\[vote: /);
     expect(aired.at(-1)).toBe("Bora resolver isso agora, digita o número!");
     await step(1_000);
     expect(got.votes.at(-1)).toEqual({ title: "Pizza ou hambúrguer?", options: ["Pizza", "Hambúrguer"], tally: [0, 0] });
@@ -152,14 +167,14 @@ describe("the host's own calls (ADR-0056)", () => {
     expect(director.voteStatus()).toMatchObject({ title: "Pizza ou hambúrguer?", options: [{ label: "Pizza", votes: 0 }, { label: "Hambúrguer", votes: 2 }] });
     await write("Tá pegando fogo.");
     expect(host.brief).toContain("Your vote is on screen");
-    expect(host.brief).not.toMatch(/Yours now: .*vote/);
+    expect(host.brief).not.toMatch(/Yours now.*\[vote/);
     await step(VOTE_MS);
     await step(1_000);
     expect(got.votes.at(-1)).toBeNull();
     expect(host.turns.some((turn) => turn.kind === "game" && turn.note?.includes("2) Hambúrguer: 2"))).toBe(true);
     // Not another one right away.
     await write("Seguimos.");
-    expect(host.brief).not.toMatch(/Yours now: .*vote/);
+    expect(host.brief).not.toMatch(/Yours now.*\[vote/);
   });
 
   it("drops an announcement that can't happen, and what follows it, and says so to the host", async () => {
@@ -249,7 +264,7 @@ describe("the host's own calls (ADR-0056)", () => {
     expect(started).toEqual([[{ kind: "potato", rounds: 3 }, "host"]]);
     await write("Mais um jogo agora! [game]");
     expect(started).toHaveLength(1);
-    expect(host.brief).not.toMatch(/Yours now: .*game/);
+    expect(host.brief).not.toMatch(/Yours now.*\[game/);
   });
 
   it("puts a viewer's message on screen once the moderator passed it, and only one it can read", async () => {
@@ -292,7 +307,7 @@ describe("the host's own calls (ADR-0056)", () => {
     await write("Esse assunto tá bom demais! [stay]");
     expect(director.state().segmentEndsInSec).toBe(before + STAY_MS / 1000 - (clock.now() - at) / 1000);
     await write("Fala mais. [next]");
-    expect(host.brief).not.toMatch(/Yours now: .*(stay|next)/);
+    expect(host.brief).not.toMatch(/Yours now.*\[(stay|next)/);
     expect(director.state().segment.title).toBe("Resenha");
     expect(director.state().segmentEndsInSec).toBeGreaterThan(300);
   });
@@ -377,7 +392,7 @@ describe("the host's own calls (ADR-0056)", () => {
     director.startArcade();
     await write("Olha eu jogando!");
     await write("Segura aí, que eu tô jogando!");
-    expect(host.brief).toContain("Yours now: later.");
+    expect(host.brief).toContain("Yours now, if it beats that (one at most): [later: ideia].");
   });
 
   it("gives viewers no way to write a tag", () => {

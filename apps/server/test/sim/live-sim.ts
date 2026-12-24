@@ -57,8 +57,8 @@ const ASSUMED = {
   /** How often the scripted host uses a control that's open, and asks for one whatever the brief says. */
   usesControl: 0.25,
   misusesControl: 0.05,
-  model: "claude-haiku-5-5",
-  voice: "fish-audio/drama-3",
+  model: "mistral-5-nano",
+  voice: "voxtral-mini-tts-3-1",
 } as const;
 
 /** An answer to a message this old isn't a conversation anymore. */
@@ -199,7 +199,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
   let brokenPromises = 0;
   /** Uses what's open now and then; now and then, something that isn't. */
   const writeControl = (request: TurnRequest, brief: string): string => {
-    const open = /Yours now: (.+)\./.exec(brief)?.[1]?.split(", ") ?? [];
+    const open = [...(/^Yours now.*$/m.exec(brief)?.[0] ?? "").matchAll(/\[([a-z]+)/g)].map((match) => match[1] as string);
     const starts = [...brief.matchAll(/\[start: \d\]/g)].map((match) => match[0]);
     if (starts.length) return controlRandom() < 0.5 ? pick(starts, controlRandom) : "";
     const roll = controlRandom();

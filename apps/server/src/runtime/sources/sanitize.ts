@@ -6,7 +6,7 @@ import { clip, wellFormed, type LiveEvent, type Viewer } from "@tik-live/shared"
  * text is anything a stranger can type or paste: broken emoji halves,
  * invisible characters, bidi overrides, zalgo, "fancy font" letters,
  * hidden tag-character text, a thousand "k"s. Each one either crashes
- * something downstream (the Claude API refuses a request with half an
+ * something downstream (the Mistral API refuses a request with half an
  * emoji), slips past the blocklist, or makes the voice read garbage.
  */
 

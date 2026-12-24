@@ -1,10 +1,9 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { Mistral } from "@mistralai/mistralai";
 import { wellFormedDeep, type Effect, type MusicTrack, type Persona, type SafetySettings } from "@tik-live/shared";
 import type { Logger } from "../../log";
-import { THINKING_OFF_MODELS } from "../safety/gate";
 import type { UsageReport } from "../usage";
 import { PLAY_MUSIC_TOOL, PLAY_MUSIC_TOOL_NAME, readMusicCall } from "./music-tool";
-import { beatSentences, buildSystemPrompt, displayName, type BriefLayout, type TurnRequest } from "./prompt";
+import { beatSentences, buildSystemPrompt, displayName, type TurnRequest } from "./prompt";
 import { controlTag } from "./control-tags";
 import { asksForMore, effectTags, SentenceSplitter, toUtterance, type Emotion, type Utterance } from "./sentences";
 
@@ -38,22 +37,6 @@ export interface HostBrain {
   requestOverheadBytes?(): number;
 }
 
-/** Models that accept server-side refusal fallbacks (`fallbacks: "default"`). Not Haiku 5.5: it has none. */
-const FALLBACK_CAPABLE = new Set(["claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5"]);
-
-/** Models that take `role: "system"` messages mid-conversation, where the director's brief goes. */
-const SYSTEM_MESSAGE_MODELS = new Set([
-  "claude-haiku-5-5",
-  "claude-sonnet-5-5",
-  "claude-opus-5-5",
-  "claude-opus-5",
-  "claude-opus-4-8",
-  "claude-fable-5",
-  "claude-fable-5-1",
-  "claude-mythos-5",
-  "claude-mythos-5-1",
-]);
-
 /** Turns the cache hit rate is averaged over. */
 const CACHE_WINDOW = 20;
 /** Rough characters per output token, to meter a reply cut off before the API reported its usage. */
@@ -67,21 +50,21 @@ export const STREAM_STALL_MS = 20_000;
 
 export class HostStalledError extends Error {
   constructor(ms: number) {
-    super(`the Claude API sent nothing for ${ms / 1000} s`);
+    super(`the Mistral API sent nothing for ${ms / 1000} s`);
     this.name = "HostStalledError";
   }
 }
 
-export interface ClaudeHostOptions {
-  client: Anthropic;
+export interface MistralHostOptions {
+  client: Mistral;
   persona: Persona;
   safety: SafetySettings;
   /** The only language the voice speaks, if it has one (BCP 47). */
   speechLanguage?: string;
   model: string;
   effort: "low" | "medium" | "high";
-  /** "off" skips thinking for a faster first word, where the model allows it (THINKING_OFF_MODELS). */
-  thinking?: "adaptive" | "off";
+  /** Stable per-conversation key for Mistral prompt caching (cached input bills at 10%). */
+  cacheKey?: string;
   onUsage?: (usage: UsageReport) => void;
   log?: Logger;
   /** Tests shorten STREAM_STALL_MS. */
@@ -89,26 +72,19 @@ export interface ClaudeHostOptions {
 }
 
 /**
- * The host's brain on Claude (ADR-0026). The show is one conversation: a
- * cached system prompt (persona and rules) and tools, then every turn so far
- * as room → director's brief → reply, then this turn's room and brief. Old
- * turns never change, so each request reads everything before the new room
- * from the prompt cache. Text is streamed and cut into sentences so speech
- * starts before the reply is done.
+ * The host's brain on Mistral (ADR-0026). The show is one conversation: a
+ * system prompt (persona and rules) and tools, then every turn so far
+ * as room → director's brief → reply, then this turn's room and brief.
+ * Text is streamed and cut into sentences so speech starts before the reply is done.
  */
-export class ClaudeHost implements HostBrain {
+export class MistralHost implements HostBrain {
   readonly name: string;
   private system: string;
-  private layout: BriefLayout;
   private readonly recent: Array<{ total: number; cached: number }> = [];
 
-  constructor(private readonly options: ClaudeHostOptions) {
+  constructor(private readonly options: MistralHostOptions) {
     this.name = options.model;
-    this.layout = SYSTEM_MESSAGE_MODELS.has(options.model) ? "system" : "inline";
     this.system = this.buildSystem();
-    if (options.thinking === "off" && !THINKING_OFF_MODELS.has(options.model)) {
-      options.log?.warn(`${options.model} can't turn thinking off; it keeps adaptive thinking`);
-    }
   }
 
   reconfigure(update: { persona?: Persona; safety?: SafetySettings; speechLanguage?: string | null }): void {
@@ -139,17 +115,9 @@ export class ClaudeHost implements HostBrain {
         return;
       } catch (err) {
         if (signal.aborted) return;
-        if (!spoke && attempt === 0 && this.layout === "system" && err instanceof Anthropic.BadRequestError && /role\W{0,3}system/i.test(err.message)) {
-          // A model we thought took mid-conversation system messages doesn't: move the brief into the user turn.
-          log?.warn(`${this.options.model} doesn't take the director's brief as a system message; sending it in the user turn`);
-          this.layout = "inline";
-          this.system = this.buildSystem();
-          continue;
-        }
         if (err instanceof HostStalledError) log?.warn(`host turn stalled: ${err.message}`);
-        else if (err instanceof Anthropic.RateLimitError) log?.warn("rate limited by the Claude API");
-        else if (err instanceof Anthropic.APIConnectionError) log?.warn("could not reach the Claude API");
-        else if (err instanceof Anthropic.APIError) log?.error(`Claude API error ${err.status}`, err.message);
+        else if (err instanceof Error && err.message.includes("429")) log?.warn("rate limited by the Mistral API");
+        else if (err instanceof Error && err.message.includes("connection")) log?.warn("could not reach the Mistral API");
         else log?.error("host generation failed", err);
         throw err;
       }
@@ -162,35 +130,27 @@ export class ClaudeHost implements HostBrain {
   }
 
   private buildSystem(): string {
-    return buildSystemPrompt(this.options.persona, this.options.safety, this.options.speechLanguage, this.layout);
+    return buildSystemPrompt(this.options.persona, this.options.safety, this.options.speechLanguage, "inline");
   }
 
-  /** The conversation as Messages API turns, with cache breakpoints on the system prompt and the newest room. */
-  private messages(turn: TurnRequest): Anthropic.Beta.BetaMessageParam[] {
+  /** The conversation as Mistral chat messages, with the director's brief inline in each user turn. */
+  private messages(turn: TurnRequest): Array<{ role: "system" | "user" | "assistant"; content: string }> {
     const { head, history, room, brief } = turn.context;
-    const inline = this.layout === "inline";
-    const user = (text: string, briefText: string, first: boolean, last: boolean): Anthropic.Beta.BetaTextBlockParam[] => {
-      const blocks: Anthropic.Beta.BetaTextBlockParam[] = [{ type: "text", text: first && head ? `${head}\n\n${text}` : text }];
-      // On the room, never the brief: the conversation keeps only a memo of past briefs, so nothing after the room is read again.
-      if (last) (blocks[0] as Anthropic.Beta.BetaTextBlockParam).cache_control = { type: "ephemeral" };
-      if (inline) blocks.push({ type: "text", text: `<director>\n${briefText}\n</director>` });
-      return blocks;
-    };
-    const out: Anthropic.Beta.BetaMessageParam[] = [];
+    const out: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+      { role: "system", content: this.system },
+    ];
     history.forEach((exchange, i) => {
-      out.push({ role: "user", content: user(exchange.room, exchange.brief, i === 0, false) });
-      if (!inline) out.push({ role: "system", content: exchange.brief });
+      const text = i === 0 && head ? `${head}\n\n${exchange.room}` : exchange.room;
+      out.push({ role: "user", content: `${text}\n\n<director>\n${exchange.brief}\n</director>` });
       out.push({ role: "assistant", content: exchange.reply });
     });
-    out.push({ role: "user", content: user(room, brief, history.length === 0, true) });
-    if (!inline) out.push({ role: "system", content: brief });
+    const roomText = history.length === 0 && head ? `${head}\n\n${room}` : room;
+    out.push({ role: "user", content: `${roomText}\n\n<director>\n${brief}\n</director>` });
     return out;
   }
 
   private async *attempt(turn: TurnRequest, signal: AbortSignal, actions: HostActions): AsyncGenerator<Utterance> {
-    const { client, model, effort, persona, log } = this.options;
-    const thinkingOff = this.options.thinking === "off" && THINKING_OFF_MODELS.has(model);
-    // Stable per persona, so the cached prefix (tools, then system) survives across turns.
+    const { client, model, persona, log } = this.options;
     const music = persona.sound?.music !== false;
     const local = new AbortController();
     const abort = () => local.abort();
@@ -206,17 +166,13 @@ export class ClaudeHost implements HostBrain {
     };
     alive();
 
-    // One unpaired half of an emoji anywhere (a viewer's text, a clipped name) and the API refuses the whole request.
-    const stream = client.beta.messages.stream(
+    const stream = await client.chat.stream(
       wellFormedDeep({
         model,
-        max_tokens: 4000,
-        system: [{ type: "text", text: this.system, cache_control: { type: "ephemeral" } }],
-        ...(music ? { tools: [PLAY_MUSIC_TOOL], tool_choice: { type: "auto" as const } } : {}),
-        output_config: { effort },
-        ...(thinkingOff ? { thinking: { type: "disabled" as const } } : {}),
         messages: this.messages(turn),
-        ...(FALLBACK_CAPABLE.has(model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+        ...(music ? { tools: [PLAY_MUSIC_TOOL], tool_choice: "auto" as const } : {}),
+        maxTokens: 4000,
+        ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
       }),
       { signal: local.signal },
     );
@@ -225,12 +181,11 @@ export class ClaudeHost implements HostBrain {
     const maxUtterances = sentenceCap(turn, persona.maxSentences);
     let emotion: Emotion = "neutral";
     let produced = 0;
-    // Metered from the stream itself, so a reply cut off mid-way is still counted. The API reports
-    // input usage when the message starts but output only when it ends: until then, estimate it.
     let usage: { model: string; input: number; cacheRead: number; cacheWrite: number; output: number } | null = null;
     let streamed = 0;
     let finished = false;
     let reported = false;
+    const toolCalls: Array<{ id: string; name: string; arguments: string }> = [];
     const report = () => {
       if (!usage || reported) return;
       reported = true;
@@ -248,7 +203,6 @@ export class ClaudeHost implements HostBrain {
       });
     };
 
-    // Effect tags that arrived on their own ("... gift! " then "[confetti]") ride on the next line.
     let orphanFx: Effect[] = [];
     const take = function* (sentences: string[]) {
       for (const sentence of sentences) {
@@ -271,53 +225,62 @@ export class ClaudeHost implements HostBrain {
     };
 
     try {
-      for await (const event of stream) {
+      for await (const chunk of stream) {
         alive();
-        if (event.type === "message_start") {
-          const u = event.message.usage;
+        const data = chunk.data;
+        if (!data) continue;
+        if (data.usage) {
+          const prompt = data.usage.promptTokens ?? 0;
+          const cached = data.usage.promptTokensDetails?.cachedTokens ?? 0;
           usage = {
-            model: event.message.model ?? model,
-            input: u.input_tokens,
-            cacheRead: u.cache_read_input_tokens ?? 0,
-            cacheWrite: u.cache_creation_input_tokens ?? 0,
-            output: u.output_tokens,
+            model: data.model ?? model,
+            input: Math.max(0, prompt - cached),
+            cacheRead: cached,
+            cacheWrite: 0,
+            output: data.usage.completionTokens ?? 0,
           };
-        } else if (event.type === "message_delta" && usage) {
-          usage.output = event.usage.output_tokens;
-        } else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta") {
-          streamed += event.delta.thinking.length;
-        } else if (event.type === "content_block_delta" && event.delta.type === "input_json_delta") {
-          streamed += event.delta.partial_json.length;
-        } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-          streamed += event.delta.text.length;
-          yield* take(splitter.push(event.delta.text));
+        }
+        const choice = data.choices?.[0];
+        if (!choice) continue;
+        const delta = choice.delta;
+        if (delta?.content && typeof delta.content === "string") {
+          streamed += delta.content.length;
+          yield* take(splitter.push(delta.content));
           if (produced >= maxUtterances) {
-            local.abort(); // the model is rambling; cut it off
+            local.abort();
             return;
           }
+        }
+        if (delta?.toolCalls) {
+          for (const tc of delta.toolCalls) {
+            const existing = toolCalls.find((t) => t.id === tc.id);
+            if (existing) {
+              existing.arguments += (tc.function as { arguments?: string })?.arguments ?? "";
+            } else {
+              toolCalls.push({
+                id: tc.id ?? "",
+                name: (tc.function as { name?: string })?.name ?? "",
+                arguments: (tc.function as { arguments?: string })?.arguments ?? "",
+              });
+            }
+          }
+        }
+        if (choice.finishReason) {
+          finished = true;
         }
       }
       yield* take(splitter.flush());
 
-      const final = await stream.finalMessage();
-      finished = true;
-      usage = {
-        model: final.model ?? model,
-        input: final.usage.input_tokens,
-        cacheRead: final.usage.cache_read_input_tokens ?? 0,
-        cacheWrite: final.usage.cache_creation_input_tokens ?? 0,
-        output: final.usage.output_tokens,
-      };
-      if (final.stop_reason === "refusal") log?.warn("host turn ended in a refusal");
-      for (const block of final.content) {
-        if (block.type !== "tool_use" || block.name !== PLAY_MUSIC_TOOL_NAME) continue;
-        if (final.stop_reason === "max_tokens") {
-          log?.warn("the host's music was cut off; not playing it");
-          continue;
+      for (const tc of toolCalls) {
+        if (tc.name !== PLAY_MUSIC_TOOL_NAME) continue;
+        try {
+          const input = JSON.parse(tc.arguments);
+          const call = readMusicCall(input);
+          if (call.ok) actions.playMusic?.(call.track);
+          else log?.warn(`the host wrote music that doesn't parse (${call.error})`);
+        } catch {
+          log?.warn("the host wrote music with invalid JSON");
         }
-        const call = readMusicCall(block.input);
-        if (call.ok) actions.playMusic?.(call.track);
-        else log?.warn(`the host wrote music that doesn't parse (${call.error})`);
       }
     } catch (err) {
       if (stalled && !signal.aborted) throw new HostStalledError(this.options.stallMs ?? STREAM_STALL_MS);
@@ -333,16 +296,14 @@ export class ClaudeHost implements HostBrain {
 
 /** Where a reply is cut off: one sentence past what the brief asked for. */
 function sentenceCap(turn: TurnRequest, maxSentences: number): number {
-  // A game turn reads a question and its options, so it gets a little more room.
   if (turn.kind === "game" || turn.kind === "perk") return maxSentences + 3;
-  // An answer on a busy stretch stops right where the brief said.
   return beatSentences(turn, maxSentences) + (turn.brief ? 0 : 1);
 }
 
 /**
  * A canned, offline host. Lets the whole pipeline (stage, voice, director)
  * run without any API key, and is used by tests and test-mode channels on
- * servers without Claude credentials.
+ * servers without Mistral credentials.
  */
 export class ScriptedHost implements HostBrain {
   readonly name = "scripted";

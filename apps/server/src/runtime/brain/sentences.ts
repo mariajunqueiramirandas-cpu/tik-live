@@ -1,5 +1,5 @@
 import { EFFECTS, EMOTIONS, type Effect, type Emotion } from "@tik-live/shared";
-import { type ControlName, controlTag, type HostControl, isControlName, TAG_MAX } from "./control-tags";
+import { type ControlName, controlTag, type HostControl, isControlTag, tagEnd, withoutControlTags } from "./control-tags";
 
 export { EMOTIONS, type Emotion };
 
@@ -69,12 +69,14 @@ export class SentenceSplitter {
     let at = end;
     for (;;) {
       const rest = text.slice(at);
-      const tag = rest.match(/^\s*\[([a-z]*)(\s*:[^\]\n]*)?(\])?/i);
-      if (!tag) return /^\s*$/.test(rest) ? -1 : at; // the next token may be a tag: it's a moment away
-      if (!tag[3]) return tag[0].length === rest.length && tag[0].length <= TAG_MAX ? -1 : at; // "[conf" mid-stream: wait
-      const name = (tag[1] ?? "").toLowerCase();
-      if (!(EFFECTS as readonly string[]).includes(name) && !isControlName(name)) return at;
-      at += tag[0].length;
+      const from = at + rest.search(/\S|$/);
+      if (from === text.length) return -1; // the next token may be a tag: it's a moment away
+      const close = tagEnd(text, from);
+      if (close === undefined) return at;
+      if (close === -1) return -1; // "[conf" mid-stream: wait
+      const tag = text.slice(from, close + 1);
+      if (!(EFFECTS as readonly string[]).includes(tag.slice(1, -1).toLowerCase()) && !isControlTag(tag)) return at;
+      at = close + 1;
       if (at >= text.length) return -1; // more tags (or the next sentence) may follow
     }
   }
@@ -86,10 +88,10 @@ export class SentenceSplitter {
       const ch = text[i];
       if (ch === "\n") return i + 1;
       // A question inside a tag ("[vote: Pizza ou hambúrguer? | ...]") doesn't end the sentence around it.
-      if (ch === "[") {
-        const close = text.slice(i, i + TAG_MAX).search(/[\]\n]/);
-        if (close === -1 && text.length - i < TAG_MAX) return -1;
-        if (close !== -1 && text[i + close] === "]") i += close;
+      if (ch === "[" || ch === "(" || ch === "{") {
+        const close = tagEnd(text, i);
+        if (close === -1) return -1;
+        if (close !== undefined) i = close;
         continue;
       }
       if (ch !== "." && ch !== "!" && ch !== "?" && ch !== "…") continue;
@@ -108,7 +110,7 @@ export class SentenceSplitter {
 }
 
 function stripTags(text: string): string {
-  return text.replace(/\[[^\]]*\]/g, "").trim();
+  return withoutControlTags(text).replace(/\[[^\]]*\]/g, "").trim();
 }
 
 /** The effect tags in a piece of model text, at most two, in order. */
@@ -140,9 +142,8 @@ export function toUtterance(raw: string, fallback: Emotion = "neutral"): Utteran
   }
   const fx = effectTags(raw);
   const control = controlTag(raw);
-  const text = raw
+  const text = withoutControlTags(raw)
     .replace(/\[[^\]]*\]/g, " ") // emotion tags and any other bracketed directions
-    .replace(/\[[a-z]+\s*:[^\]]*$/i, " ") // a tag the reply ended in the middle of
     .replace(/(\*\*|__)(.+?)\1/g, "$2") // **bold** keeps its words
     .replace(/\*[^*]+\*/g, " ") // *laughs*
     .replace(/[*_#`>|~]/g, " ")

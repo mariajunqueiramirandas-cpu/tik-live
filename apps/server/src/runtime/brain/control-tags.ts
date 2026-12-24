@@ -27,22 +27,60 @@ export const ANNOUNCED: ReadonlySet<ControlName> = new Set(["start", "vote", "ga
 
 /** The longest a tag may be; past it, an open bracket is just a bracket. */
 export const TAG_MAX = 240;
-const TITLE_MAX = 48;
+const TITLE_MAX = 60;
 const OPTION_MAX = 22;
 const IDEA_MAX = 160;
 
-const TAG = new RegExp(`\\[(${CONTROL_NAMES.join("|")})(?:\\s*:\\s*([^\\]]*))?\\]`, "i");
+/** Small models slip: another bracket, no colon, a stray space. Each of these still says what it means. */
+const NAMES = CONTROL_NAMES.join("|");
+const TAG = new RegExp(`\\[\\s*(${NAMES})\\b\\s*:?\\s*([^\\]]*)\\]|[({]\\s*(${NAMES})\\s*:\\s*([^)}\\]]*)[)}\\]]`, "i");
+/** Every tag in a text, whole or cut short, right or wrong: none of it is ever spoken. */
+const ANY_TAG = new RegExp(`${TAG.source}|\\[\\s*(?:${NAMES})\\b[^\\]]*$|[({]\\s*(?:${NAMES})\\s*:[^)}\\]]*$`, "gi");
+const OPENS = new RegExp(`^(?:\\[|[({]\\s*(?:${NAMES})\\s*:)`, "i");
 
-export function isControlName(name: string): name is ControlName {
-  return (CONTROL_NAMES as readonly string[]).includes(name.toLowerCase());
+/** How each control is written, as the brief shows it: a small model copies better than it remembers. */
+export function tagExample(name: ControlName, messageId?: string): string {
+  switch (name) {
+    case "vote":
+      return "[vote: pergunta? | opção | opção]";
+    case "challenge":
+      return "[challenge: likes] or [challenge: chat PALAVRA]";
+    case "show":
+      return `[show: ${messageId ?? "e12"}]`;
+    case "later":
+      return "[later: ideia]";
+    default:
+      return `[${name}]`;
+  }
+}
+
+export function isControlTag(tag: string): boolean {
+  return TAG.exec(tag)?.[0] === tag;
+}
+
+export function withoutControlTags(raw: string): string {
+  return raw.replace(ANY_TAG, " ");
+}
+
+/**
+ * A tag starting at `at`: the index of its last character, -1 while it's
+ * still arriving, or undefined when there's none. One that never closes ends
+ * at its line break, or is left to `withoutControlTags`.
+ */
+export function tagEnd(text: string, at: number): number | undefined {
+  const rest = text.slice(at, at + TAG_MAX);
+  if (!OPENS.test(rest)) return undefined;
+  const end = rest.search(rest[0] === "[" ? /[\]\n]/ : /[)}\]\n]/);
+  if (end === -1) return rest.length < TAG_MAX ? -1 : at + rest.length - 1;
+  return rest[end] === "\n" ? at + end - 1 : at + end;
 }
 
 /** The first control in a piece of model text. "unreadable" when there's a tag that says nothing usable. */
 export function controlTag(raw: string): HostControl | { name: ControlName; unreadable: true } | undefined {
   const tag = TAG.exec(raw);
   if (!tag) return undefined;
-  const name = (tag[1] as string).toLowerCase() as ControlName;
-  return read(name, plain(tag[2] ?? "")) ?? { name, unreadable: true };
+  const name = (tag[1] ?? tag[3] ?? "").toLowerCase() as ControlName;
+  return read(name, plain(tag[2] ?? tag[4] ?? "")) ?? { name, unreadable: true };
 }
 
 function read(name: ControlName, text: string): HostControl | undefined {
@@ -73,7 +111,11 @@ function read(name: ControlName, text: string): HostControl | undefined {
     case "later":
       return /\p{L}/u.test(text) && text.length <= IDEA_MAX ? { name, idea: text } : undefined;
     case "vote": {
-      const [title = "", ...options] = text.split("|").map((part) => part.trim());
+      // "1) Pizza." is Pizza.
+      const parts = text.split("|").map((part) => part.trim()).filter(Boolean);
+      const bare = (part: string) => part.replace(/^\d\s*[).:-]\s*/, "").replace(/[.,;:]+$/, "").trim().slice(0, OPTION_MAX + 1).replace(/^(.{1,22})(?:\s.*)?$/, "$1");
+      // Two options and no question: the options are the question.
+      const [title = "", ...options] = parts.length === 2 && !parts[0]?.endsWith("?") ? [`${bare(parts[0] ?? "")} ou ${bare(parts[1] ?? "")}?`, ...parts.map(bare)] : parts.map((part, i) => (i ? bare(part) : part));
       const distinct = new Set(options.map((option) => option.toLowerCase())).size === options.length;
       // A number as an option would read as a ballot for another one.
       const fits = options.every((option) => /\p{L}/u.test(option) && option.length <= OPTION_MAX);

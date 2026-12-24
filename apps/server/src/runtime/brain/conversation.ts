@@ -65,7 +65,7 @@ const ROOM_MAX_CHAT = 16;
 const ROOM_MAX_SUPPORT = 10;
 /** Entries kept waiting for a turn, at most (the oldest chat goes first). */
 const MAX_PENDING = 200;
-/** Rough characters per token, for budgeting the conversation (mixed languages, Claude tokenizer). */
+/** Rough characters per token, for budgeting the conversation (mixed languages, Mistral tokenizer). */
 const CHARS_PER_TOKEN = 3;
 /** How much the recap of turns dropped without a summary keeps of each kind. */
 const RECAP_MAX = { viewers: 20, gifts: 8, questions: 3, asked: 5, shows: 4, text: 100 };
