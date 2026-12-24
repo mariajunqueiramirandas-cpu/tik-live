@@ -121,6 +121,10 @@ const lab = {
   likes(value = 1_240, target = 1_500, tier = 3, each = { goal: 250, name: "mari.souza", value: 180, target: 250 }) {
     engine.apply({ t: "arcade_likes", race: { room: { value, target, level: 1, tier }, each } });
   },
+  /** The room got to its goal. */
+  hitLikes(likes = 1_500, tier: 0 | 1 | 2 | 3 | 4 = 3, by = "a sala") {
+    if (robot && hitArcade(robot, { side: "hurt", tier, power: 1, by, likes })) sendRobot();
+  },
   robotState: () => robot,
   emotions: EMOTIONS,
   effects: EFFECTS,
