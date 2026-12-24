@@ -22,7 +22,7 @@ describe("configuration guards", () => {
   });
 
   it("treats blank values as unset", () => {
-    const config = loadConfig({ ...base, ANTHROPIC_API_KEY: "  ", MP_ACCESS_TOKEN: "", MP_WEBHOOK_SECRET: "" });
+    const config = loadConfig({ ...base, MISTRAL_API_KEY: "  ", MP_ACCESS_TOKEN: "", MP_WEBHOOK_SECRET: "" });
     expect(config.aiEnabled).toBe(false);
     expect(config.billingEnabled).toBe(false);
   });

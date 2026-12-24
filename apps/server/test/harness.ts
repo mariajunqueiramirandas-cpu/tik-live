@@ -64,7 +64,7 @@ export async function startTestServer(
   await database.migrate();
   const sources = new Map<string, ManualSource>();
   const deps = await createDeps(config, database, {
-    anthropic: null,
+    mistral: null,
     ...(options.mercadoPago ? { mercadoPago: options.mercadoPago } : {}),
     ...(options.identity ? { identity: options.identity } : {}),
     ...(options.broadcaster ? { broadcaster: options.broadcaster } : {}),

@@ -2,13 +2,13 @@ import { estimateTtsCostUsd, PRODUCT_NAME, type Emotion } from "@tik-live/shared
 import { speakable } from "./speakable";
 import { Limiter, TtsError, type AudioClip, type TtsProvider } from "./tts";
 
-export interface FishTtsOptions {
+export interface VoxtralTtsOptions {
   apiKey: string;
-  /** OpenRouter's API root, e.g. https://openrouter.ai/api/v1. */
+  /** Mistral's API root, e.g. https://api.mistral.ai. */
   baseUrl: string;
-  /** e.g. fish-audio/drama-3. */
+  /** e.g. voxtral-mini-tts-3-1. */
   model: string;
-  /** A Fish Audio voice id. Always sent: without one, Drama 3 picks a different speaker for every line. */
+  /** A Voxtral voice id. Always sent: without one, the model picks a different speaker for every line. */
   voice: string;
   fetch?: typeof fetch;
   /** Wait before the one retry; tests pass 0. */
@@ -17,23 +17,22 @@ export interface FishTtsOptions {
   timeoutMs?: number;
 }
 
-/** One limiter for every host in the process (ADR-0012); FISH_TTS_MAX_CONCURRENCY sets it. */
-export const fishLimiter = new Limiter(8);
+/** One limiter for every host in the process; VOXTRAL_TTS_MAX_CONCURRENCY sets it. */
+export const voxtralLimiter = new Limiter(8);
 
 /** A line usually takes about a second, a voice's first line up to 3 s; past this, the line airs as captions. */
 const ATTEMPT_TIMEOUT_MS = 8_000;
 const RETRY_DELAY_MS = 400;
 /** Waiting longer than this for a rate limit means the line would air too late: caption it instead. */
 const MAX_RETRY_AFTER_MS = 2_000;
-/** Drama 3 answers 44.1 kHz mono MP3 at a constant 128 kbps with no ID3 header, so the size gives the length exactly. */
+/** Voxtral answers 24 kHz mono MP3 at a constant 128 kbps, so the size gives the length exactly. */
 const MP3_BITRATE_BPS = 128_000;
 
 /**
- * How each emotion is acted. Drama 3 reads a direction in brackets before
- * the line; English directions were followed a little more often than
- * Portuguese ones (ADR-0030). Neutral lines get none.
+ * How each emotion is acted. Voxtral TTS reads a direction in brackets before
+ * the line. Neutral lines get none.
  */
-export const FISH_DIRECTIONS: Record<Emotion, string | null> = {
+export const VOXTRAL_DIRECTIONS: Record<Emotion, string | null> = {
   neutral: null,
   happy: "cheerful",
   excited: "excited",
@@ -50,38 +49,38 @@ export const FISH_DIRECTIONS: Record<Emotion, string | null> = {
   pout: "sulking",
 };
 
-/** What Drama 3 reads for a line: its direction, then the line in words. Null when nothing is left to say. */
-export function fishInput(text: string, emotion: Emotion): string | null {
+/** What Voxtral reads for a line: its direction, then the line in words. Null when nothing is left to say. */
+export function voxtralInput(text: string, emotion: Emotion): string | null {
   const words = speakable(text);
   if (!/\p{L}/u.test(words)) return null;
-  const direction = FISH_DIRECTIONS[emotion];
+  const direction = VOXTRAL_DIRECTIONS[emotion];
   return direction ? `[${direction}] ${words}` : words;
 }
 
 /**
- * Fish Audio's Drama 3 through OpenRouter (ADR-0030): Brazilian voices that
- * act each line's emotion, billed per byte of text.
+ * Voxtral TTS through the Mistral API: Brazilian voices that act each line's
+ * emotion, billed per character of text.
  */
-export class FishTts implements TtsProvider {
-  readonly name = "fish";
+export class VoxtralTts implements TtsProvider {
+  readonly name = "voxtral";
 
-  constructor(private readonly options: FishTtsOptions) {}
+  constructor(private readonly options: VoxtralTtsOptions) {}
 
-  /** The Fish voice id this host speaks with. */
+  /** The Voxtral voice id this host speaks with. */
   get voice(): string {
     return this.options.voice;
   }
 
   async synthesize(text: string, emotion: Emotion, signal?: AbortSignal): Promise<AudioClip | null> {
-    const input = fishInput(text, emotion);
+    const input = voxtralInput(text, emotion);
     // Only emoji or symbols: the line airs as a caption.
     if (!input) return null;
-    return fishLimiter.run(() => speakFish(this.options, input, signal));
+    return voxtralLimiter.run(() => speakVoxtral(this.options, input, signal));
   }
 }
 
-/** One line, retried once when OpenRouter is busy or unreachable. Also used for voice samples in the dashboard. */
-export async function speakFish(options: FishTtsOptions, input: string, signal?: AbortSignal): Promise<AudioClip> {
+/** One line, retried once when Mistral is busy or unreachable. Also used for voice samples in the dashboard. */
+export async function speakVoxtral(options: VoxtralTtsOptions, input: string, signal?: AbortSignal): Promise<AudioClip> {
   try {
     return await attempt(options, input, signal);
   } catch (err) {
@@ -93,13 +92,13 @@ export async function speakFish(options: FishTtsOptions, input: string, signal?:
   }
 }
 
-async function attempt(options: FishTtsOptions, input: string, signal?: AbortSignal): Promise<AudioClip> {
+async function attempt(options: VoxtralTtsOptions, input: string, signal?: AbortSignal): Promise<AudioClip> {
   signal?.throwIfAborted();
   const timeout = AbortSignal.timeout(options.timeoutMs ?? ATTEMPT_TIMEOUT_MS);
   let response: Response;
   let data: Buffer;
   try {
-    response = await (options.fetch ?? fetch)(`${options.baseUrl.replace(/\/+$/, "")}/audio/speech`, {
+    response = await (options.fetch ?? fetch)(`${options.baseUrl.replace(/\/+$/, "")}/v1/audio/speech`, {
       method: "POST",
       headers: { authorization: `Bearer ${options.apiKey}`, "content-type": "application/json", "x-title": PRODUCT_NAME },
       body: JSON.stringify({ model: options.model, input, voice: options.voice, response_format: "mp3" }),
@@ -110,11 +109,11 @@ async function attempt(options: FishTtsOptions, input: string, signal?: AbortSig
   } catch (err) {
     if (err instanceof TtsError || signal?.aborted) throw err;
     const why = timeout.aborted ? "timed out" : `unreachable (${err instanceof Error ? err.message : String(err)})`;
-    throw new TtsError(`Fish TTS ${why}`, "unavailable", { retryable: true });
+    throw new TtsError(`Voxtral TTS ${why}`, "unavailable", { retryable: true });
   }
   const type = response.headers.get("content-type") ?? "";
   if (!type.startsWith("audio/") || data.length === 0) {
-    throw new TtsError(`Fish TTS answered ${data.length} bytes of ${type || "unknown content"}`, "unavailable", { retryable: true });
+    throw new TtsError(`Voxtral TTS answered ${data.length} bytes of ${type || "unknown content"}`, "unavailable", { retryable: true });
   }
   return {
     mime: "audio/mpeg",
@@ -124,13 +123,16 @@ async function attempt(options: FishTtsOptions, input: string, signal?: AbortSig
   };
 }
 
-/** OpenRouter's error shape is `{ error: { code, message } }`; failed generations aren't billed. */
+/** Mistral's error shape is `{ message }` or `{ error: { message } }`; failed generations aren't billed. */
 async function failure(response: Response): Promise<TtsError> {
   const message = await response
     .json()
-    .then((body) => (body as { error?: { message?: unknown } }).error?.message)
+    .then((body) => {
+      const b = body as { message?: unknown; error?: { message?: unknown } };
+      return typeof b.message === "string" ? b.message : typeof b.error?.message === "string" ? b.error.message : undefined;
+    })
     .catch(() => undefined);
-  const detail = `Fish TTS ${response.status}${typeof message === "string" ? `: ${message.slice(0, 200)}` : ""}`;
+  const detail = `Voxtral TTS ${response.status}${typeof message === "string" ? `: ${message.slice(0, 200)}` : ""}`;
   switch (response.status) {
     // A wrong or disabled key, no credits, a spend limit reached.
     case 401:

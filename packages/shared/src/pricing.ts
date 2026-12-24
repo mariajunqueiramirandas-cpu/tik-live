@@ -6,15 +6,16 @@ export interface ModelPrice {
   input: number;
   output: number;
   cacheRead: number;
-  /** 5-minute cache writes cost 1.25x input. */
+  /** Cache writes cost 1.25x input. */
   cacheWrite: number;
 }
 
 export const MODEL_PRICES: Record<string, ModelPrice> = {
-  "claude-fable-5-1": { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 },
-  "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
-  "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  "mistral-5-flash": { input: 0.5, output: 1.5, cacheRead: 0.05, cacheWrite: 0.625 },
+  "mistral-5-nano": { input: 0.1, output: 0.3, cacheRead: 0.01, cacheWrite: 0.125 },
+  "mistral-large-latest": { input: 2, output: 6, cacheRead: 0.2, cacheWrite: 2.5 },
+  "mistral-medium-latest": { input: 0.4, output: 1.2, cacheRead: 0.04, cacheWrite: 0.5 },
+  "mistral-small-latest": { input: 0.1, output: 0.3, cacheRead: 0.01, cacheWrite: 0.125 },
 };
 
 export interface TokenUsage {
@@ -25,24 +26,23 @@ export interface TokenUsage {
 }
 
 /**
- * Text-to-speech list prices on OpenRouter, in USD per million UTF-8 bytes of
- * input (direction tags included). Fish Audio bills bytes, so accented
+ * Text-to-speech list prices on the Mistral API, in USD per million UTF-8 bytes of
+ * input (direction tags included). Voxtral bills bytes, so accented
  * Portuguese costs a little more per character than ASCII.
  */
 export const TTS_PRICES: Record<string, number> = {
-  "fish-audio/drama-3": 2,
-  "fish-audio/s2.1-pro": 15,
-  "fish-audio/s2-pro": 15,
-  "fish-audio/s1": 15,
+  "voxtral-mini-tts-3-1": 16,
+  "voxtral-mini-tts-3-0": 16,
+  "voxtral-4b-tts-2603": 16,
 };
 
-/** Unknown models are priced like the dearest Fish model, so budgets err on the safe side. */
+/** Unknown models are priced like the dearest Voxtral model, so budgets err on the safe side. */
 export function estimateTtsCostUsd(model: string, inputBytes: number): number {
-  return (inputBytes * (TTS_PRICES[model] ?? 15)) / 1_000_000;
+  return (inputBytes * (TTS_PRICES[model] ?? 16)) / 1_000_000;
 }
 
 export function estimateCostUsd(model: string, usage: TokenUsage): number {
-  const price = MODEL_PRICES[model] ?? MODEL_PRICES["claude-opus-5-5"]!;
+  const price = MODEL_PRICES[model] ?? MODEL_PRICES["mistral-5-flash"]!;
   return (
     (usage.inputTokens * price.input +
       usage.cacheReadTokens * price.cacheRead +

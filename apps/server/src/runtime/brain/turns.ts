@@ -1,4 +1,3 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { clip, viewerName, type LiveEvent, type Persona } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import { escapeForPrompt } from "../safety/gate";
@@ -203,7 +202,7 @@ export class TurnEngine {
     if (error !== undefined && bodyRejected(error)) {
       this.squeeze += 1;
       const dropped = this.compact(this.budget.keepTurns >> this.squeeze);
-      this.options.log?.warn(`the Claude API refused the request body; compacted ${dropped} turns (attempt ${this.squeeze})`);
+      this.options.log?.warn(`the Mistral API refused the request body; compacted ${dropped} turns (attempt ${this.squeeze})`);
     } else if (error === undefined) {
       this.squeeze = 0;
     }
@@ -415,8 +414,9 @@ async function within(promise: Promise<unknown>, ms: number): Promise<void> {
 
 /** The API refused the request body itself (malformed or too large): the same conversation would be refused again. */
 function bodyRejected(err: unknown): boolean {
-  if (!(err instanceof Anthropic.APIError)) return false;
-  return err.status === 413 || (err.status === 400 && /request body/i.test(err.message));
+  if (!(err instanceof Error)) return false;
+  const status = (err as { status?: number }).status;
+  return status === 413 || (status === 400 && /request body/i.test(err.message));
 }
 
 /** The model refers to events by id (e12) in its head, never out loud. */

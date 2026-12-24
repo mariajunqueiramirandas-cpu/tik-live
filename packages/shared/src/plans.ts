@@ -18,13 +18,13 @@ export interface PlanLimits {
   /** "default" = the platform's default voice only; "curated" = pick any voice. */
   voices: "default" | "curated";
   transcriptRetentionDays: number;
-  /** Claude tokens per live hour (fresh input, cache writes and output; cache reads don't count) before the host goes react-only. */
+  /** Mistral tokens per live hour (fresh input, cache writes and output; cache reads don't count) before the host goes react-only. */
   tokenBudgetPerHour: number;
   /** Estimated AI spend (USD) per channel per UTC day before the host goes react-only. */
   dailySpendCapUsd: number;
 }
 
-/** Which Claude models a plan's hosts use (ADR-0012); a deployment can override both. */
+/** Which Mistral models a plan's hosts use (ADR-0012); a deployment can override both. */
 export interface PlanModels {
   host: string;
   moderator: string;
@@ -57,8 +57,8 @@ export const PLANS: Record<PlanId, Plan> = {
       tokenBudgetPerHour: 1_500_000,
       dailySpendCapUsd: 8,
     },
-    // Haiku 5.5 hosts and moderates on every plan (ADR-0026); the owner can move a plan up.
-    models: { host: "claude-haiku-5-5", moderator: "claude-haiku-5-5" },
+    // Mistral 5 Flash hosts and moderates on every plan; the owner can move a plan up.
+    models: { host: "mistral-5-flash", moderator: "mistral-5-flash" },
     highlights: ["1 apresentador ao vivo por vez", "5 horas de live por mês", "Voz padrão"],
     purchasable: false,
   },
@@ -76,8 +76,8 @@ export const PLANS: Record<PlanId, Plan> = {
       tokenBudgetPerHour: 2_500_000,
       dailySpendCapUsd: 60,
     },
-    // Haiku 5.5 hosts and moderates on every plan (ADR-0026); the owner can move a plan up.
-    models: { host: "claude-haiku-5-5", moderator: "claude-haiku-5-5" },
+    // Mistral 5 Flash hosts and moderates on every plan; the owner can move a plan up.
+    models: { host: "mistral-5-flash", moderator: "mistral-5-flash" },
     highlights: ["2 apresentadores ao vivo por vez", "150 horas de live por mês", "Escolha qualquer voz", "Transcrições por 90 dias"],
     purchasable: true,
   },
@@ -95,8 +95,8 @@ export const PLANS: Record<PlanId, Plan> = {
       tokenBudgetPerHour: 4_000_000,
       dailySpendCapUsd: 200,
     },
-    // Haiku 5.5 hosts and moderates on every plan (ADR-0026); the owner can move a plan up.
-    models: { host: "claude-haiku-5-5", moderator: "claude-haiku-5-5" },
+    // Mistral 5 Flash hosts and moderates on every plan; the owner can move a plan up.
+    models: { host: "mistral-5-flash", moderator: "mistral-5-flash" },
     highlights: ["5 apresentadores ao vivo por vez", "600 horas de live por mês", "Transmissão pela nuvem (sem PC)", "Transcrições por um ano"],
     purchasable: true,
   },
@@ -114,8 +114,8 @@ export const PLANS: Record<PlanId, Plan> = {
       tokenBudgetPerHour: Number.POSITIVE_INFINITY,
       dailySpendCapUsd: Number.POSITIVE_INFINITY,
     },
-    // Haiku 5.5 hosts and moderates on every plan (ADR-0026); the owner can move a plan up.
-    models: { host: "claude-haiku-5-5", moderator: "claude-haiku-5-5" },
+    // Mistral 5 Flash hosts and moderates on every plan; the owner can move a plan up.
+    models: { host: "mistral-5-flash", moderator: "mistral-5-flash" },
     highlights: ["Tudo liberado"],
     purchasable: false,
   },

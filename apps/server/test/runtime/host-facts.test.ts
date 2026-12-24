@@ -1,7 +1,7 @@
-import type Anthropic from "@anthropic-ai/sdk";
+import type { Mistral } from "@mistralai/mistralai";
 import type { LiveEvent } from "@tik-live/shared";
 import { describe, expect, it } from "bun:test";
-import { ClaudeChronicler, grounded, type Chronicler } from "../../src/runtime/brain/chronicle";
+import { MistralChronicler, grounded, type Chronicler } from "../../src/runtime/brain/chronicle";
 import type { Exchange, RoomEntry } from "../../src/runtime/brain/conversation";
 import type { HostBrain } from "../../src/runtime/brain/host";
 import { HostFacts, type HostFact } from "../../src/runtime/brain/host-facts";
@@ -72,17 +72,16 @@ function viewerEntry(handle: string, text: string): RoomEntry {
 function chroniclerReplying(json: unknown) {
   const calls: Array<Record<string, unknown>> = [];
   const client = {
-    messages: {
-      create: async (params: Record<string, unknown>) => {
+    chat: {
+      complete: async (params: Record<string, unknown>) => {
         calls.push(params);
         return {
-          stop_reason: "end_turn",
-          usage: { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
-          content: [{ type: "text", text: JSON.stringify(json) }],
+          choices: [{ message: { content: JSON.stringify(json) } }],
+          usage: { promptTokens: 100, completionTokens: 50 },
         };
       },
     },
-  } as unknown as Anthropic;
+  } as unknown as Mistral;
   return { client, calls };
 }
 
@@ -107,7 +106,7 @@ describe("the chronicler only keeps what it can back up", () => {
         { topic: "age", fact: "300 years old", quote: "tenho 300 anos" },
       ],
     });
-    const chronicler = new ClaudeChronicler({ client, model: "claude-haiku-5-5", memory, blocklist: () => [] });
+    const chronicler = new MistralChronicler({ client, model: "mistral-5-flash", memory, blocklist: () => [] });
     const chronicle = await chronicler.update("", [
       exchange(1, [viewerEntry("ana", "Meu cachorro se chama Thor!")], "[happy] Que nome lindo, Ana!"),
       exchange(2, [viewerEntry("bia", "sou Flamengo!!"), viewerEntry("bia", "qual sua comida favorita?")], "[excited] Pizza com abacaxi, sem vergonha!"),
@@ -117,7 +116,7 @@ describe("the chronicler only keeps what it can back up", () => {
       { viewerId: "bia", note: "cheers for Flamengo", topic: "team" },
     ]);
     expect(chronicle.hostFacts).toEqual([{ topic: "Favorite Food", fact: "pizza with pineapple" }]);
-    expect(String(calls[0]?.system && JSON.stringify(calls[0].system))).toContain("host_facts");
+    expect(JSON.stringify(calls[0])).toContain("host_facts");
   });
 
   it("doesn't take a line that never aired as a fact, or a show line about someone else as a note", async () => {
@@ -134,7 +133,7 @@ describe("the chronicler only keeps what it can back up", () => {
         { topic: "hometown", fact: "the moon", quote: "eu moro na lua" },
       ],
     });
-    const chronicler = new ClaudeChronicler({ client, model: "claude-haiku-5-5", memory, blocklist: () => [] });
+    const chronicler = new MistralChronicler({ client, model: "mistral-5-flash", memory, blocklist: () => [] });
     const chronicle = await chronicler.update("", [
       exchange(1, [viewerEntry("ana", "vai bia!"), viewerEntry("bia", "é a C")], "[happy] Minha comida favorita é pizza!\n[excited] Eu moro na lua! [confetti]"),
       exchange(2, [{ at: 0, kind: "show", text: "Bia won round 2" }, { at: 0, kind: "unsaid", why: "blocked", lines: ["Eu moro na lua!"] }], "Boa, Bia!"),
