@@ -122,6 +122,11 @@ function together(perks: readonly Perk[], times: number): PerkGives {
 
 export class GiftPerks {
   private readonly credit = new Map<string, { name: string; diamonds: number; until: number }>();
+  /** What each viewer gave in the last five minutes, prizes or not: it's what the crown goes by. */
+  private readonly given = new Map<string, { diamonds: number; until: number }>();
+  /** The sums' clock stops while the robot visits (ADR-0060): when it stopped, and how long it has been stopped before. */
+  private restingSince: number | null = null;
+  private rested = 0;
   /** Whose sum the stage shows: whoever gifted last. */
   private latest = "";
   private readonly patrons = new Map<string, { sum: number; until: number }>();
@@ -129,20 +134,27 @@ export class GiftPerks {
   /**
    * A gift came in. It gets its own step at once; the viewer's sum gets the
    * step it climbs to as well (only the dearest, when it passes several).
-   * Null when it's worth the sticker alone.
+   * Null when it's worth the sticker alone. With `prizes` off, the gift went
+   * to the robot's game: it counts for the crown, not for the prizes.
    */
-  gift(viewerId: string, name: string, diamonds: number, now: number, debut = false): Unlock | null {
+  gift(viewerId: string, name: string, diamonds: number, now: number, debut = false, prizes = true): Unlock | null {
+    const lately = this.given.get(viewerId);
+    const still = lately !== undefined && now < lately.until;
+    this.given.delete(viewerId);
+    this.given.set(viewerId, { diamonds: (still ? lately.diamonds : 0) + diamonds, until: still ? lately.until : now + SUM_MS });
+    if (!prizes) {
+      this.notePatron(viewerId, this.total(viewerId, now), now);
+      return null;
+    }
+    const at = this.clock(now);
     const last = this.credit.get(viewerId);
-    const running = last !== undefined && now < last.until;
+    const running = last !== undefined && at < last.until;
     const before = running ? last.diamonds : 0;
     const total = before + diamonds;
     this.credit.delete(viewerId);
-    this.credit.set(viewerId, { name, diamonds: total, until: running ? last.until : now + SUM_MS });
+    this.credit.set(viewerId, { name, diamonds: total, until: running ? last.until : at + SUM_MS });
     this.latest = viewerId;
-    const patron = this.patrons.get(viewerId);
-    this.patrons.delete(viewerId);
-    this.patrons.set(viewerId, { sum: Math.max(total, patron && now < patron.until ? patron.sum : 0), until: now + PATRON_MS });
-    this.trim();
+    this.notePatron(viewerId, total, now);
     const mine = perkFor(diamonds);
     const climbed = perkFor(total);
     let perk = climbed && climbed.diamonds > before && climbed.diamonds > (mine?.diamonds ?? 0) ? climbed : mine;
@@ -158,15 +170,37 @@ export class GiftPerks {
   /** The running sum of whoever gifted last, while there's a step above it to reach. */
   sum(now: number): GiftSum | null {
     const credit = this.credit.get(this.latest);
-    if (!credit || now >= credit.until) return null;
+    const at = this.clock(now);
+    if (!credit || at >= credit.until) return null;
     const next = PERKS.find((perk) => perk.diamonds > credit.diamonds);
-    return next ? { id: this.latest, name: credit.name, diamonds: credit.diamonds, next, until: credit.until } : null;
+    return next ? { id: this.latest, name: credit.name, diamonds: credit.diamonds, next, until: now + credit.until - at } : null;
   }
 
   /** What this viewer's gifts add up to right now. */
   total(viewerId: string, now: number): number {
-    const credit = this.credit.get(viewerId);
-    return credit && now < credit.until ? credit.diamonds : 0;
+    const given = this.given.get(viewerId);
+    return given && now < given.until ? given.diamonds : 0;
+  }
+
+  /** The robot has the show: nobody's five minutes run out meanwhile. */
+  rest(now: number): void {
+    this.restingSince ??= now;
+  }
+
+  wake(now: number): void {
+    if (this.restingSince !== null) this.rested += now - this.restingSince;
+    this.restingSince = null;
+  }
+
+  private clock(now: number): number {
+    return (this.restingSince ?? now) - this.rested;
+  }
+
+  private notePatron(viewerId: string, sum: number, now: number): void {
+    const patron = this.patrons.get(viewerId);
+    this.patrons.delete(viewerId);
+    this.patrons.set(viewerId, { sum: Math.max(sum, patron && now < patron.until ? patron.sum : 0), until: now + PATRON_MS });
+    this.trim();
   }
 
   /** The most they gave at once lately: how much sooner they're answered, and how heavy their vote is. */
@@ -178,12 +212,16 @@ export class GiftPerks {
   /** The stream ended (or the creator reset it): every power goes. */
   clear(): void {
     this.credit.clear();
+    this.given.clear();
+    this.restingSince = null;
+    this.rested = 0;
     this.latest = "";
     this.patrons.clear();
   }
 
   private trim(): void {
     if (this.credit.size > 5_000) this.credit.delete(this.credit.keys().next().value as string);
+    if (this.given.size > 5_000) this.given.delete(this.given.keys().next().value as string);
     if (this.patrons.size > 5_000) this.patrons.delete(this.patrons.keys().next().value as string);
   }
 }

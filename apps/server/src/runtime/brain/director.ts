@@ -39,6 +39,8 @@ import {
   type Segment,
   segmentKey,
   type ShowFocus,
+  showMode,
+  type ShowMode,
   type Sound,
   type SupportCard,
   type Ticker,
@@ -48,6 +50,7 @@ import {
 } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import { ArcadeSession } from "../arcade/session";
+import { type Caller, RobotVisits } from "../arcade/visits";
 import type { GameMaster } from "../games/master";
 import type { LoopRanking } from "../games/ranking";
 import { FinalVote, pickOptions, SoloPick, voteOptions } from "../games/vote";
@@ -218,6 +221,11 @@ const ARCADE_SEGMENT: Segment = {
 };
 const ARCADE_THANKS =
   "These gifts did something to your game (see Game): your reaction to that is the thank-you. Whoever wrecked you gets a theatrical scream, a plea or a vow of revenge with their name in it; whoever helped gets treated like the one who saved your life.";
+/** The menu changes with the robot (ADR-0060): said big, before it does. */
+const ROBOT_BANNER = "O ROBÔ VAI JOGAR · PRESENTE AJUDA OU FERRA ELE";
+/** Picks that wait for the robot to go are kept, not dropped. */
+const PICKS_MAX = 3;
+const HELD_PICKS_MAX = 10;
 /** With a game to watch, silence is fine for longer. */
 const ARCADE_DEAD_AIR = 2.5;
 const ARCADE_CUE_HALF_LIFE_MS = 6_000;
@@ -669,9 +677,12 @@ export class Director {
   /** First-time viewers who just arrived, to welcome by name. */
   private newcomers: Array<{ id: string; name: string; at: number }> = [];
   private welcomedAt = -Infinity;
-  /** The robot's games (ADR-0053). `arcadeOff` is the owner turning them off by hand, until the stream ends. */
+  /** The robot's games (ADR-0053), its visits (ADR-0060), and how the owner wants the rest of this stream to run, when it isn't how the persona says. */
   private readonly arcade: ArcadeSession;
-  private arcadeOff = false;
+  private readonly visits = new RobotVisits();
+  private modeNow: ShowMode | null = null;
+  /** Gifts that did something to the robot's game. */
+  private readonly robotGifts = new WeakSet<LiveEvent>();
   private pushSentAt = -Infinity;
   private readonly random: () => number;
   /** What the host asks its own show to do (ADR-0059). */
@@ -707,6 +718,10 @@ export class Director {
         on: () => this.controlsOn() && this.opened && !this.paused && !this.standby && !this.reactOnly(),
         viewers: () => this.viewers,
         arcade: () => this.arcade.active(),
+        robotMayCome: () => this.showMode() === "mixed" && this.visits.hostMayCall(this.now()),
+        robotMayGo: () => this.visits.hostMayEnd(this.now()),
+        callRobot: () => this.announceRobot("host", null),
+        sendRobotOff: () => this.visits.lastRun(),
         busy: () => this.roomBusy(),
         stageFree: () => this.hookHideAt === Infinity && this.perksHideAt === Infinity,
         challengesOn: () => this.persona.challenges !== false,
@@ -803,10 +818,49 @@ export class Director {
 
   // ---- the robot's games (ADR-0053) -------------------------------------------------
 
-  /** The robot takes the show: one game, or all of them in turn. The run of show waits for it to finish. */
-  startArcade(only: ArcadeKind | null = null): void {
+  /** How this stream runs: as the persona says, unless the owner changed it in the studio. */
+  showMode(): ShowMode {
+    return this.modeNow ?? showMode(this.persona);
+  }
+
+  /** The owner changes how the rest of this stream runs. */
+  setShowMode(mode: ShowMode): void {
     const now = this.now();
-    this.arcadeOff = false;
+    if (mode === this.showMode()) return;
+    this.modeNow = mode === showMode(this.persona) ? null : mode;
+    if (this.visits.coming()) this.cancelRobot();
+    if (mode === "robot") {
+      // A visit under way goes on as the show; its sums and picks wait as they did.
+      if (this.visits.visiting()) this.visits.forget(now);
+    } else if (this.arcade.active()) this.leaveArcade();
+    if (mode === "mixed" && this.opened) this.visits.open(now);
+  }
+
+  /** Seconds until the robot comes in, once it's announced. */
+  robotInSec(): number | null {
+    const coming = this.visits.coming();
+    return coming && Math.max(0, Math.ceil((coming.at - this.now()) / 1_000));
+  }
+
+  /**
+   * The robot takes the show: one game, or all of them in turn. The run of
+   * show waits for it to finish. On a show with visits it's announced first,
+   * and stays for one.
+   */
+  startArcade(only: ArcadeKind | null = null): boolean {
+    if (this.showMode() === "mixed") {
+      if (this.visits.coming() || this.visits.visiting()) return true;
+      if (this.underway()) return false;
+      this.announceRobot("owner", only);
+      return true;
+    }
+    this.modeNow = showMode(this.persona) === "robot" ? null : "robot";
+    this.enterArcade(only);
+    return true;
+  }
+
+  private enterArcade(only: ArcadeKind | null): void {
+    const now = this.now();
     if (!this.arcade.active()) {
       // What the segment did so far counts; the time the robot plays isn't any segment's.
       this.learn(now, this.segmentIndex);
@@ -826,7 +880,7 @@ export class Director {
       this.robotRoom.resume(now);
       if (this.robotRoom.bars().every((bar) => bar.value === 0)) this.robotRoom.open(this.viewers, now);
     }
-    this.arcade.start(only, this.viewers);
+    this.arcade.start(only, this.viewers, this.visits.visiting());
     this.publishRoom(now);
     this.publishGoals();
     this.options.stage.segment(ARCADE_SEGMENT);
@@ -834,24 +888,104 @@ export class Director {
     this.options.log?.info(`the robot starts playing (${only ?? "every game in turn"})`);
   }
 
-  /** Back to the run of show, where it was. `byOwner`: it stays off for the rest of this stream. */
-  stopArcade(byOwner = true): boolean {
+  /** The owner wants the robot off the stage: until its next visit, or for the rest of this stream. */
+  stopArcade(): boolean {
+    if (this.visits.coming()) {
+      this.cancelRobot();
+      this.visits.open(this.now());
+      return true;
+    }
     if (!this.arcade.active()) return false;
+    if (!this.visits.visiting()) this.modeNow = showMode(this.persona) === "robot" ? "normal" : null;
+    this.leaveArcade();
+    return true;
+  }
+
+  /** Back to the run of show, where it was. */
+  private leaveArcade(): void {
     const now = this.now();
-    this.arcadeOff = byOwner;
+    const visit = this.visits.visiting();
     this.arcade.stop();
+    const lasted = this.visits.end(now);
+    this.perks.wake(now);
     this.robotRoom.pause(now);
     this.showRoom.resume(now);
     this.publishRoom(now);
     this.publishGoals();
     this.meter.endSegment(now);
     this.meter.startSegment(now);
-    this.restartSegmentClock(now);
+    // A visit takes nothing from the segment it came into: its time goes on where it stopped.
+    if (visit) this.segmentExtraMs += lasted;
+    else this.restartSegmentClock(now);
     this.options.stage.segment(this.segment());
     this.options.hooks?.onSegment?.(this.segment());
     this.remember({ at: now, kind: "show", text: `You stopped playing. Back to the show: ${this.segment().title}` });
     this.options.log?.info("the robot stops playing");
-    return true;
+    if (!visit) return;
+    // What gifts do changed back: the menu says so at once.
+    if (this.perksOn()) this.perksCardAt = now;
+    this.eventCues.push({
+      at: now,
+      note: "Your robot just finished playing and the normal show is back. Say so in one line, with a joke about how it went, and that gifts are prizes again, as the card on screen shows. Don't ask for any and don't say prices.",
+      line: "O robô foi descansar! Voltamos ao normal, e presente volta a ser prêmio.",
+      history: "The robot went to rest, and gifts are prizes again.",
+    });
+  }
+
+  // ---- the robot's visits (ADR-0060) ------------------------------------------------
+
+  /** The robot is on its way: the banner goes up now, and what gifts do changes when it's here. */
+  private announceRobot(by: Caller, only: ArcadeKind | null): void {
+    const now = this.now();
+    this.visits.announce(by, only, now);
+    this.hidePerks();
+    this.options.stage.hook?.(ROBOT_BANNER);
+    this.hookHideAt = Infinity;
+    this.sound("start");
+    this.options.log?.info(`the robot is coming (called by the ${by})`);
+    if (by === "host") return;
+    this.eventCues.push({
+      at: now,
+      stillTrue: () => this.visits.coming() !== null,
+      note: "In a few seconds your little robot comes in to play a game for a few minutes. Announce it in one short line, with swagger, and warn that gifts stop being prizes for now: some help it, some wreck it. Don't ask for any.",
+      line: "Segura que o robô vai jogar! Agora presente ajuda ou ferra ele.",
+      history: "The robot was announced.",
+    });
+  }
+
+  private cancelRobot(): void {
+    this.visits.forget(this.now());
+    this.options.stage.hook?.(null);
+  }
+
+  /** Brings the robot in, on the host's call or the show's, and sees it off between two runs. */
+  private runVisits(now: number, covered: boolean): void {
+    const { visits } = this;
+    if (visits.visiting()) {
+      if (!visits.both(now)) this.perks.rest(now);
+      if (visits.leaving(now) && this.arcade.betweenRuns() && this.room().on() === null) this.leaveArcade();
+      return;
+    }
+    const coming = visits.coming();
+    if (coming) {
+      if (now < coming.at || covered) return;
+      this.options.stage.hook?.(null);
+      visits.begin(now);
+      this.enterArcade(coming.only);
+      return;
+    }
+    if (!visits.due(now, now >= this.segmentEndsAt()) || this.reactOnly() || this.controls.holding(now)) return;
+    // Picks somebody paid for but that haven't opened yet can wait; nothing under way is ever cut.
+    if (!this.roomBusy(this.robotOverdue(now))) this.announceRobot("show", null);
+  }
+
+  /** The robot should have been here a while ago: viewers' picks that haven't opened wait until it has. */
+  private robotOverdue(now: number): boolean {
+    return this.showMode() === "mixed" && !this.reactOnly() && this.visits.due(now, false);
+  }
+
+  private picksWait(now: number): boolean {
+    return this.visits.coming() !== null || this.visits.visiting() || this.robotOverdue(now);
   }
 
   arcadeStatus(): ReturnType<ArcadeSession["status"]> {
@@ -860,14 +994,18 @@ export class Director {
 
   /** Keeps the robot's game going, and starts it by itself on channels that want it on. */
   private runArcade(now: number): void {
-    if (!this.arcade.active()) {
-      if (this.persona.arcade !== true || this.arcadeOff || !this.opened || this.paused) return;
-      // The room's event finishes first.
-      if (this.eventBusy()) return;
-      this.startArcade();
-    }
     const covered = this.options.games?.isActive() === true || this.options.ranking?.isRevealing() === true;
+    const mode = this.showMode();
+    if (!this.arcade.active()) {
+      if (!this.opened || this.paused) return;
+      // The room's event finishes first.
+      if (mode === "robot") {
+        if (!this.roomOn()) this.enterArcade(null);
+      } else if (mode === "mixed") this.runVisits(now, covered);
+      if (!this.arcade.active()) return;
+    }
     this.arcade.tick(covered);
+    if (this.visits.visiting()) this.runVisits(now, covered);
     // Nothing's owed to a game that's under a minigame: its news is old by the time it's back.
     if (covered && this.arcade.peekCue() && now - (this.arcade.peekCue()?.at ?? now) > EVENT_CUE_TTL_MS) this.arcade.takeCue();
   }
@@ -875,10 +1013,8 @@ export class Director {
   /** Applies an edited persona without restarting the show. */
   reconfigure(persona: Persona): void {
     const currentId = this.planned().id;
-    if (persona.arcade !== this.persona.arcade) {
-      this.arcadeOff = false;
-      if (persona.arcade !== true) this.stopArcade(false);
-    }
+    const mode = showMode(persona);
+    const modeChanged = mode !== showMode(this.persona);
     const wasAuto = this.persona.autoShow === true;
     const isAuto = persona.autoShow === true;
     // The automatic plan doesn't depend on the persona: it stays as it is until the loop ends.
@@ -889,6 +1025,10 @@ export class Director {
     }
     if (wasAuto !== isAuto) this.segmentDraws.clear();
     const goalsWere = this.goalsOn();
+    if (modeChanged) {
+      this.setShowMode(mode);
+      this.modeNow = null;
+    }
     this.persona = persona;
     this.show = show;
     const stepsChanged = [this.showRoom, this.robotRoom].map((room) => room.setSteps(goalSteps(persona), this.viewers, this.now())).some(Boolean);
@@ -975,8 +1115,11 @@ export class Director {
       this.voteCue = null;
       this.finalGame = null;
       this.loops = 0;
-      this.stopArcade(false);
-      this.arcadeOff = false;
+      if (this.visits.coming()) this.cancelRobot();
+      if (this.arcade.active()) this.leaveArcade();
+      this.visits.clear();
+      this.arcade.forget();
+      this.modeNow = null;
       this.meter.endStream();
       this.clearShowExtras();
       this.publishHud(this.now(), true);
@@ -1049,7 +1192,12 @@ export class Director {
         if (debut) tags.push("the first gift they ever sent here, make them feel it");
         // While the robot plays, that's what a gift does: its price says whether it helps or wrecks (ADR-0053).
         const hit = this.arcade.gift(event.diamonds, event.count, this.boardName(event.viewer));
-        if (hit) tags.push(hit);
+        if (hit) {
+          tags.push(hit);
+          this.robotGifts.add(event);
+        } else if (!this.arcade.active() && this.visits.both(this.now())) {
+          this.arcade.owe(event.diamonds, event.count, this.boardName(event.viewer));
+        }
         if (this.goalsOn()) {
           const marks = this.room().gift(event.viewer.id, this.boardName(event.viewer), event.diamonds, this.now());
           if (marks) this.passMark(this.boardName(event.viewer));
@@ -1219,7 +1367,7 @@ export class Director {
    */
   upNext(now = this.now()): Array<{ kind: UpNextKind; title: string; at: number }> {
     const items: Array<{ kind: UpNextKind; title: string; at: number }> = [];
-    if (this.arcade.active()) return items;
+    if (this.arcade.active() || this.visits.coming()) return items;
     const segments = this.show;
     const games = this.options.games;
     const ranking = this.options.ranking;
@@ -1310,6 +1458,7 @@ export class Director {
     this.clearShowExtras();
     this.likeLog = [];
     // A new stream has its own records.
+    this.arcade.forget();
     if (this.arcade.active()) this.arcade.start(this.arcade.only(), this.viewers);
   }
 
@@ -1340,6 +1489,7 @@ export class Director {
     this.runRoom(now);
     this.maybeOpenVote(now);
     this.maybeClosePick(now);
+    if (this.pendingPicks.length) this.maybeOpenPick(now);
     this.controls.tick(now);
     this.maybeChallenge(now);
     this.watchThrone(now);
@@ -1421,7 +1571,7 @@ export class Director {
     const games = this.options.games;
     const ranking = this.options.ranking;
     const game =
-      [games?.hostContext() ?? ranking?.hostContext(), this.arcade.hostContext(), this.voteContext(), this.controls.context(now), this.pickContext(now), this.challenge.describe(now), this.kingContext(now), this.powers.describe(now)].filter(Boolean).join("\n") ||
+      [games?.hostContext() ?? ranking?.hostContext(), this.arcade.hostContext(), this.visits.coming() ? "Your robot is about to come in and play." : undefined, this.voteContext(), this.controls.context(now), this.pickContext(now), this.challenge.describe(now), this.kingContext(now), this.powers.describe(now)].filter(Boolean).join("\n") ||
       undefined;
     const segment = this.segment();
     const segmentEndsAt = this.segmentEndsAt();
@@ -1442,6 +1592,7 @@ export class Director {
       this.opened = true;
       this.room().open(this.viewers, now);
       this.publishGoals();
+      this.visits.open(now);
       this.scheduleSupport(now);
       this.hookAt = now + HOOK_FIRST_MS;
       this.flourishAt = now + FLOURISH_EVERY_MS;
@@ -1471,27 +1622,28 @@ export class Director {
     return this.challenge.running();
   }
 
-  /** Something with a clock has the room: the host's own ideas for it wait. */
-  private roomBusy(): boolean {
+  /** A game, a vote, a challenge or somebody's pick is on: the robot never cuts one short. */
+  private underway(): boolean {
     const { games, ranking } = this.options;
+    return games?.isActive() === true || ranking?.isRevealing() === true || this.challenge.shown() || this.vote !== null || this.controls.voting() || this.pick !== null || this.pickedGame !== null || this.roomOn();
+  }
+
+  /** Something with a clock has the room: the host's own ideas for it wait. */
+  private roomBusy(picksCanWait = false): boolean {
     return (
+      this.underway() ||
       this.giftsWaiting() ||
-      games?.isActive() === true ||
-      ranking?.isRevealing() === true ||
-      this.challenge.shown() ||
-      this.vote !== null ||
-      this.pick !== null ||
-      this.pickedGame !== null ||
-      this.pendingPicks.length > 0 ||
+      this.visits.coming() !== null ||
+      (this.pendingPicks.length > 0 && !picksCanWait) ||
       this.anthems.length > 0 ||
-      // An event the room unlocked, or its vote (ADR-0058).
-      (this.goalsOn() && (this.eventBusy() || this.room().view(this.now()).phase === "vote"))
+      // An event the room unlocked is next (ADR-0058), unless the robot has waited longer.
+      (this.eventBusy() && !picksCanWait)
     );
   }
 
   /** The host opens the way it wants. On an automatic show, it may also start from another of the first segments. */
   private freeOpening(): Partial<TurnPlan> {
-    const choose = this.persona.autoShow === true && this.persona.arcade !== true && this.segmentIndex === 0;
+    const choose = this.persona.autoShow === true && this.showMode() !== "robot" && this.segmentIndex === 0;
     const segments = choose ? this.show.slice(0, Math.min(OPENING_SEGMENTS, this.show.length - 2)) : [];
     const opening = openingNote({ random: this.random, lastStream: this.engine.recallsLastStream, segments });
     return { opening, ...(segments.length > 1 ? { controls: ["start"] as const } : {}) };
@@ -1586,7 +1738,7 @@ export class Director {
     // A game in progress (or the podium) finishes before the segment moves on (a forced change already stopped a segment's game).
     const segmentEndsAt = this.segmentEndsAt();
     const quiet = this.reactOnly();
-    const gameHolds = this.forcedSegment === undefined && (this.arcade.active() || games?.isActive() === true || ranking?.isRevealing() === true);
+    const gameHolds = this.forcedSegment === undefined && (this.arcade.active() || this.visits.coming() !== null || games?.isActive() === true || ranking?.isRevealing() === true);
     const segmentDue = this.show.length > 1 && !gameHolds && now >= segmentEndsAt;
     // Overdue because chat kept the host talking past the end (not because the room was empty): move on now.
     const heldUp = segmentDue && now - segmentEndsAt >= SEGMENT_OVERDUE_MS && this.lastTurnAt >= segmentEndsAt;
@@ -1649,7 +1801,7 @@ export class Director {
       ...base,
       kind: "thanks",
       items: gifts,
-      ...(this.arcade.hostContext() ? { note: ARCADE_THANKS } : {}),
+      ...(this.arcade.hostContext() && gifts.some((item) => item.events.some((event) => this.robotGifts.has(event))) ? { note: ARCADE_THANKS } : {}),
       ...(also ? { also } : {}),
       originAt: Math.min(...gifts.map((item) => item.event.at)),
     };
@@ -1767,7 +1919,7 @@ export class Director {
   /** The quiet moment's call to people scrolling past, when one is due: its note for the host, with the offer big on stage. */
   private takeHook(): string | undefined {
     const now = this.now();
-    if (now < this.hookAt || this.eventBusy() || this.arcade.active() || this.options.games?.isActive() || this.challenge.shown()) return undefined;
+    if (now < this.hookAt || this.visits.coming() || this.eventBusy() || this.arcade.active() || this.options.games?.isActive() || this.challenge.shown()) return undefined;
     const hooks = this.perksOn() && this.giftAsks() === "active" ? [...HOOKS, PERKS_HOOK] : HOOKS;
     const hook = hooks[this.hookIndex++ % hooks.length] as (typeof HOOKS)[number];
     this.hookAt = now + HOOK_EVERY_MS;
@@ -1808,6 +1960,12 @@ export class Director {
   private perksOn(): boolean {
     // While the robot plays, a gift does something to its game instead (ADR-0053).
     return !this.arcade.active() && (this.options.giftPerks?.() ?? true);
+  }
+
+  /** Whether a gift gets its prize: not while it does something to the robot's game, except right after a switch (ADR-0060). */
+  private prizesOn(): boolean {
+    const robotTakesIt = this.arcade.active() && !(this.visits.visiting() && (this.arcade.isCovered() || this.visits.both(this.now())));
+    return !robotTakesIt && (this.options.giftPerks?.() ?? true);
   }
 
   /** The always-on support ticker (ADR-0041), sent again only when what it says changes. */
@@ -1853,9 +2011,9 @@ export class Director {
 
   /** The step or steps a gift gets (ADR-0054). While the robot plays, a gift does something to its game instead. */
   private unlock(event: Extract<LiveEvent, { kind: "gift" }>, name: string, debut: boolean, now: number): string[] {
-    const unlock: Unlock | null = this.perks.gift(event.viewer.id, name, event.diamonds, now, debut);
+    const unlock: Unlock | null = this.perks.gift(event.viewer.id, name, event.diamonds, now, debut, this.prizesOn());
     this.publishSum(now);
-    if (!unlock || !this.perksOn()) return [];
+    if (!unlock) return [];
     const { perk, own, gives } = unlock;
     if (own) this.options.stage.perk?.(name, own.label);
     this.options.stage.perk?.(name, perk.label);
@@ -1864,6 +2022,7 @@ export class Director {
     // The pick opens with the thank-you, which tells them how to choose (one turn, not two).
     const pick = gives.pick ? this.queuePick(event.viewer.id, name, "gift", now, false) : undefined;
     if (gives.anthem) this.anthems = [...this.anthems, name].slice(-2);
+    const waits = gives.pick && !pick && this.picksWait(now) ? "; they pick the next game as soon as the robot is done playing" : "";
     const choose = pick ? `; the card on screen shows their pick of the next game (${pick}): tell ${name} to type the number now, they have ${PICK_MS / 1000} seconds` : "";
     const given = this.powers.give(gives, event.viewer.id, name, perk.diamonds, now);
     // Up at once, not on the next tick.
@@ -1871,7 +2030,7 @@ export class Director {
     const what = given.notes.length ? ` (${given.notes.join("; ")})` : "";
     const change = given.words.length ? `; they can type a word to change it, shown on stage (${given.words.slice(0, 4).join(", ")}...)` : "";
     const summed = own ? ` with ${own.label} for this gift, and ${perk.label} because their gifts in the last minutes added up` : ` ${perk.label}`;
-    return [`unlocked${summed}: ${name} ${perk.note}${what}${change}; make it a moment${choose}`];
+    return [`unlocked${summed}: ${name} ${perk.note}${what}${change}; make it a moment${choose}${waits}`];
   }
 
   // ---- the king of the live (ADR-0057) ---------------------------------------------
@@ -1893,7 +2052,7 @@ export class Director {
     this.kingId = king.id;
     this.kingName = king.name;
     this.options.triage.promote(king.id, "king", KING_BOOST, king.until);
-    if (!this.arcade.active()) this.queuePick(king.id, king.name, "king", now);
+    if (!this.arcade.active() || this.visits.visiting()) this.queuePick(king.id, king.name, "king", now);
     this.remember({ at: now, kind: "show", text: `${king.name} is the king of the live now.` });
     this.publishKing(now);
   }
@@ -2017,12 +2176,12 @@ export class Director {
    */
   private queuePick(id: string, name: string, reason: "gift" | "raffle" | "king", now: number, cue = true): string | undefined {
     if (!this.options.games || this.pick?.ballot.viewerId === id || this.pendingPicks.some((p) => p.id === id)) return undefined;
-    this.pendingPicks = [...this.pendingPicks, { id, name, reason }].slice(-3);
+    this.pendingPicks = [...this.pendingPicks, { id, name, reason }].slice(this.picksWait(now) ? -HELD_PICKS_MAX : -PICKS_MAX);
     return this.maybeOpenPick(now, cue);
   }
 
   private maybeOpenPick(now: number, cue = true): string | undefined {
-    if (this.pick || this.pickedGame) return undefined;
+    if (this.pick || this.pickedGame || this.picksWait(now)) return undefined;
     const next = this.pendingPicks.shift();
     if (!next) return undefined;
     const ballot = new SoloPick(next.id, next.name, pickOptions(this.random, this.options.games?.status()?.kind), next.reason);
@@ -2087,7 +2246,7 @@ export class Director {
   /** The showcase of what each gift unlocks, now and then, under the character (never over a game, a challenge or a call to passers-by). */
   private maybeShowPerks(now: number): void {
     if (now >= this.perksHideAt) this.hidePerks();
-    if (now < this.perksCardAt || this.standby || !this.perksOn()) return;
+    if (now < this.perksCardAt || this.standby || !this.perksOn() || this.visits.coming()) return;
     if (this.eventBusy() || this.options.games?.isActive() || this.challenge.shown() || this.hookHideAt !== Infinity) {
       this.perksCardAt = now + PERKS_RETRY_MS;
       return;
@@ -2154,7 +2313,7 @@ export class Director {
     if (ended) this.challengeEnded(ended, now);
     if (now < this.challengeAt || this.challenge.shown() || !this.opened || this.paused || this.standby || this.persona.challenges === false) return;
     // Not while gifts hold the floor either: it would run out before the host could announce it.
-    const busy = this.giftsWaiting() || this.options.games?.isActive() || this.options.ranking?.isRevealing() || this.arcade.active() || this.pick || this.vote || this.controls.holding(now) || this.reactOnly() || this.eventBusy();
+    const busy = this.giftsWaiting() || this.options.games?.isActive() || this.options.ranking?.isRevealing() || this.arcade.active() || this.visits.coming() || this.pick || this.vote || this.controls.holding(now) || this.reactOnly() || this.eventBusy();
     if (busy || this.viewers < CHALLENGE_MIN_VIEWERS) {
       this.challengeAt = now + CHALLENGE_RETRY_MS;
       return;
@@ -2289,9 +2448,11 @@ export class Director {
     return this.goalsOn() && this.room().busy();
   }
 
-  /** An event is landing or on, not just waiting for its turn. */
+  /** An event is landing or on, or chat is choosing the next: not just waiting for its turn. */
   private roomOn(): boolean {
-    return this.eventBusy() && !this.room().view(this.now()).waiting;
+    if (!this.goalsOn()) return false;
+    const { phase } = this.room().view(this.now());
+    return phase !== "fill";
   }
 
   /** The event waited for a game already (or long enough): nothing else goes ahead of it. */
@@ -2306,7 +2467,7 @@ export class Director {
     // A viewer who gave to pick the next game gets it first. Only one: with gifts coming in all the time, the event would never start.
     if (!room.view(now).waiting) this.eventSince = now;
     const picking = !this.arcade.active() && !this.eventTurn(now) && (this.pick !== null || this.pickedGame !== null || this.pendingPicks.length > 0);
-    const free = this.opened && !this.paused && !picking && !games?.isActive() && !ranking?.isRevealing() && !this.challenge.shown();
+    const free = this.opened && !this.paused && !picking && !this.visits.coming() && !games?.isActive() && !ranking?.isRevealing() && !this.challenge.shown();
     const level = room.bars().map((bar) => `${bar.level}/${bar.target}`).join();
     for (const happened of room.tick(free, this.viewers, now)) this.roomHappened(happened, now);
     if (room.bars().map((bar) => `${bar.level}/${bar.target}`).join() !== level) this.publishGoals();
@@ -2695,7 +2856,7 @@ export class Director {
   /** Opens the vote on the last segment's game near the end of the second-to-last segment (ADR-0029). */
   private maybeOpenVote(now: number): void {
     const segments = this.show;
-    if (this.vote || this.controls.voting() || this.arcade.active() || !this.opened || this.persona.finalVote === false || segments.length < 2) return;
+    if (this.vote || this.controls.voting() || this.arcade.active() || this.visits.coming() || !this.opened || this.persona.finalVote === false || segments.length < 2) return;
     if (this.segmentIndex !== segments.length - 2 || this.finalGame) return;
     const endsAt = this.segmentEndsAt();
     if (now < Math.max(this.segmentStartedAt + VOTE_MIN_DELAY_MS, endsAt - VOTE_LEAD_MS)) return;
@@ -2829,7 +2990,7 @@ export class Director {
       }
       return;
     }
-    if (this.arcade.active() || this.eventBusy()) return;
+    if (this.arcade.active() || this.visits.coming() || this.eventBusy()) return;
     const config = this.segmentGame(this.segmentIndex);
     // Not gated on a quiet room: on a busy stream it never is, and the game's cue gets its own turn.
     if (this.controls.holding(now)) return;

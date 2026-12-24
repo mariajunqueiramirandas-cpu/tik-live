@@ -20,11 +20,12 @@ export const BLAME_TICKS = seconds(7);
 const TIRES = seconds(4 * 60);
 const CLOSE_GAP = seconds(3);
 
-export function newArcade(seed: number, only: ArcadeKind | null = null, best: ArcadeState["best"] = {}): ArcadeState {
+/** `from`: where an earlier visit left off (ADR-0060), so its records stand and the next game is another one. */
+export function newArcade(seed: number, only: ArcadeKind | null = null, from?: Pick<ArcadeState, "best" | "deck" | "kind">): ArcadeState {
   const s: ArcadeState = {
     tick: 0,
     r: seed >>> 0,
-    kind: only ?? "garcom",
+    kind: only ?? from?.kind ?? "garcom",
     phase: "ready",
     phaseAt: 0,
     mode: "normal",
@@ -33,8 +34,8 @@ export function newArcade(seed: number, only: ArcadeKind | null = null, best: Ar
     turnAt: 0,
     startedAt: 0,
     score: 0,
-    best: { ...best },
-    deck: [],
+    best: { ...from?.best },
+    deck: [...(from?.deck ?? [])],
     only,
     scene: 0,
     panic: 0,

@@ -1,4 +1,4 @@
-import { djOn, EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, type VoiceSettings } from "@tik-live/shared";
+import { djOn, EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, SHOW_MODES, showMode, type ShowMode, type VoiceSettings } from "@tik-live/shared";
 import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
@@ -11,6 +11,7 @@ import { browserTimeZone, timeIn, timeZoneLabel, timeZoneOptions } from "../../l
 import { useAutosave } from "../../lib/use-autosave";
 import { Button, ButtonLink } from "../../ui/Button";
 import { Banner, Panel, Skeleton } from "../../ui/Display";
+import { SHOW_MODE_TEXT } from "../../lib/show-modes";
 import { Chips, ColorField, Field, Input, Segmented, Select, Slider, Switch, TextArea } from "../../ui/Field";
 import { toast } from "../../ui/toast-store";
 import { stageKeyOf, useHost } from "./context";
@@ -552,12 +553,25 @@ export default function Character() {
               checked={persona.hostControls ?? true}
               onChange={(hostControls) => set("hostControls", hostControls)}
             />
-            <Switch
-              label="A IA joga e o chat sabota"
-              hint="Toda live já começa com um robô jogando cinco joguinhos sem parar, sozinho e sem gastar IA para jogar. O preço do presente decide se ele ajuda ou atrapalha, um degrau de cada, e quanto mais caro, mais muda. O roteiro e os poderes de presente esperam. Dá para ligar e desligar também no estúdio."
-              checked={persona.arcade ?? false}
-              onChange={(arcade) => set("arcade", arcade)}
-            />
+            <Field label="A IA joga e o chat sabota" hint={`${SHOW_MODE_TEXT[showMode(persona)].hint} Dá para trocar durante a live no estúdio.`}>
+              {(props) => (
+                <Select
+                  {...props}
+                  value={showMode(persona)}
+                  onChange={(e) => {
+                    const mode = e.target.value as ShowMode;
+                    set("arcade", mode === "robot");
+                    set("arcadeMixed", mode === "mixed");
+                  }}
+                >
+                  {SHOW_MODES.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {SHOW_MODE_TEXT[mode].label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
             <Switch
               label="Mostrar como apoiar a live"
               hint="De tempos em tempos, o palco mostra um cartão com como apoiar (curtir, seguir, compartilhar e presentear) e o apresentador explica que é uma IA e que presentes ajudam a mantê-lo no ar. Quanto ele pede presentes você define em Segurança."

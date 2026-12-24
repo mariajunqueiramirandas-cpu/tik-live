@@ -9,7 +9,7 @@ import { DJ_MOODS, DJ_SOUND, djStageTrackSchema, type DjStatus } from "./dj";
 import { SOUNDS } from "./music";
 import { ROOM_EVENTS, roomViewSchema, type RoomEvent } from "./room";
 import { giftPowersSchema, giftSumSchema, kingSchema } from "./powers";
-import { effectSchema, emotionSchema, lookSchema } from "./persona";
+import { effectSchema, emotionSchema, lookSchema, SHOW_MODES, type ShowMode } from "./persona";
 
 /**
  * Realtime protocol (ADR-0008). Every message carries `v` (protocol version)
@@ -334,6 +334,9 @@ export interface RuntimeSnapshot {
   game: GameStatus | null;
   /** The robot's game, while it plays (ADR-0053). */
   arcade: { kind: ArcadeKind; mode: BotMode; run: number; score: number; best: number; rotating: boolean } | null;
+  /** How this live runs (ADR-0060), and the seconds until the robot comes in, once it's announced. */
+  showMode: ShowMode;
+  robotInSec: number | null;
   /** What's coming up on the show, soonest first (estimates: segments wait for games and quiet moments). */
   upNext: Array<{ kind: UpNextKind; title: string; inSec: number }>;
   /** Top likers over the last 15 minutes and top gifters (diamonds) over the last hour, most first. */
@@ -449,6 +452,8 @@ export const studioCommandSchema = z.discriminatedUnion("kind", [
   /** The robot starts playing (ADR-0053): one game, or all of them in turn. */
   z.object({ kind: z.literal("arcade_start"), game: z.enum(ARCADE_KINDS).optional() }),
   z.object({ kind: z.literal("arcade_stop") }),
+  /** How the rest of this live runs (ADR-0060): the normal show, the robot, or both. The next live goes by the persona. */
+  z.object({ kind: z.literal("show_mode"), mode: z.enum(SHOW_MODES) }),
   /** The DJ moves on to another track, of this mood if one is given (ADR-0055). */
   z.object({ kind: z.literal("dj_skip"), mood: z.enum(DJ_MOODS).optional() }),
   /** Clears the stage (speech, game, podium, music) and restarts the stream's counters and leaderboards. */
