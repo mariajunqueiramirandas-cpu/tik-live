@@ -1,5 +1,5 @@
-import { ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, GAME_KINDS, GAME_LABELS, MUSIC_LIBRARY, type ArcadeKind, type GameKind, type GameStatus, type LoopRankingStatus, type RuntimeSnapshot, type StudioCommand } from "@tik-live/shared";
-import { Bot, Disc3, Gamepad2, Gift, Heart, Music, Pause, Play, RotateCcw, Send, SkipForward, Sparkles, Square, Target, Trophy, Vote } from "lucide-react";
+import { ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, djOn, GAME_KINDS, GAME_LABELS, type ArcadeKind, type GameKind, type GameStatus, type DjMood, type DjStatus, type LoopRankingStatus, type RuntimeSnapshot, type StudioCommand } from "@tik-live/shared";
+import { Bot, Disc3, Gamepad2, Gift, Heart, Pause, Play, RotateCcw, Send, SkipForward, Square, Target, Trophy, Vote } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { clock, plural } from "../../lib/format";
@@ -487,157 +487,85 @@ function Rankings({ leaders }: { leaders: RuntimeSnapshot["leaders"] }) {
   );
 }
 
-const LIBRARY = Object.entries(MUSIC_LIBRARY).map(([id, track]) => ({ id, title: track.title }));
-
-function NowPlaying({ music, store, disabled, host }: { music: NonNullable<RuntimeSnapshot["music"]>; store: StudioStore; disabled: boolean; host: string }) {
-  const left = useCountdown(music.endsInSec, music.title, true);
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className={s.playing}>
-      <Music aria-hidden className={s.playingIcon} />
-      <div className={s.playingText}>
-        <p className={s.playingTitle}>{music.title}</p>
-        <p className={s.paneHint}>
-          {music.byHost ? `Por ${host}` : "Da biblioteca"} · <span role="timer">faltam {clock(left)}</span>
-        </p>
-      </div>
-      <Button
-        size="sm"
-        variant="quietDanger"
-        icon={<Square aria-hidden />}
-        busy={busy}
-        disabled={disabled}
-        onClick={async () => {
-          setBusy(true);
-          await send(store, { kind: "music_stop" }, { music: null }, "Não deu para parar a música");
-          setBusy(false);
-        }}
-      >
-        Parar
-      </Button>
-    </div>
-  );
+/** What the owner should know when the music isn't simply playing. */
+function djTrouble(dj: DjStatus): string | null {
+  const { ready, total, error } = dj.stock;
+  if (!dj.track) {
+    if (error) return `Nenhuma música chegou no servidor ainda (${error}). Ele continua tentando.`;
+    return "Baixando as primeiras músicas. Começa a tocar assim que uma chegar.";
+  }
+  if (dj.sound === "blocked") return "O navegador do palco está segurando o som. Clique uma vez na página do palco.";
+  if (dj.sound === "failed") return "O palco não está conseguindo tocar as músicas. Recarregue o palco.";
+  if (dj.sound === "loading") return "Carregando a faixa no palco.";
+  if (dj.sound === null) return "Nenhum palco no ar confirmou o som ainda.";
+  if (ready < total) return error ? `${ready} de ${total} músicas no servidor. A última que falhou: ${error}.` : `${ready} de ${total} músicas no servidor, baixando o resto.`;
+  return null;
 }
 
-function MusicPane({ store, music, disabled, host, musicOff, characterUrl }: { store: StudioStore; music: RuntimeSnapshot["music"]; disabled: boolean; host: string; musicOff: boolean; characterUrl: string }) {
-  const [prompt, setPrompt] = useState("");
-  const [asking, setAsking] = useState(false);
-  const [piece, setPiece] = useState(LIBRARY[0]?.id ?? "");
-  const [playing, setPlaying] = useState(false);
-  const ask = async (event: FormEvent) => {
-    event.preventDefault();
-    const text = prompt.trim();
-    if (!text || asking) return;
-    setAsking(true);
-    const ok = await send(store, { kind: "music_play", prompt: text }, undefined, "Não deu para pedir essa batida");
-    setAsking(false);
-    if (ok) {
-      setPrompt("");
-      toast.success(`${host} já está criando`, "A batida toca no palco assim que ficar pronta.");
-    }
-  };
-  const play = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!piece || playing) return;
-    setPlaying(true);
-    await send(store, { kind: "music_play", library: piece }, undefined, "Não deu para tocar essa música");
-    setPlaying(false);
+const MOOD_BUTTONS: ReadonlyArray<{ mood: DjMood; label: string }> = [
+  { mood: "calm", label: "Mais calma" },
+  { mood: "hype", label: "Mais agitada" },
+];
+
+function DjNowPlaying({ dj, track, store, disabled }: { dj: DjStatus; track: NonNullable<DjStatus["track"]>; store: StudioStore; disabled: boolean }) {
+  const left = useCountdown(track.endsInSec, track.id, true);
+  const [busy, setBusy] = useState(false);
+  const skip = async (mood?: DjMood) => {
+    setBusy(true);
+    await send(store, { kind: "dj_skip", ...(mood ? { mood } : {}) }, undefined, "Não deu para trocar a faixa");
+    setBusy(false);
   };
   return (
-    <section className={s.music} aria-labelledby="music-heading">
-      <div className={s.paneHead}>
-        <h2 id="music-heading">Música</h2>
-        {!music && <span className={s.paneHint}>Toca no palco, por baixo da voz</span>}
-      </div>
-      {music && <NowPlaying music={music} store={store} disabled={disabled} host={host} />}
-      {musicOff && (
-        <p className={s.paneHint}>
-          {host} não toca música por conta própria. <Link to={characterUrl}>Mude isso em Personagem</Link>
-        </p>
-      )}
-      <form className={s.inlineForm} onSubmit={ask}>
-        <Field label="Pedir uma batida">
-          {(props) => <Input {...props} value={prompt} maxLength={120} disabled={disabled} placeholder="funk carioca, 130 bpm" onChange={(e) => setPrompt(e.target.value)} />}
-        </Field>
-        <Button type="submit" icon={<Sparkles aria-hidden />} busy={asking} disabled={disabled || !prompt.trim()}>
-          Pedir
+    <>
+      <div className={s.playing}>
+        <Disc3 aria-hidden className={s.playingIcon} />
+        <div className={s.playingText}>
+          <p className={s.playingTitle}>{track.title}</p>
+          <p className={s.paneHint}>
+            {track.artist} · {dj.sound === "playing" ? <span role="timer">faltam {clock(left)}</span> : "sem som confirmado"}
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" icon={<SkipForward aria-hidden />} busy={busy} disabled={disabled} onClick={() => void skip()}>
+          Próxima
         </Button>
-      </form>
-      {LIBRARY.length > 0 && (
-        <form className={s.inlineForm} onSubmit={play}>
-          <Field label="Da biblioteca">
-            {(props) => (
-              <Select {...props} value={piece} disabled={disabled} onChange={(e) => setPiece(e.target.value)}>
-                {LIBRARY.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Button type="submit" icon={<Play aria-hidden />} busy={playing} disabled={disabled || !piece}>
-            Tocar
-          </Button>
-        </form>
-      )}
-    </section>
-  );
-}
-
-function DjNowPlaying({ dj, store, disabled }: { dj: NonNullable<RuntimeSnapshot["dj"]>; store: StudioStore; disabled: boolean }) {
-  const left = useCountdown(dj.endsInSec, dj.id, true);
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className={s.playing}>
-      <Disc3 aria-hidden className={s.playingIcon} />
-      <div className={s.playingText}>
-        <p className={s.playingTitle}>{dj.title}</p>
-        <p className={s.paneHint}>
-          {dj.artist} · <span role="timer">faltam {clock(left)}</span>
-        </p>
       </div>
-      <Button
-        size="sm"
-        variant="ghost"
-        icon={<SkipForward aria-hidden />}
-        busy={busy}
-        disabled={disabled}
-        onClick={async () => {
-          setBusy(true);
-          await send(store, { kind: "dj_skip" }, undefined, "Não deu para pular a faixa");
-          setBusy(false);
-        }}
-      >
-        Próxima
-      </Button>
-    </div>
+      <div className={s.gameActions}>
+        {MOOD_BUTTONS.map(({ mood, label }) => (
+          <Button key={mood} size="sm" disabled={disabled || busy} onClick={() => void skip(mood)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+    </>
   );
 }
 
-/** The automatic DJ (ADR-0045): one switch, saved with the host, and what it's playing. */
-function DjPane({ store, dj, disabled, onAir }: { store: StudioStore; dj: RuntimeSnapshot["dj"]; disabled: boolean; onAir: boolean }) {
+/** The DJ (ADR-0055): one switch, saved with the host, what's playing and whether it's really heard. */
+function DjPane({ store, dj, disabled, onAir }: { store: StudioStore; dj: DjStatus | null; disabled: boolean; onAir: boolean }) {
   const { channel } = useHost();
   const update = useUpdateChannel(channel.id);
-  const on = channel.persona.sound?.dj === true;
+  const on = djOn(channel.persona);
   const toggle = (next: boolean) => {
     const sound = channel.persona.sound;
-    update.mutate({ persona: { ...channel.persona, sound: { music: sound?.music ?? true, effects: sound?.effects ?? true, dj: next } } });
+    update.mutate({ persona: { ...channel.persona, sound: { ...sound, music: sound?.music ?? true, effects: sound?.effects ?? true, dj: next } } });
   };
+  const trouble = dj && onAir ? djTrouble(dj) : null;
   return (
     <section className={s.dj} aria-labelledby="dj-heading">
       <div className={s.paneHead}>
-        <h2 id="dj-heading">DJ automático</h2>
-        {!dj && <span className={s.paneHint}>{on ? (onAir ? "Começando…" : "Toca quando o apresentador entrar no ar") : "Eletrônica sem parar"}</span>}
+        <h2 id="dj-heading">Música</h2>
+        {on && !onAir && <span className={s.paneHint}>Toca quando o apresentador entrar no ar</span>}
       </div>
-      <Switch
-        label="Tocar música eletrônica sem parar"
-        hint="Faixas Creative Commons de Kevin MacLeod, por baixo da voz, com o crédito no palco."
-        checked={on}
-        disabled={update.isPending}
-        onChange={toggle}
-      />
-      {dj && <DjNowPlaying dj={dj} store={store} disabled={disabled} />}
+      <Switch label="Tocar música na live" hint="Faixas gravadas por músicos, com licença para live, por baixo da voz." checked={on} disabled={update.isPending} onChange={toggle} />
+      {dj?.track && <DjNowPlaying dj={dj} track={dj.track} store={store} disabled={disabled} />}
+      {trouble && (
+        <p className={s.paneHint} role="status">
+          {trouble}
+        </p>
+      )}
+      <p className={s.paneHint}>
+        <Link to={`/app/hosts/${channel.id}/character?tab=voice`}>Escolher os estilos e ouvir as faixas</Link>
+      </p>
     </section>
   );
 }
@@ -656,8 +584,8 @@ export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean 
   };
   const skip = () => usable && void send(store, { kind: "skip" }, { nowSaying: null });
   const reset = () => {
-    if (!usable || !window.confirm("Reiniciar a live? Corta a fala, para jogo e música e zera os placares desta live.")) return;
-    void send(store, { kind: "reset" }, { nowSaying: null, game: null, music: null });
+    if (!usable || !window.confirm("Reiniciar a live? Corta a fala, para o jogo e zera os placares desta live.")) return;
+    void send(store, { kind: "reset" }, { nowSaying: null, game: null });
   };
 
   useHotkeys({ p: togglePause, k: skip, s: () => sayRef.current?.focus() }, usable);
@@ -709,17 +637,6 @@ export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean 
 
       {snapshot && onAir && (snapshot.goals ?? []).length > 0 && <Goals goals={snapshot.goals} />}
       {snapshot && onAir && <Rankings leaders={snapshot.leaders ?? { likes: [], gifts: [] }} />}
-
-      {snapshot && (
-        <MusicPane
-          store={store}
-          music={snapshot.music ?? null}
-          disabled={!usable}
-          host={channel.name}
-          musicOff={channel.persona.sound?.music === false}
-          characterUrl={`/app/hosts/${channel.id}/character?tab=voice`}
-        />
-      )}
 
       {snapshot && <DjPane store={store} dj={snapshot.dj ?? null} disabled={!usable} onAir={onAir} />}
 

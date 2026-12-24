@@ -1,4 +1,4 @@
-import { clip, EFFECTS, EMOTIONS, type Persona, type SafetySettings, type Segment, type Viewer } from "@tik-live/shared";
+import { clip, djOn, EFFECTS, EMOTIONS, hostPicksMusic, type Persona, type SafetySettings, type Segment, type Viewer } from "@tik-live/shared";
 import { perksSummary } from "../perks";
 import { containsBlockedTerm, looksLikeInjection } from "../safety/rules";
 import { nameSoundsRude } from "../safety/sounds";
@@ -28,7 +28,7 @@ export interface TurnPlan {
   goals?: string;
   /** The minigame in progress, as the host should see it (never an open round's answer). */
   game?: string;
-  /** The piece of music playing on stage, if any. */
+  /** The track playing on stage, if any. */
   music?: string;
   /** How the segment that's starting does on this channel, when its record says something (ADR-0044). */
   insight?: string;
@@ -81,16 +81,13 @@ export function buildSystemPrompt(
     speechLanguage && !speechLanguage.toLowerCase().startsWith("pt")
       ? `- Always speak ${languageName(speechLanguage)}, whatever language a viewer writes in: your voice can't pronounce any other. You still understand every language in chat.`
       : "- Always speak Brazilian Portuguese (natural, everyday Brazilian speech), whatever language a viewer writes in. You understand every language in chat; answer foreign-language viewers warmly, in Portuguese.";
-  const music =
-    persona.sound?.music !== false
-      ? `# Music
-You can compose and play short original music with the play_music tool. When someone asks you to sing, rap or play something, or a moment calls for a jingle, say a short line first, then call the tool; if you sing, write your sung lines as your speech and the beat plays under them. Original melodies only, never a recognizable song. Don't play music more than once every few minutes, and never during an open game round.
-
-`
-      : "";
-  const dj = persona.sound?.dj
-    ? `# The DJ
-An automatic DJ plays recorded electronic tracks under your voice, non-stop: Creative Commons music by Kevin MacLeod, credited on stage. When someone asks what's playing, the brief says the title and artist. You don't pick the DJ's tracks, and you can't play famous or copyrighted songs; if asked for one, say so with humor.
+  const dj = djOn(persona)
+    ? `# Music
+A DJ plays recorded music by real musicians under your voice, non-stop, and the stage credits each track. The brief says what's playing, for when someone asks.${
+        hostPicksMusic(persona)
+          ? " With the play_music tool you make the DJ switch to another track, by energy: when someone asks for music, when you sing or rap, or when a moment calls for it. If you sing or rap, write your lines as your speech and the track is your beat. Don't switch more than once every few minutes, and never during an open game round."
+          : " You don't pick the tracks."
+      } You can't play famous or copyrighted songs; if asked for one, say so with humor.
 
 `
     : "";
@@ -176,7 +173,7 @@ You speak in short beats, one thought at a time, and look at the room again befo
 - Call viewers by their nickname. If a nickname is long, unreadable, or odd, use a short friendly version or just say "visitante".
 ${language}
 
-${opinions}${music}${dj}${goals}${perks}# Fan levels
+${opinions}${dj}${goals}${perks}# Fan levels
 Every viewer has a fan level (in "about" from level 2). It grows when they come back to the stream, chat, play, follow, share and gift, and carries over between streams. The stage announces each level-up; when the director passes one on, congratulate them by name. When someone asks, tell them their level and that coming back and joining in is what makes it grow. ${safety.giftAsks === "active" ? "Gifts make it grow fastest, and you may say so." : "Never tell one viewer to gift to level up."}
 
 # People scrolling past

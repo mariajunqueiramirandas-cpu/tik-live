@@ -1,5 +1,5 @@
 import { createEngine, startDemo, type StageEngine } from "@tik-live/engine";
-import { ARCADE_HZ, ARCADE_KINDS, GIFT_LADDER, giftHit, hitArcade, newArcade, stepArcade, type ArcadeKind, type ArcadeState, EFFECTS, EMOTIONS, type GiftPowers, MOODS, MUSIC_LIBRARY, musicTrackSchema, OUTFITS, PAINTS, SOUNDS, VOICES, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
+import { ARCADE_HZ, ARCADE_KINDS, GIFT_LADDER, giftHit, hitArcade, newArcade, stepArcade, type ArcadeKind, type ArcadeState, EFFECTS, EMOTIONS, type GiftPowers, MOODS, OUTFITS, PAINTS, SOUNDS, VOICES, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
 import "../stage/stage.css";
 import { HUD, SCENES, tick } from "./samples";
 
@@ -8,7 +8,7 @@ import { HUD, SCENES, tick } from "./samples";
  * `?clock=manual` renders deterministic frames for screenshot tests through
  * `window.__lab`; `?demo` plays the scripted show. Also:
  * `?scene=trivia|trivia-reveal|poll|...` (see samples.ts), `?fx=confetti`,
- * `?gift=galaxy`, `?emotion=shy`, `?music=lofi-night`, `?caption=0` (no
+ * `?gift=galaxy`, `?emotion=shy`, `?music=/some.mp3` (a file to play as the DJ), `?caption=0` (no
  * sample caption with scenes), `?hud` (up next and the kings), `?support`
  * (the "apoie a live" card), `?goals` (the stream's goals), `?hook` (the call
  * to people scrolling past), `?perks` (the gift showcase), `?ticker` (the
@@ -184,7 +184,9 @@ const lab = {
     const gift = GIFTS[name] ?? GIFTS.rose!;
     engine.apply({ t: "alert", kind: "gift", name: from, giftName: gift.giftName, count: 1, diamonds: gift.diamonds });
   },
-  music: (id: string | null) => engine.apply({ t: "music", track: id && MUSIC_LIBRARY[id] ? musicTrackSchema.parse(MUSIC_LIBRARY[id]) : null }),
+  /** Plays a file as the DJ would (null: fades it out). */
+  music: (url: string | null) =>
+    engine.apply({ t: "dj", track: url ? { id: "lab", title: "Faixa de teste", artist: "Laboratório", credit: "Laboratório (local) · CC0 1.0", url, seconds: 180 } : null }),
   sfx: (sound: Sound) => engine.apply({ t: "sfx", sound }),
   /** Shows (or with false, hides) the up-next pill and the ranking card; "gifts" shows only the gift ranking. */
   hud(on: boolean | "gifts" = true) {
@@ -292,7 +294,7 @@ if (params.has("robot")) {
 
 if (!manual && !params.has("bare")) panel();
 
-/** Buttons for a human: every emotion, effect, gift tier, scene, piece of music and sound. */
+/** Buttons for a human: every emotion, effect, gift tier, scene and sound. */
 function panel(): void {
   const root = document.createElement("div");
   root.style.cssText =
@@ -375,7 +377,6 @@ function panel(): void {
       }, 400);
     } else lab.apply({ t: "boost", boost: k === "dica" ? "hint" : k === "pontos em dobro" ? "double" : "time", by: "duda" });
   });
-  group("Música", ["(stop)", ...Object.keys(MUSIC_LIBRARY)], (m) => lab.music(m === "(stop)" ? null : m));
   group("Sons", SOUNDS, (s) => lab.sfx(s as Sound));
   group("Voz", ["speak a line", "unmute"], (k) => {
     if (k === "unmute") {

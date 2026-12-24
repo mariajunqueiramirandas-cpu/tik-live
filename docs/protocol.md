@@ -434,21 +434,6 @@ things expire. Each board is sent at most once a second, and right after
 board's first place on the kings card, both at once, and a board's top three
 on the moment stage when they change ([ADR-0049](adr/0049-stage-hud-redesign.md)).
 
-#### `music`
-
-```json
-{ "v": 1, "t": "music", "track": { "title": "Batidão", "bpm": 130, "bars": 2, "repeat": 4, "swing": 0, "parts": [{ "instrument": "kick", "pattern": "x . . x . . x . . . x . . . . .", "volume": 0.9 }] } }
-```
-
-Play a piece of music, synthesized on the stage from its score
-([ADR-0024](adr/0024-music-as-code.md); `musicTrackSchema` and the step
-language in `packages/shared/src/music.ts`), replacing any piece already
-playing; `"track": null` stops it. Music goes through the stage's audio
-output (so OBS and the cloud broadcast carry it), ducks under speech, and
-never moves the character's mouth. The whole piece lasts at most 45 s. A
-stage that connects while a piece still has more than 8 s to go gets it
-after `hello`, from the top.
-
 #### `sfx`
 
 ```json
@@ -468,14 +453,15 @@ turned sound effects off.
 { "v": 1, "t": "dj", "track": { "id": "werq", "title": "Werq", "artist": "Kevin MacLeod", "credit": "Kevin MacLeod (incompetech.com) · CC BY 4.0", "url": "/api/stage/<stageKey>/dj/werq", "seconds": 162 }, "offsetMs": 0, "next": "/api/stage/<stageKey>/dj/realizer" }
 ```
 
-The automatic DJ ([ADR-0045](adr/0045-automatic-dj.md)): play this recorded
-track from `offsetMs` in, crossfading from the one before; `"track": null`
-fades the DJ out. The stage streams `url` (same origin, so it mixes into the
-stage's audio output like music), shows the title and `credit` while it
-plays (the Creative Commons license asks for it), ducks it under speech, and
-fades it out while a [`music`](#music) piece plays. `next` is the track after
-this one, to start loading early. The server sends the next track a few
-seconds before this one ends. A stage that connects mid-track gets it after
+The show's music ([ADR-0055](adr/0055-recorded-music-that-cannot-go-silent.md)):
+play this recorded track from `offsetMs` in, crossfading from the one before;
+`"track": null` fades it out. The stage streams `url` (same origin, so it
+mixes into the stage's audio output), shows the title and `credit` while it
+plays (CC BY asks for it), and ducks it under speech. `next` is the track
+after this one, to start loading early; it can still change. `seconds` is
+measured in the file. The server sends the next track a few seconds before
+this one ends, or right away when a stage says it doesn't sound (`dj` in
+[`telemetry`](#telemetry)). A stage that connects mid-track gets it after
 `hello` with `offsetMs` set to how far in it is.
 
 #### `hold`
@@ -526,8 +512,13 @@ the time described under [`started`](#started)).
 #### `telemetry`
 
 ```json
-{ "v": 1, "t": "telemetry", "fps": 60, "frameP95": 4.2, "quality": 0, "renderer": "ANGLE (…)", "error": null }
+{ "v": 1, "t": "telemetry", "fps": 60, "frameP95": 4.2, "quality": 0, "renderer": "ANGLE (…)", "dj": { "id": "werq", "sound": "playing" } }
 ```
+
+`dj` is what the stage hears of the track it was given: `playing`, `loading`,
+`blocked` (the browser wants a click before it plays sound), `failed` (the
+file didn't load after a few tries) or `ended` (it ran out early). Sent at
+once when it changes; absent with no track, or while muted.
 
 Engine health, sent on connect, every 5 seconds (it doubles as the stage's
 heartbeat, see [lifecycle](#connection-lifecycle)), and at once after an
@@ -719,27 +710,19 @@ The robot stops and the run of show goes on from where it was. On a channel
 that starts it by itself (`persona.arcade`), it stays off until the next
 stream. Rejected when it isn't playing.
 
-##### `music_play`
-
-`{ "kind": "music_play", "library": "lofi-night" }` plays a piece from
-`MUSIC_LIBRARY`; `{ "kind": "music_play", "prompt": "funk carioca, 130 bpm" }`
-asks the host to compose one in that style on its next turn and introduce it.
-Rejected when the creator turned music off. The snapshot's `music` field says
-what's playing.
-
-##### `music_stop`
-
-Stop the music on stage.
-
 ##### `dj_skip`
 
-The automatic DJ moves on to its next track now. Fails when the DJ is off
-(`persona.sound.dj`). The snapshot's `dj` field says what it's playing.
+`{ "kind": "dj_skip" }` moves the DJ on to another track now;
+`{ "kind": "dj_skip", "mood": "calm" }` (or `"groove"`, `"hype"`) to one with
+that energy. Fails when the DJ is off (`persona.sound.dj` is `false`) or no
+other track is on the server yet. The snapshot's `dj` field says what's on,
+what the stage hears of it (`sound`, null until one says) and how much of the
+catalog is on the server's disk (`stock`, with the last error).
 
 ##### `reset`
 
 Clears the stage without ending the stream: cuts the line being said and drops
-the queue, ends any game or podium, stops the music, and restarts the stream's
+the queue, ends any game or podium, and restarts the stream's
 counters and leaderboards. Viewer memory is kept.
 
 ##### `reload_stage`
