@@ -4,7 +4,7 @@ import type { ViewerMemory } from "./memory";
 import { displayName } from "./prompt";
 
 /** Why one of the host's own lines never made it to air. */
-export type UnsaidReason = "cut" | "blocked" | "skipped" | "repeat";
+export type UnsaidReason = "cut" | "blocked" | "skipped" | "repeat" | "stale";
 
 /** The reply a turn commits when the host chose to stay quiet: it saw that room, so the next turn doesn't show it again. */
 export const PASS = "[pass]";
@@ -15,6 +15,8 @@ export type RoomEntry =
   | { at: number; kind: "support"; event: Extract<LiveEvent, { kind: "gift" | "follow" | "share" | "join" }> }
   /** Something the show itself did: a game round revealed, a segment started, music played. */
   | { at: number; kind: "show"; text: string }
+  /** Something earlier in the show worth coming back to (from the chronicler). It may retell a viewer's words, so it's data, like chat. */
+  | { at: number; kind: "idea"; text: string }
   /** Lines the host wrote that viewers never heard. */
   | { at: number; kind: "unsaid"; why: UnsaidReason; lines: string[] };
 
@@ -28,6 +30,7 @@ export interface Exchange {
   entries: RoomEntry[];
   /** Rendered once and never again, so the cached prefix stays byte-identical. */
   room: string;
+  /** A memo of the director's brief (`briefMemo`): what was only true during the turn is gone. */
   brief: string;
   /** What the host said, one line per sentence, emotion tags included. */
   reply: string;
@@ -71,6 +74,7 @@ const UNSAID_WHY: Record<UnsaidReason, string> = {
   blocked: "blocked by the safety filter, never aired",
   skipped: "skipped by the channel owner",
   repeat: "you'd said this already, so it was dropped",
+  stale: "its moment had passed by the time it was ready",
 };
 
 export interface ConversationOptions {
@@ -80,10 +84,13 @@ export interface ConversationOptions {
 
 /**
  * The show as one append-only conversation (ADR-0026). Each committed turn
- * is a user message with the room since the last turn, the director's brief,
- * and the host's reply. Old turns are never re-rendered, so every request
- * shares the previous request's prefix byte for byte and the model reads it
- * from the prompt cache; only the new room, brief and reply are fresh.
+ * is a user message with the room since the last turn, a memo of the
+ * director's brief, and the host's reply. Old turns are never re-rendered,
+ * so every request shares the previous request's prefix byte for byte up to
+ * its room, where the cache breakpoint is, and the model reads it from the
+ * prompt cache; only the last memo and reply and the new room and brief are
+ * fresh. The full brief comes after the breakpoint, so replacing it with a
+ * memo costs nothing (ADR-0051).
  *
  * Things that happen between turns wait in `pending` until a turn shows
  * them, so the host sees every moment exactly once and in the order it
@@ -155,12 +162,6 @@ export class Conversation {
     return `e${id}`;
   }
 
-  /** True when the host has seen the event in a room, or will in the next one. */
-  canShow(event: LiveEvent): boolean {
-    const id = this.ids.get(event);
-    return id !== undefined && (this.seen.has(id) || this.pending.some((item) => item.id === id));
-  }
-
   /**
    * True when a reply the host wrote once it could see `event` names its
    * viewer: the host already got to them, so nothing should send it back.
@@ -207,7 +208,7 @@ export class Conversation {
     // By id: a gift combo's entry holds a merged event, not the ones the turn was given.
     const focusIds = new Set([...focus].map((event) => this.ids.get(event)));
     for (const item of pending) {
-      if (item.entry.kind === "show" || item.entry.kind === "unsaid" || focusIds.has(item.id)) shown.add(item.id);
+      if (item.entry.kind === "show" || item.entry.kind === "unsaid" || item.entry.kind === "idea" || focusIds.has(item.id)) shown.add(item.id);
     }
     for (const item of chat.slice(-ROOM_MAX_CHAT)) shown.add(item.id);
     const diamonds = (item: (typeof pending)[number]) =>
@@ -366,6 +367,8 @@ export class Conversation {
     switch (entry.kind) {
       case "show":
         return `<show>${escapeForPrompt(entry.text)}</show>`;
+      case "idea":
+        return `<idea>${escapeForPrompt(entry.text)}</idea>`;
       case "unsaid":
         return `<unsaid why="${UNSAID_WHY[entry.why]}">${entry.lines.map((line) => `"${escapeForPrompt(line)}"`).join(" ")}</unsaid>`;
       case "viewer":

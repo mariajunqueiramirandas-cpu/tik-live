@@ -109,6 +109,11 @@ export function effectTags(raw: string): Effect[] {
   return fx;
 }
 
+/** True when the model marked that it has more to say on this: [more] (ADR-0051). Never spoken: `toUtterance` drops the tag. */
+export function asksForMore(raw: string): boolean {
+  return /\[more\]/i.test(raw);
+}
+
 /**
  * Turns a raw model sentence into something safe to feed a TTS engine:
  * reads an optional leading [emotion] tag and any [effect] tags, drops stage

@@ -37,6 +37,7 @@ import { GameMaster } from "./games/master";
 import { LoopRanking } from "./games/ranking";
 import { ClaudeGameWriter } from "./games/writer";
 import { LatencyTracker } from "./latency";
+import { StreamPulse } from "./pulse";
 import { Dj } from "./dj";
 import type { DjCache } from "./dj-cache";
 import { ClaudeModerator, SafetyGate } from "./safety/gate";
@@ -123,6 +124,7 @@ export class ChannelRuntime {
   private recorder!: StreamRecorder;
   private readonly meter: UsageMeter;
   private readonly latency = new LatencyTracker();
+  private readonly pulse = new StreamPulse();
   private flushTimer: ReturnType<typeof setInterval> | undefined;
   private readonly inactivity: InactivityWatch;
   private inactivityTimer: ReturnType<typeof setTimeout> | undefined;
@@ -212,6 +214,7 @@ export class ChannelRuntime {
     );
     stage.setCueListener((cue, at) => {
       const meta = cue.meta;
+      this.pulse.aired(meta, at);
       if (!meta?.first) return;
       const { originAt, startedAt, writtenAt } = meta;
       const stages =
@@ -284,6 +287,7 @@ export class ChannelRuntime {
       ...(lastStream ? { lastStream } : {}),
       giftAsks: () => this.channel.safety.giftAsks ?? "light",
       giftPerks: () => this.channel.safety.giftPerks !== false,
+      giftsFirst: () => (this.channel.safety.giftFloor ?? "first") === "first",
       log: this.log,
       now: this.now,
       hooks: {
@@ -344,6 +348,7 @@ export class ChannelRuntime {
     if (this.recorder && this.director) {
       await this.recorder.end(reason, this.director.stats()).catch((err) => this.log.warn("could not close the stream session", err));
     }
+    this.logPulse();
     await this.memory?.flush().catch((err) => this.log.warn("could not save viewer memory", err));
     await this.hostFacts?.flush().catch((err) => this.log.warn("could not save what the host said about itself", err));
     await this.segmentScores?.flush().catch((err) => this.log.warn("could not save how the segments have been doing", err));
@@ -653,7 +658,14 @@ export class ChannelRuntime {
 
   private usage(report: UsageReport): void {
     this.meter.record(report);
+    this.pulse.spent(report);
     this.recorder?.addUsage(report);
+  }
+
+  /** How present the host was this stream, and what each part cost (ADR-0051). */
+  private logPulse(): void {
+    const pulse = this.pulse.drain();
+    if (pulse) this.log.info("stream pulse", pulse);
   }
 
   private onSpoken(cue: SpeechCue): void {
@@ -717,6 +729,7 @@ export class ChannelRuntime {
     if (standby) {
       this.accrue();
       await this.recorder.end("stream ended", this.director.stats()).catch((err) => this.log.warn("could not close the stream session", err));
+      this.logPulse();
       this.setStatus("standby", `Aguardando @${this.channel.tiktokUsername} entrar ao vivo no TikTok`);
     } else {
       this.director.resetSession();

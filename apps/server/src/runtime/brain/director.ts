@@ -20,6 +20,7 @@ import {
   RETIRED_GAME_KINDS,
   type PerksCard,
   runOfShow,
+  seededRandom,
   type Segment,
   segmentKey,
   type ShowFocus,
@@ -39,6 +40,7 @@ import { type GoalReached, StreamGoals } from "../goals";
 import { BOSS_MS, GiftPerks, includes, perksCard, perksSummary, VIP_MS, type Unlock } from "../perks";
 import { supportTicker } from "../ticker";
 import { levelOf } from "./fans";
+import { fade, GIFT_MOMENT_DIAMONDS, type Moment, restWorth, smallGiftWorth, takeFloor, WORTH, WORTH_SAYING } from "./floor";
 import { GIFT_WINDOW_MS, LIKE_WINDOW_MS, RollingBoard } from "../leaderboards";
 import { SegmentMeter, type SegmentScores } from "../segment-scores";
 import type { CueMeta, SpeechPipeline } from "../voice/pipeline";
@@ -146,7 +148,12 @@ export interface DirectorOptions {
   lastStream?: string;
   /** How actively the host asks for gifts (the channel's safety setting); "light" when unset. */
   giftAsks?: () => GiftAsks;
-  /** Varies the automatic run of show between streams (ADR-0035); random when unset. */
+  /**
+   * Whether every gift goes ahead of everything, at once (ADR-0046), or small
+   * ones share the floor with chat (ADR-0051). Gifts first when unset.
+   */
+  giftsFirst?: () => boolean;
+  /** Varies the show between streams: the automatic run of show (ADR-0035), and the order of ideas, calls and challenges; random when unset. */
   showSeed?: number;
   /** Which segments pull viewers, likes and gifts on this channel (ADR-0044): learned from, and leaned toward. */
   segmentScores?: SegmentScores;
@@ -166,9 +173,11 @@ const SEGMENT_GAME_DELAY_MS = 4_000;
 const GAME_BREAK_MS = 40_000;
 /** Don't start a segment game with less than this left in the segment. */
 const MIN_GAME_WINDOW_MS = 90_000;
-/** Viewer events one reaction covers: a few messages, plus the gifts and follows waiting. */
-const REACT_CHAT = 3;
+/** Viewer events one reaction covers: a message or two, plus the follows waiting. */
+const REACT_CHAT = 2;
 const REACT_SUPPORT = 6;
+/** Gifts one thank-you covers: a rain of roses is one moment, not one after another. */
+const THANKS_GIFTS = 12;
 /**
  * After this many reactions to chat in a row, the next turn moves the show
  * forward instead: a busy chat can't keep the host answering one person after
@@ -191,13 +200,21 @@ const EXTEND_MAX_MS = 5 * 60_000;
 
 /** A segment this late moves on even while chat keeps the host busy. */
 const SEGMENT_OVERDUE_MS = 30_000;
-/**
- * Questions the host moved past (or that expired while it was busy) come back
- * at the next free moment, if they were sent this recently. Older than that,
- * an answer lands on a conversation chat has already left behind.
- */
-const OWED_TTL_MS = 120_000;
-const OWED_MAX = 5;
+/** The host can pick its own unfinished thought back up this many times in a row, while it's this fresh. */
+const THREAD_BEATS = 3;
+const THREAD_HALF_LIFE_MS = 12_000;
+/** A goal or a level-up nobody mentioned in this long is old news. */
+const MILESTONE_TTL_MS = 60_000;
+const MILESTONE_HALF_LIFE_MS = 30_000;
+/** A show moment (a challenge's result, a raffle nobody entered) is news this long. */
+const EVENT_CUE_TTL_MS = 30_000;
+/** With less than this left on its clock, announcing something only tells people they missed it. */
+const MIN_ANNOUNCE_MS = 12_000;
+/** An idea to come back to is worth trying this long, and this many are kept. */
+const IDEA_TTL_MS = 10 * 60_000;
+const IDEAS_MAX = 4;
+/** Turns whose last lines give way when someone's waiting. */
+const YIELDING: ReadonlySet<string> = new Set(["react", "show", "filler", "thread", "milestone", "segment_change"]);
 const CHAT_SAMPLE = 12;
 /** A ranking goes to the stage at most this often. */
 const LEADERS_EVERY_MS = 1_000;
@@ -207,7 +224,9 @@ const PODIUM_TITLE = "Pódio geral";
 const VOTE_LEAD_MS = 3 * 60_000;
 const VOTE_MIN_DELAY_MS = 20_000;
 const VOTE_TITLE = "Jogo do quadro final";
-const SUPPORT_KINDS: ReadonlyArray<LiveEvent["kind"]> = ["gift", "follow", "share", "join"];
+const PEOPLE_KINDS: ReadonlyArray<LiveEvent["kind"]> = ["follow", "share", "join"];
+/** Who the show's own beat on a busy stretch thanks in passing: small gifts too, on channels that balance them with chat. */
+const SUPPORT_KINDS: ReadonlyArray<LiveEvent["kind"]> = ["gift", ...PEOPLE_KINDS];
 /**
  * The "how to support the show" card (ADR-0032): first a few minutes in,
  * then every few minutes, for long enough to read. The host explains it out
@@ -323,6 +342,7 @@ const GIFT_BENEFITS = [
  */
 export const TURN_PRIORITY: Record<TurnKind, number> = {
   filler: 10,
+  thread: 10,
   segment_change: 20,
   show: 20,
   milestone: 30,
@@ -335,11 +355,15 @@ export const TURN_PRIORITY: Record<TurnKind, number> = {
   thanks: 100,
 };
 
-/** How urgently a queued event wants the floor: gifts cut short anything but another gift's moment (ADR-0046); chat only cuts filler. */
-export function eventUrgency(event: LiveEvent): number {
+/**
+ * How urgently a queued event wants the floor: gifts cut short anything but
+ * another gift's moment (ADR-0046); chat only cuts filler. On channels that
+ * balance gifts with chat, a small gift is no more urgent than a message.
+ */
+export function eventUrgency(event: LiveEvent, giftsFirst = true): number {
   switch (event.kind) {
     case "gift":
-      return 90;
+      return giftsFirst || event.diamonds >= GIFT_MOMENT_DIAMONDS ? 90 : 15;
     case "chat":
     case "question":
       return 15;
@@ -402,28 +426,23 @@ export interface DirectorState {
  * talks and about what, and keeps the stream alive when chat goes quiet. The
  * turn engine writes the turns; the director picks them.
  *
- * What comes next, each tick (ADR-0026):
- * 1. the opening, once per stream;
- * 2. gifts, on a turn of their own, ahead of everything else (ADR-0046);
- * 3. game moments, in the order they happened (a round, its answer, the next round);
- * 4. what the channel owner asked for from the studio;
- * 5. a segment change that is overdue (a busy chat can't hold the show in one segment forever),
- *    and after a few reactions to chat in a row, a turn that moves the show along;
- * 6. reactions: follows first, then messages oldest first; a like milestone rides along;
- * 7. a like milestone on its own;
- * 8. a question the host moved past, or that expired while it was busy;
- * 9. the segment change, on time, in a quiet moment;
- * 10. dead-air filler.
+ * What comes next, each time the host is free (ADR-0051): everything it could
+ * say is a moment with a worth right now (`moments`), and the one worth most
+ * gets the next beat. Fresh, in this order: gifts, the show's clockwork (a
+ * game round, a vote, a pick, a challenge, the owner's request, an anthem), a
+ * segment that must change, chat by its own score, a goal reached, the
+ * host's unfinished thought, the next segment, filler. Worth fades with
+ * time, so nothing is owed a turn for having waited: a question nobody got
+ * to within a minute is let go, and when nothing is worth saying the host
+ * stays quiet.
+ *
+ * It speaks in beats of a sentence or two (`beatSentences`) and looks again
+ * before each one. The end of a beat gives way when someone's waiting
+ * (`letGo`), and a line whose moment passed never airs (`stillTrue`).
  *
  * Not every message is for the host: viewers talking to each other (an
  * @mention) and laughs are in the room it sees but never queued for a reply,
  * and the host may pass on a reaction when nothing in it needs an answer.
- *
- * The host moves forward through chat: once it answers a message, older
- * messages it didn't pick are passed over (they're still in the room it
- * saw), so it never jumps back to something older than what it just
- * answered, except to come back to a question it owes, saying who asked.
- * Questions that expire while the host is busy are owed the same way.
  *
  * A game round that's ready to go up holds new turns until the host stops
  * talking, so the round opens when the host can read it out.
@@ -469,6 +488,8 @@ export class Director {
   private pendingGoals: GoalReached[] = [];
   /** Fan level-ups waiting for the host to mention them, by viewer. */
   private pendingLevels = new Map<string, { name: string; level: number }>();
+  /** When the newest of these happened. */
+  private milestoneAt = -Infinity;
   private levelTalkAt = -Infinity;
   /** The next call to people scrolling past, which one, when it comes down, and recent arrivals. */
   private hookAt = Infinity;
@@ -488,8 +509,16 @@ export class Director {
   private skipGap = false;
   /** Something the creator asked the host to do, from the studio. */
   private pendingRequest: string | undefined;
-  /** Questions passed over on a busy stretch. */
-  private owed: Array<{ event: LiveEvent; queuedAt: number }> = [];
+  /** The newest message the host has answered: an older one it comes back to is introduced as such. */
+  private answeredAt = -Infinity;
+  /** The host's own unfinished thought ([more]), and how many beats it has had. */
+  private thread: { line: string; at: number; beats: number; interrupted: boolean } | null = null;
+  /** The last turn was a gift's thank-you. */
+  private justThanked = false;
+  /** Things from earlier in the show worth coming back to (from the chronicler). */
+  private ideas: Array<{ text: string; at: number }> = [];
+  /** Ideas for quiet moments, in this stream's own order. */
+  private readonly fillerBeats: typeof FILLER_BEATS;
   private fillerBeat = 0;
   /** Reactions to chat since the host last moved the show along. */
   private chatStreak = 0;
@@ -525,17 +554,19 @@ export class Director {
   private pick: { ballot: SoloPick; closesAt: number } | null = null;
   private pendingPicks: Array<{ id: string; name: string; reason: "gift" | "raffle" }> = [];
   /** The game a viewer picked, and the announcement it waits for (so the host says who chose it before it starts). */
-  private pickedGame: { config: GameConfig; by: string; cue: { note: string; line: string; history: string } } | null = null;
+  private pickedGame: { config: GameConfig; by: string; cue: ShowCue } | null = null;
   private anthems: string[] = [];
   private crownAt = -Infinity;
   private perksCardAt = Infinity;
   private perksHideAt = Infinity;
   /** Show moments for a game-priority turn, in order: a pick opening or closing, a challenge starting or ending. */
-  private eventCues: Array<{ note: string; line: string; history: string }> = [];
+  private eventCues: ShowCue[] = [];
   /** Room challenges (ADR-0040), and what the stage last got. */
   private readonly challenge: RoomChallenge;
   private challengeAt = Infinity;
   private challengeIndex = 0;
+  /** The host told the room about the challenge on stage. */
+  private challengeAnnounced = false;
   private challengeKey = "";
   private challengeSentAt = -Infinity;
   private prizeIndex = 0;
@@ -554,6 +585,10 @@ export class Director {
     this.persona = options.persona;
     this.showSeed = options.showSeed ?? Math.floor(Math.random() * 2 ** 31);
     this.show = runOfShow(this.persona, 0, this.showSeed, this.focus);
+    // Every stream opens with something else: the ideas in their own order, the calls and challenges from another point.
+    this.fillerBeats = shuffled(FILLER_BEATS, seededRandom(this.showSeed));
+    this.hookIndex = this.showSeed % HOOKS.length;
+    this.challengeIndex = this.showSeed % CHALLENGES.length;
     this.startedAt = this.now();
     this.segmentStartedAt = this.startedAt;
     this.lastEventAt = this.startedAt;
@@ -573,6 +608,10 @@ export class Director {
       ...(options.lastStream ? { lastStream: options.lastStream } : {}),
       onTurn: (turn) => options.hooks?.onTurn?.(turn),
       onSummary: (summary) => options.hooks?.onSummary?.(summary),
+      onIdeas: (ideas) => {
+        const at = this.now();
+        this.ideas = [...this.ideas, ...ideas.map((text) => ({ text, at }))].slice(-IDEAS_MAX);
+      },
       ...(options.log ? { log: options.log } : {}),
       now: this.now,
     });
@@ -683,7 +722,10 @@ export class Director {
       this.engine.endStream();
       this.setStandby(true);
       this.opened = false;
-      this.owed = [];
+      this.thread = null;
+      this.ideas = [];
+      this.answeredAt = -Infinity;
+      this.justThanked = false;
       this.chatStreak = 0;
       this.hideSupport();
       this.supportCardAt = Infinity;
@@ -740,6 +782,7 @@ export class Director {
           let crossed = this.nextMilestone;
           while (nextLikeMilestone(crossed) <= this.counters.likes) crossed = nextLikeMilestone(crossed);
           this.pendingMilestone = crossed;
+          this.milestoneAt = this.now();
           this.nextMilestone = nextLikeMilestone(this.counters.likes);
           this.options.stage.fx?.("hearts", 2);
           this.sound("levelup");
@@ -838,7 +881,7 @@ export class Director {
         // A repeat share isn't queued, so the host isn't nudged to thank it again.
         this.remember({ at: event.at, kind: "support", event });
       }
-      this.yieldTo(eventUrgency(event));
+      this.yieldTo(eventUrgency(event, this.giftsFirst()));
     }
   }
 
@@ -1032,7 +1075,9 @@ export class Director {
     if (now >= this.hookHideAt) this.hideHook();
     this.publishTicker();
     this.publishHud(now);
-    if (this.paused || this.engine.inFlight) return;
+    if (this.paused) return;
+    this.letGo(now);
+    if (this.engine.inFlight) return;
     this.maybeStartSegmentGame(now);
     this.engine.maintain(now, !this.reactOnly());
     if (now < this.cooldownUntil || (!this.skipGap && now - this.lastTurnAt < MIN_TURN_GAP_MS)) return;
@@ -1069,6 +1114,25 @@ export class Director {
     }
   }
 
+  /**
+   * The end of a beat gives way (ADR-0051): once the host has been on
+   * something for a few seconds, whoever is waiting is worth more than the
+   * rest of it. The sentence on stage plays to the end, and the next turn is
+   * written meanwhile, so there's no gap.
+   */
+  private letGo(now: number): void {
+    const { speech, triage } = this.options;
+    if (speech.pending() === 0 || !speech.isSpeaking()) return;
+    const best = triage.peek().reduce((most, item) => Math.max(most, item.event.kind === "gift" ? 0 : triage.worth(item)), 0);
+    if (best < WORTH_SAYING) return;
+    const stale = (meta: CueMeta | undefined) => meta?.startedAt !== undefined && !meta.keep && YIELDING.has(meta.turnKind) && restWorth(now - meta.startedAt) < best;
+    const dropped = speech.drop(stale);
+    if (!dropped.length) return;
+    this.engine.unsaid("cut", dropped);
+    if (this.engine.inFlight && YIELDING.has(this.engine.inFlight)) this.engine.abort();
+    this.skipGap = true;
+  }
+
   private setStandby(value: boolean): void {
     if (this.standby === value) return;
     this.standby = value;
@@ -1076,7 +1140,6 @@ export class Director {
   }
 
   private chooseTurn(now: number): TurnPlan | undefined {
-    const { triage, speech } = this.options;
     const games = this.options.games;
     const ranking = this.options.ranking;
     const game =
@@ -1112,156 +1175,209 @@ export class Director {
       return { ...base, kind: "opening", items: focus.items, ...(insight ? { insight } : {}) };
     }
 
-    // Gifts come first, every time (ADR-0046): their own turn, before game moments, the owner's requests and the segments.
-    const gifts = triage.takeKinds(["gift"], REACT_SUPPORT);
-    if (gifts.length) {
-      const also = this.takeMilestone();
-      return {
-        ...base,
-        kind: "thanks",
-        items: gifts,
-        ...(also ? { also: `${also.note}: celebrate it in a few words.` } : {}),
-        originAt: Math.min(...gifts.map((item) => item.event.at)),
-      };
-    }
+    return takeFloor(this.moments(now, base));
+  }
+
+  /**
+   * Everything the host could say right now, with what each is worth
+   * (ADR-0051). Listing them changes nothing; only the one that's taken does.
+   */
+  private moments(now: number, base: BasePlan): Moment[] {
+    const { triage, speech, games, ranking } = this.options;
+    const moments: Moment[] = [];
+    const add = (name: string, worth: number, take: Moment["take"]) => moments.push({ name, worth, take });
+    const show = (cue: { note: string; line: string; history: string }, plan: Partial<TurnPlan> = {}): TurnPlan => {
+      this.remember({ at: now, kind: "show", text: cue.history });
+      return { ...base, kind: "game", items: [], note: cue.note, line: cue.line, ...plan };
+    };
+
+    const waiting = triage.peek();
+    const gifts = waiting.filter((item) => item.event.kind === "gift");
+    if (gifts.length) add("gifts", this.giftWorth(gifts, now), () => this.thank(base));
 
     // Game moments are time-bound (a question just went up, an answer is being revealed, a podium place).
-    const cue = games?.takeCue() ?? ranking?.takeCue();
-    if (cue) {
-      this.remember({ at: now, kind: "show", text: cue.history });
-      return { ...base, kind: "game", items: [], note: cue.note, line: cue.line };
+    if (games?.hasCue() || ranking?.hasCue()) {
+      add("game", WORTH.game, () => {
+        const cue = games?.takeCue() ?? ranking?.takeCue();
+        return cue ? show(cue) : undefined;
+      });
     }
-
     if (this.voteCue) {
-      const voteCue = this.voteCue;
-      this.voteCue = null;
-      this.remember({ at: now, kind: "show", text: voteCue.history });
-      return { ...base, kind: "game", items: [], note: voteCue.note, line: voteCue.line };
+      add("vote", WORTH.vote, () => {
+        const cue = this.voteCue;
+        this.voteCue = null;
+        return cue ? show(cue) : undefined;
+      });
     }
-
-    const event = this.eventCues.shift();
-    if (event) {
-      this.remember({ at: now, kind: "show", text: event.history });
-      return { ...base, kind: "game", items: [], note: event.note, line: event.line };
+    this.eventCues = this.eventCues.filter((cue) => this.isNews(cue, now));
+    if (this.eventCues.length) {
+      add("event", WORTH.event, () => {
+        const cue = this.eventCues.shift() as ShowCue;
+        cue.onTaken?.();
+        // How long is left when the host gets to it, not when it went up.
+        const left = cue.closesAt === undefined ? "" : ` They have about ${Math.round((cue.closesAt - now) / 1000)} seconds left.`;
+        const { stillTrue } = cue;
+        return show({ ...cue, note: `${cue.note}${left}` }, stillTrue ? { stillTrue } : {});
+      });
     }
 
     if (this.pendingRequest !== undefined) {
-      const note = this.pendingRequest;
-      this.pendingRequest = undefined;
-      return { ...base, kind: "request", items: [], note };
+      add("request", WORTH.request, () => {
+        const note = this.pendingRequest as string;
+        this.pendingRequest = undefined;
+        return { ...base, kind: "request", items: [], note };
+      });
     }
 
     // A gift's anthem, once no round is waiting on answers (music never plays over one).
-    const round = games?.status()?.phase;
-    if (this.anthems.length && round !== "open") {
-      const name = this.anthems.shift() as string;
-      this.remember({ at: now, kind: "show", text: `${name}'s anthem, unlocked with a gift.` });
-      return { ...base, kind: "perk", items: [], note: this.anthemNote(name), line: `Esse é o hino de ${name}! ${name}, ${name}, a estrela da live!` };
+    if (this.anthems.length && games?.status()?.phase !== "open") {
+      add("anthem", WORTH.anthem, () => {
+        const name = this.anthems.shift() as string;
+        this.remember({ at: now, kind: "show", text: `${name}'s anthem, unlocked with a gift.` });
+        return { ...base, kind: "perk", items: [], note: this.anthemNote(name), line: `Esse é o hino de ${name}! ${name}, ${name}, a estrela da live!` };
+      });
     }
 
     // A game in progress (or the podium) finishes before the segment moves on (a forced change already stopped a segment's game).
+    const segmentEndsAt = this.segmentEndsAt();
+    const quiet = this.reactOnly();
     const gameHolds = this.forcedSegment === undefined && (games?.isActive() === true || ranking?.isRevealing() === true);
     const segmentDue = this.show.length > 1 && !gameHolds && now >= segmentEndsAt;
     // Overdue because chat kept the host talking past the end (not because the room was empty): move on now.
     const heldUp = segmentDue && now - segmentEndsAt >= SEGMENT_OVERDUE_MS && this.lastTurnAt >= segmentEndsAt;
-    if (this.forcedSegment !== undefined) return this.changeSegment(now, base);
-    if (heldUp && !this.reactOnly()) return this.advance(now, base);
+    if (this.forcedSegment !== undefined) add("segment", WORTH.segmentNow, () => this.changeSegment(now, base));
+    else if (heldUp && !quiet) add("segment", WORTH.segmentNow, () => this.advance(now, base));
+    else if (segmentDue && !quiet && speech.isIdle()) add("segment", WORTH.segment, () => this.advance(now, base));
 
-    // The host has answered chat for a while: give the show a turn before anyone else.
-    if (this.chatStreak >= CHAT_STREAK_TURNS && triage.pending() > 0 && !this.reactOnly()) {
-      if (segmentDue) return this.advance(now, base);
-      return this.moveOn(base);
+    const people = waiting.filter((item) => item.event.kind !== "gift");
+    if (people.length) {
+      // The host has answered chat for a while: give the show a beat before anyone else.
+      if (this.chatStreak >= CHAT_STREAK_TURNS && !quiet) add("show", WORTH.show, () => (segmentDue ? this.advance(now, base) : this.moveOn(base)));
+      add("chat", Math.max(...people.map((item) => triage.worth(item))), () => this.react(now, base));
     }
 
-    if (triage.pending() > 0) {
-      const focus = this.takeFocus();
-      if (focus.items.length) {
-        const also = this.takeMilestone();
-        const first = Math.min(...focus.items.map((item) => item.event.at));
-        return {
-          ...base,
-          kind: "react",
-          items: focus.items,
-          brief: focus.brief,
-          ...(also ? { also: `${also.note}: celebrate it in a few words.` } : {}),
-          originAt: Number.isFinite(first) ? first : now,
-        };
-      }
+    if (this.hasMilestone(now)) {
+      add("milestone", fade(WORTH.milestone, now - this.milestoneAt, MILESTONE_HALF_LIFE_MS), () => {
+        const milestone = this.takeMilestone();
+        return milestone && { ...base, kind: "milestone", items: [], note: milestone.note, line: milestone.line };
+      });
     }
 
-    const milestone = this.takeMilestone();
-    if (milestone) return { ...base, kind: "milestone", items: [], note: milestone.note, line: milestone.line };
+    if (quiet) return moments;
 
-    // A question the host moved past, or that expired while it was busy (a game, a segment change), comes back now.
-    for (const item of triage.takeLapsed()) this.owe(item);
-    const owed = this.takeOwed(now);
-    if (owed) {
-      return { ...base, kind: "react", items: [owed], note: "It came in a bit earlier and you didn't get to it: say who asked. Skip it if you already answered it." };
-    }
+    const thread = this.thread;
+    if (thread && !games?.isActive()) add("thread", fade(WORTH.thread, now - thread.at, THREAD_HALF_LIFE_MS), () => this.pickUp(thread, base));
 
-    if (this.reactOnly()) return undefined;
-
-    if (segmentDue && speech.isIdle()) return this.advance(now, base);
     // A show with one segment loops it: each time it runs out is the end of a loop.
     if (this.show.length === 1 && !gameHolds && now >= segmentEndsAt && speech.isIdle()) {
-      this.learn(now, this.segmentIndex);
-      this.restartSegmentClock(now);
-      const podium = this.endLoop(now, base);
-      if (podium) return podium;
+      add("segment", WORTH.segment, () => {
+        this.learn(now, this.segmentIndex);
+        this.restartSegmentClock(now);
+        return this.endLoop(now, base);
+      });
     }
 
     // Replies to a question can't come in before viewers have heard it.
     const deadAir = deadAirFor(this.viewers, this.options.deadAirMs) + (this.askedRoom ? (this.options.streamDelayMs ?? 0) : 0);
-    const quietFor = speech.silenceMs();
-    if (quietFor >= deadAir && now - this.lastTurnAt >= deadAir) {
-      return { ...base, kind: "filler", items: [], note: this.fillerNote() };
-    }
-    return undefined;
+    if (speech.silenceMs() >= deadAir && now - this.lastTurnAt >= deadAir) add("filler", WORTH.filler, () => ({ ...base, kind: "filler", items: [], note: this.fillerNote() }));
+    return moments;
+  }
+
+  private giftsFirst(): boolean {
+    return this.options.giftsFirst?.() ?? true;
+  }
+
+  private giftWorth(gifts: readonly QueueItem[], now: number): number {
+    if (this.giftsFirst() || gifts.some((item) => item.event.kind === "gift" && item.event.diamonds >= GIFT_MOMENT_DIAMONDS)) return WORTH.gift;
+    return smallGiftWorth(now - Math.min(...gifts.map((item) => item.queuedAt)), this.justThanked);
+  }
+
+  /** The gifts waiting get a turn of their own (ADR-0046), together. */
+  private thank(base: BasePlan): TurnPlan | undefined {
+    const gifts = this.options.triage.takeKinds(["gift"], THANKS_GIFTS);
+    if (!gifts.length) return undefined;
+    const also = this.takeMilestone();
+    return {
+      ...base,
+      kind: "thanks",
+      items: gifts,
+      ...(also ? { also: `${also.note}: celebrate it in a few words.` } : {}),
+      originAt: Math.min(...gifts.map((item) => item.event.at)),
+    };
+  }
+
+  /** A reaction to the people waiting. */
+  private react(now: number, base: BasePlan): TurnPlan | undefined {
+    const focus = this.takeFocus();
+    if (!focus.items.length) return undefined;
+    const also = this.takeMilestone();
+    const first = Math.min(...focus.items.map((item) => item.event.at));
+    return {
+      ...base,
+      kind: "react",
+      items: focus.items,
+      brief: focus.brief,
+      ...(focus.late ? { note: "It came in a bit earlier: say who asked, and keep it quick." } : {}),
+      ...(also ? { also: `${also.note}: celebrate it in a few words.` } : {}),
+      originAt: Number.isFinite(first) ? first : now,
+    };
+  }
+
+  /** The host goes on with its own unfinished thought, or comes back to it after answering someone. */
+  private pickUp(thread: NonNullable<typeof this.thread>, base: BasePlan): TurnPlan {
+    const last = thread.beats + 1 >= THREAD_BEATS;
+    const land = last ? "land it now: this is its last beat, so no [more]." : "go on from there, or land it.";
+    return {
+      ...base,
+      kind: "thread",
+      items: [],
+      note: thread.interrupted ? `you were interrupted. Come back to it with a natural bridge, only if it still fits the mood, and ${land} If it doesn't, write only [pass].` : land,
+      line: "E continuando o que eu estava falando...",
+    };
+  }
+
+  /** A show moment is still news: its clock leaves time to act on it, or it only just happened. */
+  private isNews(cue: ShowCue, now: number): boolean {
+    if (cue.stillTrue?.() === false) return false;
+    if (cue.closesAt !== undefined) return cue.closesAt - now >= MIN_ANNOUNCE_MS;
+    return cue.keeps === true || now - cue.at < EVENT_CUE_TTL_MS;
   }
 
   /**
-   * The events a reaction covers: the gifts, follows and returning viewers
-   * waiting, then the most important few messages, oldest first. Messages
-   * older than the newest one picked are passed over; questions among them
-   * come back in a quiet moment.
+   * The people a reaction covers: the follows and returning viewers waiting,
+   * then the message or two worth most right now, oldest first. Plain
+   * messages older than the newest one picked are let go (they're still in
+   * the room the host saw); questions stay, fading, unless the host already
+   * got to them: it sees everyone's messages and often answers one it wasn't
+   * pointed at.
    */
-  private takeFocus(): { items: QueueItem[]; brief: boolean } {
+  private takeFocus(): { items: QueueItem[]; brief: boolean; late: boolean } {
     const triage = this.options.triage;
+    const conversation = this.engine.conversation;
+    triage.discard((item) => conversation.addressed(item.event));
     const inOrder = (a: QueueItem, b: QueueItem) => a.event.at - b.event.at || a.seq - b.seq;
-    const support = triage.takeKinds(SUPPORT_KINDS, REACT_SUPPORT).sort(inOrder);
+    // On channels that balance gifts with chat, an answer thanks the small gifts waiting in the same breath.
+    const support = triage.takeKinds(this.giftsFirst() ? PEOPLE_KINDS : SUPPORT_KINDS, REACT_SUPPORT).sort(inOrder);
     const chat = triage.takeKinds(["chat", "question"], REACT_CHAT).sort(inOrder);
     const newest = chat.at(-1);
-    if (newest) {
-      const passed = triage.discard(
-        (item) => (item.event.kind === "chat" || item.event.kind === "question") && inOrder(item, newest) < 0,
-      );
-      for (const item of passed) this.owe(item);
-    }
-    const brief = triage.pending() > 0 || support.length + chat.length > 5;
-    return { items: [...support, ...chat], brief };
+    if (newest) triage.discard((item) => item.event.kind === "chat" && !isQuestion(item.event) && inOrder(item, newest) < 0);
+    const late = newest !== undefined && newest.event.at < this.answeredAt;
+    if (newest) this.answeredAt = Math.max(this.answeredAt, newest.event.at);
+    const brief = triage.pending() > 0 || support.length + chat.length > 4;
+    return { items: [...support, ...chat], brief, late };
   }
 
-  private owe(item: QueueItem): void {
-    if (!isQuestion(item.event)) return;
-    this.owed = [...this.owed, { event: item.event, queuedAt: item.queuedAt }].slice(-OWED_MAX);
-  }
-
-  /**
-   * The oldest question still owed that the host can see in its room (not one
-   * that scrolled by) and hasn't already answered: it sees the questions it
-   * moved past and often answers them anyway, and asking again repeats it.
-   */
-  private takeOwed(now: number): QueueItem | undefined {
-    this.owed = this.owed.filter((owed) => now - owed.queuedAt < OWED_TTL_MS);
-    const conversation = this.engine.conversation;
-    while (this.owed.length) {
-      const { event, queuedAt } = this.owed.shift() as (typeof this.owed)[number];
-      if (conversation.canShow(event) && !conversation.addressed(event)) return { event, events: [event], priority: 0, expiresAt: Infinity, queuedAt, seq: 0 };
+  private hasMilestone(now: number): boolean {
+    if (now - this.milestoneAt >= MILESTONE_TTL_MS) {
+      this.pendingMilestone = undefined;
+      this.pendingGoals = [];
+      this.pendingLevels.clear();
     }
-    return undefined;
+    return this.pendingMilestone !== undefined || this.pendingGoals.length > 0 || (this.pendingLevels.size > 0 && now - this.levelTalkAt >= LEVEL_TALK_GAP_MS);
   }
 
   private takeMilestone(): { note: string; line: string } | undefined {
+    if (!this.hasMilestone(this.now())) return undefined;
     // The note is for the model (English numbers); the line is spoken by the offline host (Brazilian numbers).
     const moments: Array<{ note: string; line: string }> = [];
     if (this.pendingMilestone !== undefined) {
@@ -1291,7 +1407,9 @@ export class Director {
     const name = this.boardName(viewer);
     this.options.stage.fanLevel?.(name, level);
     this.sound("levelup");
-    if (level >= LEVEL_TALK_FROM) this.pendingLevels.set(viewer.id, { name, level });
+    if (level < LEVEL_TALK_FROM) return;
+    this.pendingLevels.set(viewer.id, { name, level });
+    this.milestoneAt = this.now();
   }
 
   /** A wave of arrivals brings the next call to people scrolling past forward. */
@@ -1320,9 +1438,10 @@ export class Director {
     this.options.stage.hook?.(null);
   }
 
-  /** A gift is waiting for its thank-you: it goes ahead of everything (ADR-0046). */
+  /** A gift that goes ahead of everything is waiting for its thank-you (ADR-0046). */
   private giftsWaiting(): boolean {
-    return this.options.triage.peek().some((item) => item.event.kind === "gift");
+    const gifts = this.options.triage.peek().filter((item) => item.event.kind === "gift");
+    return gifts.length > 0 && this.giftWorth(gifts, this.now()) >= WORTH.gift;
   }
 
   /** Something just moved on stage (a gift, a follow): the next flourish can wait. */
@@ -1432,9 +1551,13 @@ export class Director {
     const options = ballot.labels.map((label, i) => `${i + 1}) ${label}`).join(", ");
     this.sound("start");
     if (!cue) return options;
+    const pick = this.pick;
     const why = next.reason === "gift" ? "unlocked it with a gift" : "won the raffle";
     this.eventCues.push({
-      note: `${next.name} ${why} and chooses the next minigame alone: ${options}. Read the options and tell ${next.name}, by name, to type the number in chat now (${PICK_MS / 1000} seconds). Make them feel powerful.`,
+      at: now,
+      closesAt: pick.closesAt,
+      stillTrue: () => this.pick === pick,
+      note: `${next.name} ${why} and chooses the next minigame alone: ${options}. Read the options and tell ${next.name}, by name, to type the number in chat now. Make them feel powerful.`,
       line: `${next.name}, você escolhe o próximo jogo! ${ballot.labels.map((label, i) => `${i + 1} para ${label}`).join(", ")}. Digita o número!`,
       history: `${next.name} gets to pick the next game: ${options}.`,
     });
@@ -1450,7 +1573,10 @@ export class Director {
     this.pick = null;
     const label = GAME_LABELS[kind];
     const when = this.options.games?.isActive() ? "right after this game" : "right now";
-    const cue = {
+    const cue: ShowCue = {
+      at: now,
+      // The game they picked waits for this announcement.
+      keeps: true,
       note: chosen
         ? `${pick.ballot.name} chose ${label}! Celebrate their choice by name in one line and say it starts ${when}.`
         : `${pick.ballot.name} didn't choose in time, so the show drew ${label} for them. Say so in one playful line, and that it starts ${when}.`,
@@ -1536,7 +1662,8 @@ export class Director {
     const ended = this.challenge.tick(now);
     if (ended) this.challengeEnded(ended, now);
     if (now < this.challengeAt || this.challenge.shown() || !this.opened || this.paused || this.standby || this.persona.challenges === false) return;
-    const busy = this.options.games?.isActive() || this.options.ranking?.isRevealing() || this.pick || this.vote || this.reactOnly();
+    // Not while gifts hold the floor either: it would run out before the host could announce it.
+    const busy = this.giftsWaiting() || this.options.games?.isActive() || this.options.ranking?.isRevealing() || this.pick || this.vote || this.reactOnly();
     if (busy || this.viewers < CHALLENGE_MIN_VIEWERS) {
       this.challengeAt = now + CHALLENGE_RETRY_MS;
       return;
@@ -1552,6 +1679,7 @@ export class Director {
           ? niceTarget(Math.min(300, Math.max(10, this.viewers * 1.2)))
           : 0;
     this.challenge.start({ kind, target, durationMs, word }, now);
+    this.challengeAnnounced = false;
     this.challengeAt = now + CHALLENGE_EVERY_MS;
     this.hideHook();
     this.sound("start");
@@ -1569,7 +1697,14 @@ export class Director {
         line: `Sorteio relâmpago! Digita ${word} no chat pra participar. Quem ganhar escolhe o próximo jogo!`,
       },
     }[kind];
-    this.eventCues.push({ ...notes, history: `A ${kind === "likes" ? "like challenge" : kind === "chat" ? "comment rush" : "raffle"} started on stage.` });
+    this.eventCues.push({
+      ...notes,
+      at: now,
+      closesAt: now + durationMs,
+      stillTrue: () => this.challenge.running(),
+      onTaken: () => (this.challengeAnnounced = true),
+      history: `A ${kind === "likes" ? "like challenge" : kind === "chat" ? "comment rush" : "raffle"} started on stage.`,
+    });
   }
 
   private challengeEnded(ended: NonNullable<ReturnType<RoomChallenge["tick"]>>, now: number): void {
@@ -1577,7 +1712,10 @@ export class Director {
     if (ended.kind === "raffle") {
       if (!ended.winner) {
         this.sound("fail");
+        // The host never got to announce it: nothing to say about it now.
+        if (!this.challengeAnnounced) return;
         this.eventCues.push({
+          at: now,
           note: "Nobody entered the raffle. Joke about it in one line and say there'll be another one soon, so stick around.",
           line: "Ninguém entrou no sorteio? Vou fazer outro daqui a pouco, hein!",
           history: "Nobody entered the raffle.",
@@ -1590,6 +1728,7 @@ export class Director {
       this.sound("fanfare");
       const options = this.queuePick(ended.winner.id, name, "raffle", now, false);
       this.eventCues.push({
+        at: now,
         note: `${name} won the raffle (out of ${ended.players})! Congratulate them by name, give them a funny title, and say their prize: they pick the next minigame${options ? `. The card shows their options (${options}): tell ${name} to type the number now, they have ${PICK_MS / 1000} seconds` : ", right after the pick before theirs"}.`,
         line: `${name} ganhou o sorteio! E o prêmio: você escolhe o próximo jogo!`,
         history: `${name} won the raffle, out of ${ended.players}${options ? `, and is picking the next game: ${options}` : ""}.`,
@@ -1604,13 +1743,16 @@ export class Director {
       const prizes = CHALLENGE_PRIZES.filter((p) => !p.needsMusic || (this.persona.sound?.music !== false && this.options.actions?.playMusic !== undefined));
       const prize = (prizes[this.prizeIndex++ % prizes.length] as (typeof CHALLENGE_PRIZES)[number]).prize;
       this.eventCues.push({
+        at: now,
         note: `The room beat the ${ended.kind === "likes" ? "like challenge" : "comment rush"}: ${what}! Celebrate big and thank everyone, then, as the prize, ${prize}.`,
         line: "Conseguimos! Vocês são demais!",
         history: `The room beat the ${ended.kind === "likes" ? "like challenge" : "comment rush"} with ${what}.`,
       });
     } else {
       this.sound("fail");
+      if (!this.challengeAnnounced) return;
       this.eventCues.push({
+        at: now,
         note: `The ${ended.kind === "likes" ? "like challenge" : "comment rush"} ended at ${what} of ${ended.target.toLocaleString("en-US")}. So close: tease the room playfully in one line and promise a rematch soon.`,
         line: "Quase! Na próxima a gente consegue.",
         history: `The ${ended.kind === "likes" ? "like challenge" : "comment rush"} fell short: ${what} of ${ended.target}.`,
@@ -1643,6 +1785,7 @@ export class Director {
   private reachGoal(reached: GoalReached | null): void {
     if (!reached) return;
     this.pendingGoals = [...this.pendingGoals.filter((goal) => goal.kind !== reached.kind), reached];
+    this.milestoneAt = this.now();
     this.options.stage.fx?.(reached.kind === "likes" ? "hearts" : "fireworks", 3);
     this.options.stage.fx?.("confetti", 2);
     this.sound("fanfare");
@@ -1658,7 +1801,7 @@ export class Director {
   }
 
   /** Moves to the next segment in the rotation; the last one ends the loop, and its podium goes first. */
-  private advance(now: number, base: Omit<TurnPlan, "kind" | "items">): TurnPlan {
+  private advance(now: number, base: BasePlan): TurnPlan {
     if (this.segmentIndex === this.show.length - 1) {
       const podium = this.endLoop(now, base);
       if (podium) return podium;
@@ -1671,7 +1814,7 @@ export class Director {
    * waits for it) and opens with its first moment. Without scores, the next
    * loop just starts.
    */
-  private endLoop(now: number, base: Omit<TurnPlan, "kind" | "items">): TurnPlan | undefined {
+  private endLoop(now: number, base: BasePlan): TurnPlan | undefined {
     const ranking = this.options.ranking;
     if (!ranking?.startReveal()) return undefined;
     const cue = ranking.takeCue();
@@ -1680,7 +1823,7 @@ export class Director {
     return { ...base, game: ranking.hostContext(), kind: "game", items: [], note: cue.note, line: cue.line };
   }
 
-  private changeSegment(now: number, base: Omit<TurnPlan, "kind" | "items">): TurnPlan {
+  private changeSegment(now: number, base: BasePlan): TurnPlan {
     const nextIndex = this.forcedSegment ?? (this.segmentIndex + 1) % this.show.length;
     this.forcedSegment = undefined;
     const previous = this.segment();
@@ -1709,10 +1852,11 @@ export class Director {
    * piled up meanwhile is let go: it's in the room the host sees, but nobody
    * waits on an answer. Questions stay queued for the next reaction.
    */
-  private moveOn(base: Omit<TurnPlan, "kind" | "items">): TurnPlan {
+  private moveOn(base: BasePlan): TurnPlan {
     const triage = this.options.triage;
     const support = triage.takeKinds(SUPPORT_KINDS, REACT_SUPPORT).sort((a, b) => a.event.at - b.event.at || a.seq - b.seq);
     triage.discard((item) => item.event.kind === "chat" && !isQuestion(item.event));
+    this.chatStreak = 0;
     const segment = this.segment();
     const game = this.options.games?.fillerNote();
     const next = game ?? (this.takeSupportTalk() ? this.supportTalk() : `get on with "${segment.title}": ${segment.prompt}`);
@@ -1740,13 +1884,24 @@ export class Director {
     }
     const hook = this.takeHook();
     if (hook) return hook;
+    const idea = this.takeIdea(now);
+    if (idea) return idea;
     const chat = this.engine.conversation.hasViewerChat();
     const upNext = this.upNext(now).length > 0;
     const usable = (beat: (typeof FILLER_BEATS)[number]) =>
       (!beat.needsChat || chat) && (!beat.needsGoals || this.goalsOn()) && (!beat.needsUpNext || upNext) && (!beat.needsSupport || this.supportOn());
-    let pick = FILLER_BEATS[this.fillerBeat++ % FILLER_BEATS.length] as (typeof FILLER_BEATS)[number];
-    if (!usable(pick)) pick = FILLER_BEATS[this.fillerBeat++ % FILLER_BEATS.length] as (typeof FILLER_BEATS)[number];
+    let pick = this.fillerBeats[this.fillerBeat++ % this.fillerBeats.length] as (typeof FILLER_BEATS)[number];
+    if (!usable(pick)) pick = this.fillerBeats[this.fillerBeat++ % this.fillerBeats.length] as (typeof FILLER_BEATS)[number];
     return `Keep the show alive for "${segment.title}" (${segment.prompt}). This time, ${pick.beat}`;
+  }
+
+  /** Something from earlier in this very show beats an idea off a list. It goes in the room, as data: it may retell what a viewer wrote. */
+  private takeIdea(now: number): string | undefined {
+    this.ideas = this.ideas.filter((idea) => now - idea.at < IDEA_TTL_MS);
+    const idea = this.ideas.shift();
+    if (!idea) return undefined;
+    this.remember({ at: now, kind: "idea", text: idea.text });
+    return "Come back to the newest <idea> in the room, in your own way, as if it had just crossed your mind. If it doesn't fit the mood anymore, say something new instead.";
   }
 
   /** How the host explains supporting the show and what gifts get; with gift powers on, it names a couple of them too. */
@@ -2050,7 +2205,15 @@ export class Director {
     this.skipGap = false;
     const answersChat = plan.kind === "react" && plan.items.some((item) => item.event.kind === "chat" || item.event.kind === "question");
     this.chatStreak = answersChat ? this.chatStreak + 1 : plan.kind === "react" || plan.kind === "thanks" ? this.chatStreak : 0;
+    this.justThanked = plan.kind === "thanks";
+    const thread = this.thread;
+    // The thought being picked up is spent; anything else interrupts the one that's open.
+    this.thread = plan.kind === "thread" || !thread ? null : { ...thread, interrupted: true };
     const result = await this.engine.run(plan);
+    if (result.ok && result.thread) {
+      const beats = plan.kind === "thread" && thread ? thread.beats + 1 : 1;
+      if (beats < THREAD_BEATS) this.thread = { line: result.thread, at: this.now(), beats, interrupted: false };
+    }
     if (result.scrolledBy.length) {
       // The host never saw these, so no later turn may ask it to answer them.
       const gone = new Set(result.scrolledBy);
@@ -2066,6 +2229,31 @@ export class Director {
     this.options.log?.warn(`turn failed; cooling down ${Math.round(backoff / 1000)}s`, result.error);
     this.options.hooks?.onTurnFailed?.(result.error);
   }
+}
+
+/** A show moment waiting for the host to announce it (ADR-0051). */
+interface ShowCue {
+  note: string;
+  line: string;
+  history: string;
+  at: number;
+  /** When there's a clock on it: it isn't announced with hardly any time left. */
+  closesAt?: number;
+  /** False once what it announces is over. */
+  stillTrue?: () => boolean;
+  /** Something waits for it to be said, however long that takes. */
+  keeps?: boolean;
+  onTaken?: () => void;
+}
+
+/** What every turn says about the stream, before what it's about. */
+type BasePlan = Omit<TurnPlan, "kind" | "items">;
+
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  return items
+    .map((item) => ({ item, key: random() }))
+    .sort((a, b) => a.key - b.key)
+    .map((entry) => entry.item);
 }
 
 /** "Hora do quiz · Quiz", or just the title when it already names its game. */

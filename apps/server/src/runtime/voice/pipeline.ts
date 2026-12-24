@@ -18,6 +18,8 @@ export interface CueMeta {
   startedAt?: number;
   /** When the model finished writing this line. */
   writtenAt?: number;
+  /** Someone is still waiting on this line (a reaction to several people): it doesn't give way to a newer message. */
+  keep?: boolean;
 }
 
 export interface SpeechCue {
@@ -56,6 +58,8 @@ interface Pending {
   ready?: SpeechCue | null;
   /** Cancels synthesis when the line is dropped before it's performed. */
   abort: AbortController;
+  stillFits: (() => boolean) | undefined;
+  onStale: (() => void) | undefined;
 }
 
 /** A line that was taken off the queue before it aired. */
@@ -77,6 +81,10 @@ export interface EnqueueOptions {
   front?: boolean;
   /** What the line replies to, for the safety moderator. */
   context?: string;
+  /** Asked right before the line goes on stage: false when its moment has passed, and it's dropped (ADR-0051). */
+  stillFits?: () => boolean;
+  /** The line was dropped because it no longer fit. */
+  onStale?: () => void;
 }
 
 export interface SpeechPipelineEvents {
@@ -145,6 +153,8 @@ export class SpeechPipeline {
       meta: options.meta,
       operator,
       abort,
+      stillFits: options.stillFits,
+      onStale: options.onStale,
       prepared: Promise.resolve(null),
     };
     pending.prepared = this.prepare(utterance, operator, options.meta, options.context, abort.signal).then((cue) => {
@@ -288,6 +298,12 @@ export class SpeechPipeline {
         const cue = await next.prepared;
         this.head = undefined;
         if (!cue || next.generation !== this.generation || next.abort.signal.aborted) continue;
+        // The last look before viewers hear it: written a few seconds ago, is it still true?
+        if (next.stillFits?.() === false) {
+          this.events.log?.debug(`let a line go, its moment passed: ${next.text}`);
+          next.onStale?.();
+          continue;
+        }
         this.current = cue;
         // The next line is often ready already: let the stage load it now.
         const upcoming = this.queue[0]?.ready;
