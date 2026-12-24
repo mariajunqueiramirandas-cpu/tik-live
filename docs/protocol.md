@@ -230,7 +230,9 @@ last three minutes of the second-to-last segment, with the live tally (at
 most once a second). Viewers type the number. The stage shows the vote in
 the kings card's place, left of the character, while it's open
 ([ADR-0049](adr/0049-stage-hud-redesign.md)); `"vote": null` when it
-closes. Sent right after `hello` to a stage that connects mid-vote.
+closes. Sent right after `hello` to a stage that connects mid-vote. A vote
+the host opens itself ([ADR-0056](adr/0056-the-host-runs-its-own-show.md))
+uses the same message, with its question as the title.
 
 With `by`, it's one viewer's pick of the next game instead (a gift power or
 the raffle's prize, [ADR-0039](adr/0039-gift-powers.md)): only that viewer
@@ -372,6 +374,11 @@ in a bright banner under the character, while the host says it out loud.
 It drops in, bobs while it's up and gives way to a game board. `"text":
 null` takes it down (after about nine seconds). Sent right after `hello` to
 a stage that connects while it's up.
+
+With `by` (`{ "text": "pizza doce é crime", "by": "leo" }`), it's what that
+viewer wrote, put up by the host
+([ADR-0056](adr/0056-the-host-runs-its-own-show.md)), and the tab says who
+wrote it.
 
 #### `goals`
 
