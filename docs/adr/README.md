@@ -62,6 +62,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0054](0054-the-gift-ladder.md) | The gift ladder: fifteen steps, each changing the show with a name on it | Proposed |
 | [0055](0055-recorded-music-that-cannot-go-silent.md) | Recorded music that cannot go silent | Proposed |
 | [0056](0056-christmas-on-stage.md) | Christmas on stage: the show dresses up by itself on the day | Accepted |
+| [0057](0057-the-sum-and-the-king.md) | What gifts add up to over five minutes, and the king of the live | Proposed |
 | [0059](0059-the-host-runs-its-own-show.md) | The host has a hand on its own show: openings, votes, games, pace and ideas | Proposed |
 
 ## Evidence used

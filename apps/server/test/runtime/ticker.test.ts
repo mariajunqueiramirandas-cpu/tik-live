@@ -8,7 +8,7 @@ describe("the support ticker (ADR-0041)", () => {
     const ticker = supportTicker({ perks: true, asks: "light" });
     expect(tickerSchema.parse(ticker)).toEqual(ticker);
     expect(ticker.lines[0]).toEqual({ way: "gift", text: "Presentes pagam as contas da IA" });
-    expect(ticker.lines.filter((line) => line.diamonds)).toEqual(PERKS.filter((perk) => perk.diamonds >= 5 && perk.diamonds <= 1_000).map((perk) => ({ way: "gift", text: perk.card, diamonds: perk.diamonds })));
+    expect(ticker.lines.filter((line) => line.diamonds)).toEqual(PERKS.filter((perk) => perk.diamonds >= 5 && perk.diamonds <= 500).map((perk) => ({ way: "gift", text: perk.card, diamonds: perk.diamonds })));
     expect(ticker.lines.map((line) => line.way).filter((way) => way !== "gift")).toEqual(["like", "follow", "share"]);
   });
 

@@ -298,9 +298,9 @@ export class HostControls {
     return this.vote !== null;
   }
 
-  /** Counts a chat message as a ballot. True when it was one. */
-  cast(viewerId: string, text: string): boolean {
-    return this.vote?.ballot.cast(viewerId, text) ?? false;
+  /** Counts a chat message as a ballot, for more when the viewer gave (ADR-0057). True when it was one. */
+  cast(viewerId: string, text: string, weight: number): boolean {
+    return this.vote?.ballot.cast(viewerId, text, weight) ?? false;
   }
 
   /** The vote as the stage and the studio show it. */

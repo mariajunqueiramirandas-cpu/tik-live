@@ -8,8 +8,9 @@ import type { Utterance } from "../../src/runtime/brain/sentences";
 import { isQuestion, Triage } from "../../src/runtime/brain/triage";
 import { niceTarget, RoomChallenge, saysWord } from "../../src/runtime/challenges";
 import { GameMaster } from "../../src/runtime/games/master";
-import { pickOptions, SoloPick } from "../../src/runtime/games/vote";
-import { BOSS_MS, CREDIT_MS, GiftPerks } from "../../src/runtime/perks";
+import { FinalVote, pickOptions, SoloPick } from "../../src/runtime/games/vote";
+import { KING_MIN, REIGN_MS, SAFE_MS, Throne } from "../../src/runtime/king";
+import { GiftPerks, SUM_MS, voteWeight } from "../../src/runtime/perks";
 import { moderationPolicy, SafetyGate } from "../../src/runtime/safety/gate";
 import { SpeechPipeline, type SpeechOutput } from "../../src/runtime/voice/pipeline";
 import { NoTts } from "../../src/runtime/voice/tts";
@@ -96,35 +97,68 @@ function like(handle: string, count: number): LiveEvent {
 }
 
 describe("gift powers", () => {
-  it("unlocks the biggest power a viewer's gifts reach, adding up gifts sent within a minute", () => {
+  it("gives every gift its own prize, and the dearest one the sum climbs to, over five minutes from the first", () => {
     const perks = new GiftPerks();
     expect(perks.gift("ana", "ana", 1, 0)).toBeNull();
     expect(perks.gift("ana", "ana", 3, 1_000)).toBeNull();
     expect(perks.gift("ana", "ana", 1, 2_000)?.perk.id).toBe("vip"); // 1 + 3 + 1
-    expect(perks.rank("ana", 2_000)).toBe("vip");
-    // Gifts in a row climb: 5 and then 25 more is the 30 step.
-    expect(perks.gift("ana", "ana", 25, 3_000)?.perk.id).toBe("pick");
-    // Climbing nothing new still gets that gift's own step.
-    expect(perks.gift("ana", "ana", 10, 4_000)?.perk.id).toBe("paint");
-    expect(perks.gift("bia", "bia", 10, 0)?.perk.id).toBe("paint");
-    expect(perks.gift("bia", "bia", 10, 1_000)?.perk.id).toBe("outfit");
-    expect(perks.gift("bia", "bia", 10, 1_001 + CREDIT_MS)?.perk.id).toBe("paint"); // the first 20 expired
-    expect(perks.gift("caio", "caio", 30, 0)?.perk.id).toBe("pick");
-    expect(perks.gift("duda", "duda", 100, 0)?.perk.id).toBe("anthem");
+    expect(perks.sum(2_000)).toMatchObject({ name: "ana", diamonds: 5, next: { id: "paint" }, until: SUM_MS });
+    // 99, then 100 more: the anthem again for the gift, and the 199 prize for the sum, passing the 149 one.
+    expect(perks.gift("bia", "bia", 99, 0)).toMatchObject({ perk: { id: "anthem" } });
+    const climbed = perks.gift("bia", "bia", 100, 120_000);
+    expect(climbed).toMatchObject({ perk: { id: "nick" }, own: { id: "anthem" }, gives: { anthem: true, pick: true } });
+    // Climbing nothing new still gets that gift's own prize, once.
+    const small = perks.gift("bia", "bia", 10, 130_000);
+    expect(small?.perk.id).toBe("paint");
+    expect(small?.own).toBeUndefined();
+    // The five minutes are up: it starts over.
+    expect(perks.gift("bia", "bia", 100, SUM_MS)?.perk.id).toBe("anthem");
+    expect(perks.total("bia", SUM_MS)).toBe(100);
+    expect(perks.sum(2 * SUM_MS)).toBeNull();
   });
 
-  it("crowns a dono da live, gives it to whoever comes next at once, and hands the rest of the reign back", () => {
-    const perks = new GiftPerks();
-    expect(perks.gift("ana", "ana", 199, 0)?.perk.id).toBe("boss");
-    expect(perks.boss(1_000)?.name).toBe("ana");
-    expect(perks.rank("ana", 1_000)).toBe("boss");
-    const coup = perks.gift("bia", "bia", 199, 2_000);
-    expect(coup).toMatchObject({ perk: { id: "boss" }, dethroned: { name: "ana" } });
-    expect(perks.boss(3_000)?.name).toBe("bia");
-    expect(perks.rank("ana", 3_000)).toBe("vip"); // she still cuts the line for a while
-    // Bia's time is up: ana gets back the 2 s short of 5 minutes she had left.
-    expect(perks.boss(2_000 + BOSS_MS)).toMatchObject({ name: "ana", until: 2 * BOSS_MS });
-    expect(perks.boss(2 * BOSS_MS)).toBeNull();
+  it("makes the top prize last longer for a gift far past it, and never forever", () => {
+    const party = (diamonds: number) => new GiftPerks().gift("ana", "ana", diamonds, 0)?.gives.party ?? 0;
+    expect(new GiftPerks().gift("ana", "ana", 1_000, 0)?.perk.id).toBe("max");
+    expect(party(30_000)).toBeGreaterThan(party(1_000) * 2);
+    expect(party(1_000_000)).toBe(party(1_000) * 3);
+  });
+
+  it("crowns whoever gave the most, keeps a new king safe for three minutes, then hands it to who passed them", () => {
+    const throne = new Throne();
+    expect(throne.offer("ana", "ana", KING_MIN - 1, 0)).toBeNull();
+    expect(throne.offer("ana", "ana", 50, 0)?.name).toBe("ana");
+    expect(throne.offer("bia", "bia", 50, 1_000)).toBeNull(); // the same isn't more
+    expect(throne.next(1_000)).toBeNull();
+    expect(throne.offer("bia", "bia", 80, 2_000)).toBeNull(); // passed, but ana is safe
+    expect(throne.at(2_000)?.name).toBe("ana");
+    expect(throne.next(2_000)?.name).toBe("bia");
+    throne.offer("caio", "caio", 60, 3_000);
+    expect(throne.next(3_000)?.name).toBe("bia");
+    expect(throne.at(SAFE_MS)).toMatchObject({ name: "bia", until: SAFE_MS + REIGN_MS, safeUntil: 2 * SAFE_MS });
+    // Past the safe minutes, more is enough at once.
+    expect(throne.offer("caio", "caio", 81, 3 * SAFE_MS)?.name).toBe("caio");
+    expect(throne.at(3 * SAFE_MS + REIGN_MS)).toBeNull();
+  });
+
+  it("lets a king who gives back enough keep the crown", () => {
+    const throne = new Throne();
+    throne.offer("ana", "ana", 50, 0);
+    throne.offer("bia", "bia", 80, 1_000);
+    throne.offer("ana", "ana", 90, 2_000);
+    expect(throne.next(2_000)).toBeNull();
+    expect(throne.at(SAFE_MS)?.name).toBe("ana");
+  });
+
+  it("weighs a vote by what its owner gave, and only votes", () => {
+    expect([voteWeight(0, false), voteWeight(1, false), voteWeight(99, false), voteWeight(20, true)]).toEqual([1, 2, 3, 5]);
+    const vote = new FinalVote(["trivia", "riddle"]);
+    vote.cast("ana", "1");
+    vote.cast("bia", "1");
+    vote.cast("rei", "2", 5);
+    vote.cast("rei", "2", 5); // one ballot each
+    expect(vote.tally()).toEqual([2, 5]);
+    expect(vote.winner()).toBe("riddle");
   });
 
   it("lets only the picker choose, from three games with a party game among them", () => {
@@ -172,34 +206,39 @@ describe("gift powers", () => {
     expect(games.isActive()).toBe(true);
   });
 
-  it("crowns the dono da live on stage, answers them first, and gives them an anthem's worth of drama", async () => {
+  it("crowns the king on stage, answers them first, and tells the host", async () => {
     const { director, got, host, triage, step } = setup();
     await step();
     director.handleEvent(gift("ana", "Leão", 300));
-    expect(got.boss.at(-1)).toMatchObject({ name: "ana", leftMs: BOSS_MS });
-    expect(triage.rankOf("ana")).toBe("boss");
+    expect(got.boss.at(-1)).toMatchObject({ name: "ana", leftMs: REIGN_MS, beat: 301 });
+    expect(got.crowns).toEqual(["ana"]);
+    expect(triage.rankOf("ana")).toBe("king");
     director.handleEvent(chat("bia", "oi gente tudo bem"));
     director.handleEvent(chat("ana", "conta uma piada"));
     expect(triage.peek()[1]?.event).toMatchObject({ viewer: { handle: "ana" } }); // only her gift is ahead of her
     await step(2_000);
     const thanks = host.turns.find((turn) => turn.items.some((item) => item.event.kind === "gift"));
     expect(thanks?.kind).toBe("thanks"); // the gift gets its own turn (ADR-0046)
-    expect(thanks?.game).toContain("Dono da live: ana");
+    expect(thanks?.game).toContain("King of the live: ana");
     await step(2_000);
     const answer = host.turns.find((turn) => turn.items.some((item) => item.event.kind === "chat" && item.event.viewer.handle === "ana"));
-    expect(answer?.context.brief).toContain("the dono da live");
-    await step(BOSS_MS);
+    expect(answer?.context.brief).toContain("the king of the live");
+    await step(REIGN_MS);
     expect(got.boss.at(-1)).toBeNull();
   });
 
-  it("takes the crown off a dethroned dono da live in the chat queue too", async () => {
-    const { director, got, triage, step } = setup();
+  it("hands the crown over when the king's safe minutes end, with the stage told who's next", async () => {
+    const { director, got, triage, host, step } = setup();
     await step();
-    director.handleEvent(gift("ana", "Leão", 300));
-    director.handleEvent(gift("bia", "Leão", 300));
+    director.handleEvent(gift("ana", "Corgi", 300));
+    director.handleEvent(gift("bia", "Dinheiro", 500));
+    expect(got.boss.at(-1)).toMatchObject({ name: "ana", beat: 501, next: { name: "bia" } });
+    await step(SAFE_MS);
     expect(got.boss.at(-1)?.name).toBe("bia");
-    expect(triage.rankOf("bia")).toBe("boss");
+    expect(triage.rankOf("bia")).toBe("king");
     expect(triage.rankOf("ana")).toBe("vip");
+    for (let i = 0; i < 6; i++) await step(2_000);
+    expect(host.turns.some((turn) => turn.note?.includes("bia just took the crown from ana"))).toBe(true);
   });
 
   it("queues an anthem for a 99-diamond gift, after the open round", async () => {
@@ -208,16 +247,6 @@ describe("gift powers", () => {
     director.handleEvent(gift("ana", "Chapéu", 99));
     for (let i = 0; i < 8; i++) await step(2_000);
     expect(host.turns.some((turn) => turn.kind === "perk" && turn.note?.includes("ana unlocked a personal anthem"))).toBe(true);
-  });
-
-  it("calls out a new first place among the gifters", async () => {
-    const { director, got, host, step } = setup();
-    await step();
-    director.handleEvent(gift("ana", "Rosa", 3));
-    director.handleEvent(gift("bia", "Rosa", 4));
-    expect(got.crowns).toEqual(["bia"]);
-    await step(2_000);
-    expect(host.turns.some((turn) => turn.context.brief.includes("took first place among the gifters from ana"))).toBe(true);
   });
 
   it("puts the card with the powers up now and then, and stays quiet about them when they're off", async () => {
@@ -246,7 +275,7 @@ describe("gift powers", () => {
     expect(on.got.tickers).toHaveLength(1); // sent once, not every tick
     const lines = on.got.tickers[0]?.lines ?? [];
     expect(lines[0]).toEqual({ way: "gift", text: "Presentes pagam as contas da IA" });
-    expect(lines.filter((line) => line.diamonds).map((line) => line.diamonds)).toEqual([5, 10, 20, 30, 50, 99, 199, 299, 500, 1_000]);
+    expect(lines.filter((line) => line.diamonds).map((line) => line.diamonds)).toEqual([5, 10, 20, 30, 50, 99, 149, 199, 299, 399, 500]);
     expect(lines.some((line) => line.way === "like")).toBe(true);
 
     const off = setup({ giftPerks: false });
@@ -383,7 +412,7 @@ describe("more questions, more opinions", () => {
     const spicy = moderationPolicy({ strictness: "spicy", avoidTopics: [] });
     expect(spicy).toContain("SEM FILTRO");
     expect(spicy).toContain("hate or slurs against people for who they are");
-    expect(spicy).toContain("199 diamonds: Dono da live");
+    expect(spicy).toContain("199 diamonds: Batiza a IA");
     expect(moderationPolicy({ strictness: "standard", avoidTopics: [], giftPerks: false })).not.toContain("gift powers");
   });
 });

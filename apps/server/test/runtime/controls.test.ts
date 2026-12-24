@@ -177,6 +177,19 @@ describe("the host's own calls (ADR-0059)", () => {
     expect(host.brief).not.toMatch(/Yours now.*\[vote/);
   });
 
+  it("counts a gifter's vote for more, like every vote on the show (ADR-0057)", async () => {
+    const { director, says, write, step } = await setup({ giftPerks: () => true });
+    director.handleEvent(gift("duda", "Rosa", 1));
+    await step(3_000);
+    await step(3_000);
+    await write(VOTE);
+    says("duda", "2");
+    says("bia", "1");
+    const votes = director.voteStatus()?.options.map((option) => option.votes) ?? [];
+    expect(votes[0]).toBe(1);
+    expect(votes[1]).toBeGreaterThan(1);
+  });
+
   it("drops an announcement that can't happen, and what follows it, and says so to the host", async () => {
     const { host, write, step, aired, got, director } = await setup();
     await write(VOTE);

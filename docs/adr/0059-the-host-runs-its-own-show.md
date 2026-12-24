@@ -23,7 +23,7 @@ underneath.** A host that asks for nothing gets the show it always had.
 
 | Tag | What happens | When it's open |
 |---|---|---|
-| `[vote: Pizza ou hambúrguer? \| Pizza \| Hambúrguer]` | Chat votes for 40 seconds, then the host reacts to the result | Room free, 2 people or more, 3 minutes since its last vote |
+| `[vote: Pizza ou hambúrguer? \| Pizza \| Hambúrguer]` | Chat votes for 40 seconds, with the vote weights of ADR-0057, then the host reacts to the result | Room free, 2 people or more, 3 minutes since its last vote |
 | `[game]`, `[game: potato]` | A minigame of three rounds | Room free, 5 minutes since its last one |
 | `[challenge: likes]`, `[challenge: chat GOL]` | A room challenge; the show sets the target and the clock | Room free, challenges on, 3 minutes since the last one |
 | `[show: e12]` | That viewer's message on the banner under the character, with their name | Answering chat, banner free, every 45 seconds at most |
@@ -116,4 +116,3 @@ game and challenge rarely open. Those picks are paid for, so they come first.
 ## Action items
 
 - [ ] After a real stream, read the "host controls" log and tune the gaps in `controls.ts`
-- [ ] Count supporters' votes with the shared weights once they exist

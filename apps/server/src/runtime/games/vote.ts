@@ -26,8 +26,8 @@ export function voteOptions(loop: number): GameKind[] {
 }
 
 /**
- * A vote by chat: one ballot per viewer (the first counts), read from a
- * number or the option's name.
+ * A vote by chat: one ballot per viewer (the first counts, for more when
+ * they gave, ADR-0057), read from a number or the option's name.
  */
 export class ChatVote {
   private readonly ballots = new Map<string, number>();
@@ -38,12 +38,12 @@ export class ChatVote {
   }
 
   /** Counts a chat message as a ballot. True when it was one (so it isn't queued for the host). */
-  cast(viewerId: string, text: string): boolean {
+  cast(viewerId: string, text: string, weight = 1): boolean {
     const choice = readBallot(text, this.labels);
     if (choice === undefined) return false;
     if (!this.ballots.has(viewerId)) {
       this.ballots.set(viewerId, choice);
-      this.counts[choice] = (this.counts[choice] ?? 0) + 1;
+      this.counts[choice] = (this.counts[choice] ?? 0) + weight;
     }
     return true;
   }
@@ -104,7 +104,7 @@ export class SoloPick {
     readonly viewerId: string,
     readonly name: string,
     readonly options: readonly GameKind[],
-    readonly reason: "gift" | "raffle",
+    readonly reason: "gift" | "raffle" | "king",
   ) {}
 
   get labels(): string[] {

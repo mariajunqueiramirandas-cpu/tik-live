@@ -72,6 +72,23 @@ test("pictures of each step of the gift ladder, once its sticker is on the wall"
     }, page_);
     await shoot(page, `ladder-menu-${page_ + 1}`);
   }
+  // What a viewer's gifts add up to, the king, and who takes the crown next.
+  await open(page);
+  await page.evaluate(() => {
+    const lab = (window as any).__lab;
+    lab.boss("mari.souza", 480_000, 201, { name: "caio", inMs: 80_000 });
+    lab.sum(99);
+    lab.frame(6);
+  });
+  await shoot(page, "king-and-sum");
+  await page.evaluate(() => {
+    const lab = (window as any).__lab;
+    lab.boss("mari.souza", 480_000, 100);
+    lab.scene(lab.scenes[0]);
+    lab.sum(150, 199, "batiza a IA");
+    lab.frame(9);
+  });
+  await shoot(page, "king-in-a-game");
   await open(page);
   await page.evaluate(() => {
     (window as any).__lab.roomParty();
@@ -82,7 +99,7 @@ test("pictures of each step of the gift ladder, once its sticker is on the wall"
     const lab = (window as any).__lab;
     lab.powers(null);
     lab.scene(lab.scenes[0]);
-    lab.ladder("10000", false);
+    lab.ladder("850", false);
     lab.frame(14);
   });
   await shoot(page, "ladder-in-a-game");

@@ -7,7 +7,7 @@ import { BOOST_KINDS, gameConfigSchema, gameSceneSchema, type GameStatus, type L
 import { FESTIVE } from "./festive";
 import { DJ_MOODS, DJ_SOUND, djStageTrackSchema, type DjStatus } from "./dj";
 import { SOUNDS } from "./music";
-import { giftPowersSchema } from "./powers";
+import { giftPowersSchema, giftSumSchema, kingSchema } from "./powers";
 import { effectSchema, emotionSchema, lookSchema } from "./persona";
 
 /**
@@ -233,8 +233,10 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("perks"), card: perksCardSchema.nullable() }),
   /** The always-on support ticker, or null to take it down (ADR-0041). */
   z.object({ v, t: z.literal("ticker"), ticker: tickerSchema.nullable() }),
-  /** Who's the "dono da live" right now and for how much longer (relative to receipt), or null when nobody is (ADR-0039). */
-  z.object({ v, t: z.literal("boss"), boss: z.object({ name: z.string().max(40), leftMs: z.number().min(0) }).nullable() }),
+  /** The king of the live and for how much longer (relative to receipt), or null when nobody is (ADR-0057). */
+  z.object({ v, t: z.literal("boss"), boss: kingSchema.nullable() }),
+  /** What the last gifter's gifts add up to, the step the sum gets next and how long it still runs, or null (ADR-0057). */
+  z.object({ v, t: z.literal("sum"), sum: giftSumSchema.nullable() }),
   /** What gifts are changing on the show right now, or null for nothing (ADR-0054). */
   z.object({ v, t: z.literal("powers"), powers: giftPowersSchema.nullable() }),
   /** What the show is dressed up for, or null for its everyday look (ADR-0056). */

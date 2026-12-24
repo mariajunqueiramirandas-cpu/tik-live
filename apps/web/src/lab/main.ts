@@ -43,8 +43,8 @@ const GIFTS: Record<string, { giftName: string; diamonds: number }> = {
 /** The gift ladder's menu (ADR-0054), as the server sends its three pages. */
 const PERKS: readonly PerksCard[] = [
   { title: "SEU PRESENTE MUDA A LIVE", every: "Primeiro presente já fura a fila", rows: [{ diamonds: 1, text: "vira figurinha" }, { diamonds: 5, text: "fura a fila" }, { diamonds: 10, text: "pinta o paredão" }, { diamonds: 20, text: "veste a IA" }, { diamonds: 30, text: "escolhe o jogo" }] },
-  { title: "SUBINDO A ESCADA", every: "Presentes seguidos somam por 1 min", rows: [{ diamonds: 50, text: "muda a voz" }, { diamonds: 99, text: "ganha um hino" }, { diamonds: 199, text: "vira dono da live" }, { diamonds: 299, text: "batiza a IA" }, { diamonds: 500, text: "manda no humor" }] },
-  { title: "NÍVEL LENDÁRIO", every: "Seu nome manda na live", rows: [{ diamonds: 1_000, text: "abre o baile" }, { diamonds: 2_000, text: "a live é sua" }, { diamonds: 5_000, text: "vira lenda" }, { diamonds: 10_000, text: "manda em tudo" }, { diamonds: 29_999, text: "rei da casa" }] },
+  { title: "SUBINDO A ESCADA", every: "Teus presentes somam por 5 min", rows: [{ diamonds: 50, text: "muda a voz" }, { diamonds: 99, text: "ganha um hino" }, { diamonds: 149, text: "vira ídolo da IA" }, { diamonds: 199, text: "batiza a IA" }, { diamonds: 299, text: "manda no humor" }] },
+  { title: "NÍVEL LENDÁRIO", every: "Seu nome manda na live", rows: [{ diamonds: 399, text: "abre o baile" }, { diamonds: 500, text: "a live é sua" }, { diamonds: 700, text: "vira lenda" }, { diamonds: 850, text: "manda em tudo" }, { diamonds: 1_000, text: "zera a live" }] },
 ];
 
 /** What each step of the ladder puts on stage (ADR-0054), by its price: the gift, then what it changes. */
@@ -54,10 +54,11 @@ const paint = { kind: "azul", by, leftMs: minutes(1.5) } as const;
 const outfit = { kind: "cartola", by, leftMs: minutes(2) } as const;
 const voice = { kind: "robô", by, leftMs: minutes(2) } as const;
 const mood = { kind: "novela", by, leftMs: minutes(3) } as const;
-const nick = { text: "Zé da Manga", by, leftMs: minutes(10) } as const;
+const nick = { text: "Zé da Manga", by, leftMs: minutes(6) } as const;
 const party = { by, room: false, leftMs: minutes(2) } as const;
-const title = { by, leftMs: minutes(10) } as const;
-const LADDER: Record<string, { gift: string; diamonds: number; powers?: GiftPowers; boss?: boolean }> = {
+const title = { by, leftMs: minutes(5) } as const;
+const fan = { by, leftMs: minutes(3) } as const;
+const LADDER: Record<string, { gift: string; diamonds: number; powers?: GiftPowers; king?: boolean }> = {
   "1": { gift: "Rose", diamonds: 1 },
   "5": { gift: "Finger Heart", diamonds: 5 },
   "10": { gift: "Rosa", diamonds: 10, powers: { paint, legends: [], hint: { by, words: [...PAINTS], leftMs: 25_000 } } },
@@ -65,14 +66,14 @@ const LADDER: Record<string, { gift: string; diamonds: number; powers?: GiftPowe
   "30": { gift: "Doughnut", diamonds: 30 },
   "50": { gift: "Heart", diamonds: 50, powers: { voice, legends: [], hint: { by, words: [...VOICES], leftMs: 25_000 } } },
   "99": { gift: "Cap", diamonds: 99 },
-  "199": { gift: "Perfume", diamonds: 199, boss: true },
-  "299": { gift: "Corgi", diamonds: 299, boss: true, powers: { nick, legends: [] } },
-  "500": { gift: "Money Gun", diamonds: 500, boss: true, powers: { mood, legends: [], hint: { by, words: [...MOODS], leftMs: 25_000 } } },
-  "1000": { gift: "Galaxy", diamonds: 1_000, boss: true, powers: { party, legends: [] } },
-  "2000": { gift: "Whale", diamonds: 2_150, boss: true, powers: { title, legends: [] } },
-  "5000": { gift: "Rocket", diamonds: 5_000, boss: true, powers: { title, legends: [by] } },
-  "10000": { gift: "Interstellar", diamonds: 10_000, boss: true, powers: { paint, outfit, voice, mood, nick, party, title, legends: [by] } },
-  "29999": { gift: "Lion", diamonds: 29_999, boss: true, powers: { paint: { ...paint, kind: "roxo" }, outfit: { ...outfit, kind: "pirata" }, voice, mood, nick, party, title, legends: [by, "caio"] } },
+  "149": { gift: "Perfume", diamonds: 149, king: true, powers: { fan, legends: [] } },
+  "199": { gift: "Sunglasses", diamonds: 199, king: true, powers: { nick, legends: [] } },
+  "299": { gift: "Corgi", diamonds: 299, king: true, powers: { mood, legends: [], hint: { by, words: [...MOODS], leftMs: 25_000 } } },
+  "399": { gift: "Hearts", diamonds: 399, king: true, powers: { party, legends: [] } },
+  "500": { gift: "Money Gun", diamonds: 500, king: true, powers: { title, legends: [] } },
+  "700": { gift: "Swan", diamonds: 700, king: true, powers: { title, legends: [by] } },
+  "850": { gift: "Train", diamonds: 850, king: true, powers: { paint, outfit, voice, mood, nick, party, title, legends: [by] } },
+  "1000": { gift: "Galaxy", diamonds: 1_000, king: true, powers: { paint: { ...paint, kind: "roxo" }, outfit: { ...outfit, kind: "pirata" }, voice, mood, nick, fan, party, title, legends: [by, "caio"] } },
 };
 
 /** The always-on support ticker (ADR-0041), as a channel with gift powers sends it. */
@@ -87,7 +88,7 @@ const TICKER: Ticker = {
     { way: "share", text: "Compartilhe com um amigo" },
     { way: "gift", text: "escolhe o próximo jogo", diamonds: 30 },
     { way: "gift", text: "ganha um hino da IA", diamonds: 99 },
-    { way: "gift", text: "dono da live por 5 min", diamonds: 199 },
+    { way: "gift", text: "batiza a IA", diamonds: 199 },
   ],
 };
 
@@ -201,15 +202,15 @@ const lab = {
   hook: (on = true) => engine.apply({ t: "hook", text: on ? "Comenta seu nome e ganha um apelido" : null }),
   /** A viewer's message, and a vote, both put up by the host (ADR-0059). */
   message: (text = "pizza doce é crime e eu posso provar", by = "leo.martins") => engine.apply({ t: "hook", text, by }),
-  hostVote: (tally = [14, 9]) => engine.apply({ t: "vote", vote: { title: "Pizza ou hambúrguer?", options: ["Pizza", "Hambúrguer"], tally } }),
+  hostVote: (options = ["Pizza", "Hambúrguer", "Nenhum presta"]) => engine.apply({ t: "vote", vote: { title: "Pizza ou hambúrguer?", options, tally: options.map((_, i) => 14 - i * 5) } }),
   /** Shows (or with false, hides) a page of the gift ladder's menu. */
   perks: (on = true, page = 0) => engine.apply({ t: "perks", card: on ? (PERKS[page] ?? null) : null }),
   steps: Object.keys(LADDER),
   /** A gift of this step of the ladder and what it changes; `sticker` off skips straight to the change. */
   ladder(step: string, sticker = true) {
-    const { gift, diamonds, powers, boss } = LADDER[step] ?? LADDER["1"]!;
+    const { gift, diamonds, powers, king } = LADDER[step] ?? LADDER["1"]!;
     if (sticker) engine.apply({ t: "alert", kind: "gift", name: by, giftName: gift, count: 1, diamonds, ...(diamonds === 1 ? { debut: true } : {}) });
-    if (boss) lab.boss(by);
+    if (king) lab.boss(by, 600_000, diamonds + 1);
     engine.apply({ t: "powers", powers: powers ?? null });
   },
   /** What gifts are changing, or null for nothing. */
@@ -224,8 +225,11 @@ const lab = {
   ticker(on = true, line = 0) {
     engine.apply({ t: "ticker", ticker: on ? { ...TICKER, lines: [...TICKER.lines.slice(line), ...TICKER.lines.slice(0, line)] } : null });
   },
-  /** Crowns (or with null, uncrowns) the "dono da live" for five minutes. */
-  boss: (name: string | null = "mari.souza", leftMs = 300_000) => engine.apply({ t: "boss", boss: name ? { name, leftMs } : null }),
+  /** Crowns the king of the live (or with null, takes the crown off); `next` is who already passed them. */
+  boss: (name: string | null = "mari.souza", leftMs = 600_000, beat = 121, next?: { name: string; inMs: number }) =>
+    engine.apply({ t: "boss", boss: name ? { name, leftMs, beat, ...(next ? { next } : {}) } : null }),
+  /** What the last gifter's gifts add up to, or null. */
+  sum: (diamonds: number | null = 99, target = 149, prize = "vira ídolo da IA") => engine.apply({ t: "sum", sum: diamonds === null ? null : { name: by, diamonds, target, prize, leftMs: 200_000 } }),
   /** One viewer picks the next game (or with false, the card goes back to the rankings). */
   pick: (on = true) =>
     engine.apply({ t: "vote", vote: on ? { title: "Próximo jogo", options: ["Cabo de guerra", "Quiz", "Batata quente"], tally: [0, 0, 0], by: "mari.souza" } : null }),
@@ -346,10 +350,10 @@ function panel(): void {
       lab.hud(k !== "esconder");
     }
   });
-  group("Poderes do presente", ["cardápio", "dono da live", "fim do reinado", "escolha de um", "novo topo", "poder desbloqueado", "esconder cardápio"], (k) => {
+  group("Poderes do presente", ["cardápio", "rei da live", "fim do reinado", "escolha de um", "novo topo", "poder desbloqueado", "esconder cardápio"], (k) => {
     if (k === "cardápio") lab.perks();
     else if (k === "esconder cardápio") lab.perks(false);
-    else if (k === "dono da live") lab.boss();
+    else if (k === "rei da live") lab.boss();
     else if (k === "fim do reinado") lab.boss(null);
     else if (k === "escolha de um") lab.pick();
     else if (k === "novo topo") lab.crown();

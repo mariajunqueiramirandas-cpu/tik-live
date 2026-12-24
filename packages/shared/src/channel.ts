@@ -45,7 +45,7 @@ export const safetySettingsSchema = z.object({
   giftAsks: z.enum(GIFT_ASKS).optional(),
   /**
    * Gift powers (ADR-0039): a gift of so many diamonds unlocks something on
-   * the show (cut the line, pick the next game, an anthem, "dono da live").
+   * the show (cut the line, pick the next game, an anthem, a name for the host).
    * On when unset.
    */
   giftPerks: z.boolean().optional(),
