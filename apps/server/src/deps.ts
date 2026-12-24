@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import path from "node:path";
-import Anthropic from "@anthropic-ai/sdk";
+import { Mistral } from "@mistralai/mistralai";
 import { Entitlements } from "./billing/entitlements";
 import type { MercadoPagoClient } from "./billing/mercadopago";
 import { BillingService } from "./billing/service";
@@ -44,7 +44,7 @@ export interface AppDeps {
 
 export interface DepsOverrides {
   identity?: IdentityProvider;
-  anthropic?: Anthropic | null;
+  mistral?: Mistral | null;
   mercadoPago?: MercadoPagoClient;
   fetch?: typeof fetch;
   runtimeOverrides?: Pick<ChannelRuntimeOptions, "makeSource" | "makeHost" | "makeTts">;
@@ -78,8 +78,8 @@ export async function createDeps(config: AppConfig, database: Database, override
     createLogger("voices"),
     overrides.fetch,
     config.pocketEnabled ? { url: config.POCKET_TTS_URL!, secret: config.POCKET_TTS_SECRET! } : null,
-    config.fishEnabled
-      ? { apiKey: config.OPENROUTER_API_KEY!, baseUrl: config.OPENROUTER_BASE_URL, model: config.FISH_TTS_MODEL, voices: config.fishVoices }
+    config.voxtralEnabled
+      ? { apiKey: config.MISTRAL_API_KEY!, baseUrl: config.MISTRAL_BASE_URL, model: config.VOXTRAL_TTS_MODEL, voices: config.voxtralVoices }
       : null,
   );
   const audio = new AudioStore(undefined, undefined, now);
@@ -89,7 +89,7 @@ export async function createDeps(config: AppConfig, database: Database, override
     fetching: config.DJ_FETCH,
     log: createLogger("dj"),
   });
-  const anthropic = overrides.anthropic !== undefined ? overrides.anthropic : config.aiEnabled ? new Anthropic({ apiKey: config.ANTHROPIC_API_KEY }) : null;
+  const mistral = overrides.mistral !== undefined ? overrides.mistral : config.aiEnabled ? new Mistral({ apiKey: config.MISTRAL_API_KEY, serverURL: config.MISTRAL_BASE_URL }) : null;
   const broadcasterClient =
     overrides.broadcaster ?? (config.BROADCAST_ENABLED ? new HttpBroadcasterClient(config.BROADCASTER_URL!, config.BROADCASTER_TOKEN!, overrides.fetch) : null);
   const broadcasts = broadcasterClient
@@ -113,7 +113,7 @@ export async function createDeps(config: AppConfig, database: Database, override
     now,
   });
   const manager = new RuntimeManager({
-    ctx: { db, config, anthropic, log: createLogger("runtime"), now, djCache },
+    ctx: { db, config, mistral, log: createLogger("runtime"), now, djCache },
     secrets,
     entitlements,
     audio,

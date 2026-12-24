@@ -1,8 +1,8 @@
 import type { VoiceSettings } from "@tik-live/shared";
 import type { Logger } from "../log";
-import { fishInput, fishLimiter, speakFish } from "../runtime/voice/fish";
+import { voxtralInput, voxtralLimiter, speakVoxtral } from "../runtime/voice/voxtral";
 import { speakPocket, type AudioClip } from "../runtime/voice/tts";
-import type { FishVoice } from "./fish-voices";
+import type { VoxtralVoice } from "./voxtral-voices";
 
 export type VoiceProvider = Exclude<VoiceSettings["provider"], "none">;
 
@@ -20,21 +20,21 @@ export interface PocketCatalogOptions {
   secret: string;
 }
 
-export interface FishCatalogOptions {
+export interface VoxtralCatalogOptions {
   apiKey: string;
   baseUrl: string;
   model: string;
-  voices: FishVoice[];
+  voices: VoxtralVoice[];
 }
 
 const CACHE_MS = 60 * 60 * 1000;
 const SAMPLE_TEXT = "Oi, pessoal! Bem-vindos à live. Hoje eu comando o show, então manda um oi no chat!";
 
 /**
- * The voices creators can pick from: the server's Fish Audio voices (a list
- * in configuration, ADR-0030), the ElevenLabs voices available to the
- * platform's account and the voices the Pocket TTS sidecar ships, the last
- * two fetched live (so voice ids never go stale) and cached. Fish comes first:
+ * The voices creators can pick from: the server's Voxtral TTS voices (a list
+ * in configuration), the ElevenLabs voices available to the platform's
+ * account and the voices the Pocket TTS sidecar ships, the last two fetched
+ * live (so voice ids never go stale) and cached. Voxtral comes first:
  * it is the default for new hosts.
  */
 export class VoiceCatalog {
@@ -49,7 +49,7 @@ export class VoiceCatalog {
     private readonly log: Logger,
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly pocket: PocketCatalogOptions | null = null,
-    private readonly fish: FishCatalogOptions | null = null,
+    private readonly voxtral: VoxtralCatalogOptions | null = null,
   ) {}
 
   get enabled(): boolean {
@@ -58,7 +58,7 @@ export class VoiceCatalog {
 
   get providers(): VoiceProvider[] {
     return [
-      ...(this.fish ? (["fish"] as const) : []),
+      ...(this.voxtral ? (["voxtral"] as const) : []),
       ...(this.apiKey ? (["elevenlabs"] as const) : []),
       ...(this.pocket ? (["pocket"] as const) : []),
     ];
@@ -66,20 +66,20 @@ export class VoiceCatalog {
 
   async list(): Promise<VoiceOption[]> {
     const [eleven, pocket] = await Promise.all([this.listElevenLabs(), this.listPocket()]);
-    return [...this.listFish(), ...eleven, ...pocket];
+    return [...this.listVoxtral(), ...eleven, ...pocket];
   }
 
-  /** Whether hosts on this server may use a Fish voice: only the configured ones. */
-  hasFishVoice(id: string): boolean {
-    return this.fish?.voices.some((voice) => voice.id === id) ?? false;
+  /** Whether hosts on this server may use a Voxtral voice: only the configured ones. */
+  hasVoxtralVoice(id: string): boolean {
+    return this.voxtral?.voices.some((voice) => voice.id === id) ?? false;
   }
 
-  /** A short spoken sample of a Fish voice, synthesized once per voice; null for a voice not on the list. */
-  async fishSample(voice: string): Promise<AudioClip | null> {
-    const fish = this.fish;
-    if (!fish || !this.hasFishVoice(voice)) return null;
-    return this.sample(`fish:${voice}`, () =>
-      fishLimiter.run(() => speakFish({ ...fish, voice, fetch: this.fetchImpl }, fishInput(SAMPLE_TEXT, "happy") as string)),
+  /** A short spoken sample of a Voxtral voice, synthesized once per voice; null for a voice not on the list. */
+  async voxtralSample(voice: string): Promise<AudioClip | null> {
+    const voxtral = this.voxtral;
+    if (!voxtral || !this.hasVoxtralVoice(voice)) return null;
+    return this.sample(`voxtral:${voice}`, () =>
+      voxtralLimiter.run(() => speakVoxtral({ ...voxtral, voice, fetch: this.fetchImpl }, voxtralInput(SAMPLE_TEXT, "happy") as string)),
     );
   }
 
@@ -101,12 +101,12 @@ export class VoiceCatalog {
     return sample;
   }
 
-  private listFish(): VoiceOption[] {
-    return (this.fish?.voices ?? []).map((voice) => ({
+  private listVoxtral(): VoiceOption[] {
+    return (this.voxtral?.voices ?? []).map((voice) => ({
       id: voice.id,
-      provider: "fish" as const,
+      provider: "voxtral" as const,
       name: voice.name,
-      previewUrl: `/api/voices/fish/${voice.id}/sample`,
+      previewUrl: `/api/voices/voxtral/${voice.id}/sample`,
       description: voice.description,
       tags: voice.tags,
     }));
@@ -171,12 +171,10 @@ export class VoiceCatalog {
           provider: "pocket" as const,
           name: id.charAt(0).toUpperCase() + id.slice(1),
           previewUrl: `/api/voices/pocket/${encodeURIComponent(id)}/sample`,
-          // Kyutai's Portuguese release: rafael is the one native speaker (services/tts/README.md).
           description: id === "rafael" ? "Falante nativo de português do Brasil" : "Fala português do Brasil com sotaque estrangeiro",
           tags: id === "rafael" ? ["Portuguese", "native"] : ["Portuguese"],
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
-      // A warming sidecar answers 503: don't cache an empty list for an hour.
       if (voices.length > 0) this.pocketCache = { at: Date.now(), voices };
       return voices;
     } catch (err) {

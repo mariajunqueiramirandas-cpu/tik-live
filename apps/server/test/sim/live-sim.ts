@@ -50,8 +50,8 @@ const ASSUMED = {
   charsPerToken: 3.3,
   /** How often the host leaves a thought open when the brief lets it. */
   keepsThread: 0.35,
-  model: "claude-haiku-5-5",
-  voice: "fish-audio/drama-3",
+  model: "mistral-5-nano",
+  voice: "voxtral-mini-tts-3-1",
 } as const;
 
 /** An answer to a message this old isn't a conversation anymore. */

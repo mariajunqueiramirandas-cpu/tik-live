@@ -288,7 +288,7 @@ function TimeZoneField({ name, value, onChange }: { name: string; value: string 
 }
 
 const PROVIDER_LABELS: Record<Exclude<VoiceSettings["provider"], "none">, string> = {
-  fish: "Voz Fish Audio",
+  voxtral: "Voz Voxtral (Mistral)",
   elevenlabs: "Voz ElevenLabs",
   pocket: "Voz em português",
 };
@@ -300,13 +300,13 @@ function VoiceTab({ voice, onChange }: { voice: VoiceSettings; onChange: (v: Voi
   if (!data?.enabled) {
     return (
       <Banner title="A voz não está configurada neste servidor">
-        Seu apresentador fala por legendas, com a boca se mexendo. Adicione uma chave do OpenRouter (vozes da Fish Audio), uma chave da ElevenLabs ou o servidor de voz próprio para dar voz a ele.
+        Seu apresentador fala por legendas, com a boca se mexendo. Adicione uma chave da Mistral (vozes Voxtral), uma chave da ElevenLabs ou o servidor de voz próprio para dar voz a ele.
       </Banner>
     );
   }
   const provider = voice.provider === "none" || data.providers.includes(voice.provider) ? voice.provider : (data.providers[0] ?? "none");
   const voices = data.voices.filter((v) => v.provider === provider);
-  const defaultId = provider === "fish" ? data.defaultFishVoiceId : provider === "pocket" ? data.defaultPocketVoiceId : data.defaultVoiceId;
+  const defaultId = provider === "voxtral" ? data.defaultVoxtralVoiceId : provider === "pocket" ? data.defaultPocketVoiceId : data.defaultVoiceId;
   // A voice saved for a provider this server doesn't have means nothing here.
   const voiceId = provider === voice.provider ? voice.voiceId : null;
   const selected = voices.find((v) => v.id === (voiceId ?? defaultId));
@@ -331,7 +331,7 @@ function VoiceTab({ voice, onChange }: { voice: VoiceSettings; onChange: (v: Voi
           { value: "none" as const, label: "Só legendas" },
         ]}
       />
-      {provider === "fish" && <p className={s.note}>Vozes brasileiras que mudam o jeito de falar com a emoção de cada fala: animada, rindo, triste, sem graça.</p>}
+      {provider === "voxtral" && <p className={s.note}>Vozes brasileiras que mudam o jeito de falar com a emoção de cada fala: animada, rindo, triste, sem graça.</p>}
       {provider === "pocket" && <p className={s.note}>Esta voz só fala português do Brasil, então o apresentador sempre fala em português, mesmo com espectadores que escrevem em outra língua.</p>}
       {provider !== "none" &&
         (data.canChoose ? (

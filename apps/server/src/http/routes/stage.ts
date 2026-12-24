@@ -38,7 +38,8 @@ export function stageApiRoutes(deps: AppDeps) {
       const range = parseRange(c.req.header("range"), size);
       if (range === "invalid") return c.body(null, 416, { ...headers, "content-range": `bytes */${size}` });
       if (!range) return new Response(file, { status: 200, headers: { ...headers, "content-length": String(size) } });
-      return new Response(file.slice(range.start, range.end + 1), {
+      const data = await file.slice(range.start, range.end + 1).arrayBuffer();
+      return new Response(data, {
         status: 206,
         headers: { ...headers, "content-length": String(range.end - range.start + 1), "content-range": `bytes ${range.start}-${range.end}/${size}` },
       });

@@ -10,7 +10,7 @@ export function clip(text: string, max: number): string {
 
 /**
  * `text` with every unpaired surrogate replaced by U+FFFD. JSON.stringify
- * writes a lone surrogate as `\ud83d`, which strict JSON parsers (the Claude
+ * writes a lone surrogate as `\ud83d`, which strict JSON parsers (the Mistral
  * API's among them) refuse: "unexpected end of hex escape".
  */
 export function wellFormed(text: string): string {

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { DEFAULT_FISH_VOICE, FISH_VOICE_ID, FISH_VOICES, parseFishVoices, type FishVoice } from "./voices/fish-voices";
+import { DEFAULT_VOXTRAL_VOICE, VOXTRAL_VOICE_ID, VOXTRAL_VOICES, parseVoxtralVoices, type VoxtralVoice } from "./voices/voxtral-voices";
 
 const bool = z
   .enum(["true", "false", "1", "0", "yes", "no", "on", "off"])
@@ -34,16 +34,13 @@ const envSchema = z.object({
   WORKOS_CLIENT_ID: z.string().optional(),
   WORKOS_COOKIE_PASSWORD: z.string().min(32).optional(),
 
-  ANTHROPIC_API_KEY: z.string().optional(),
+  /** Mistral API key: hosts, moderator, chronicler and game writer run on Mistral 5 Nano. */
+  MISTRAL_API_KEY: z.string().optional(),
+  /** Mistral API root; point it at a proxy or a test server. */
+  MISTRAL_BASE_URL: z.string().url().default("https://api.mistral.ai"),
   /** Deployment override for every plan's host model (ADR-0012); unset = each plan's own. */
   HOST_MODEL: z.string().optional(),
   HOST_EFFORT: z.enum(["low", "medium", "high"]).default("low"),
-  /**
-   * "adaptive" lets the host's model think when a turn needs it; "off" skips
-   * thinking for a faster first word, on models that allow it (Claude Haiku
-   * 5.5 at low to high effort). Others keep adaptive thinking.
-   */
-  HOST_THINKING: z.enum(["adaptive", "off"]).default("adaptive"),
   /**
    * How far behind real time viewers watch the stream (TikTok LIVE is
    * usually a few seconds). Game rounds keep taking answers this long after
@@ -62,18 +59,14 @@ const envSchema = z.object({
   ELEVENLABS_MODEL: z.string().default("eleven_flash_v2_5"),
   DEFAULT_VOICE_ID: z.string().optional(),
 
-  /** Fish Audio voices through OpenRouter (ADR-0030): on with a key, and then new hosts' default voice. */
-  OPENROUTER_API_KEY: z.string().optional(),
-  /** OpenRouter's API root; point it at a proxy or a test server. */
-  OPENROUTER_BASE_URL: z.string().url().default("https://openrouter.ai/api/v1"),
-  /** The Fish Audio model on OpenRouter. Drama 3 acts each line's emotion. */
-  FISH_TTS_MODEL: z.string().min(1).max(100).default("fish-audio/drama-3"),
-  /** The voice for plans without voice choice, and the dashboard's "Voz padrão": a Fish Audio voice id. */
-  FISH_TTS_VOICE: z.string().regex(FISH_VOICE_ID, "must be a Fish Audio voice id (32 hex characters)").default(DEFAULT_FISH_VOICE),
+  /** Voxtral TTS voices through the Mistral API: on with MISTRAL_API_KEY, and then new hosts' default voice. */
+  VOXTRAL_TTS_MODEL: z.string().min(1).max(100).default("voxtral-mini-tts-3-1"),
+  /** The voice for plans without voice choice, and the dashboard's "Voz padrão": a Voxtral voice id. */
+  VOXTRAL_TTS_VOICE: z.string().regex(VOXTRAL_VOICE_ID, "must be a Voxtral voice id (letters, digits, _ and -)").default(DEFAULT_VOXTRAL_VOICE),
   /** Replaces the built-in voices: comma-separated id=Name pairs, for voices you have the rights to. */
-  FISH_TTS_VOICES: z.string().optional(),
-  /** Concurrent requests to OpenRouter's speech API from this process. */
-  FISH_TTS_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(8),
+  VOXTRAL_TTS_VOICES: z.string().optional(),
+  /** Concurrent requests to Mistral's speech API from this process. */
+  VOXTRAL_TTS_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(8),
 
   /** Self-hosted Pocket TTS (services/tts, ADR-0021). On when both are set. */
   POCKET_TTS_URL: z.string().url().optional(),
@@ -134,11 +127,11 @@ export interface AppConfig extends Env {
   aiEnabled: boolean;
   ttsEnabled: boolean;
   pocketEnabled: boolean;
-  fishEnabled: boolean;
-  /** The Fish voices hosts may use: FISH_TTS_VOICES, or the built-in list. */
-  fishVoices: FishVoice[];
+  voxtralEnabled: boolean;
+  /** The Voxtral voices hosts may use: VOXTRAL_TTS_VOICES, or the built-in list. */
+  voxtralVoices: VoxtralVoice[];
   /** The voice providers this server has, the default (for new hosts) first. */
-  voiceProviders: Array<"fish" | "elevenlabs" | "pocket">;
+  voiceProviders: Array<"voxtral" | "elevenlabs" | "pocket">;
 }
 
 export class ConfigError extends Error {}
@@ -180,19 +173,19 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   if (env.POCKET_TTS_SECRET && !env.POCKET_TTS_URL) {
     throw new ConfigError("POCKET_TTS_SECRET requires POCKET_TTS_URL (the tts service, e.g. http://localhost:8793)");
   }
-  const fishVoices = env.FISH_TTS_VOICES ? parseFishVoices(env.FISH_TTS_VOICES) : FISH_VOICES;
-  if (typeof fishVoices === "string") throw new ConfigError(`FISH_TTS_VOICES ${fishVoices}`);
-  if (!fishVoices.some((voice) => voice.id === env.FISH_TTS_VOICE)) {
-    throw new ConfigError(`FISH_TTS_VOICE ${env.FISH_TTS_VOICE} isn't one of the voices: add it to FISH_TTS_VOICES as id=Name`);
+  const voxtralVoices = env.VOXTRAL_TTS_VOICES ? parseVoxtralVoices(env.VOXTRAL_TTS_VOICES) : VOXTRAL_VOICES;
+  if (typeof voxtralVoices === "string") throw new ConfigError(`VOXTRAL_TTS_VOICES ${voxtralVoices}`);
+  if (!voxtralVoices.some((voice) => voice.id === env.VOXTRAL_TTS_VOICE)) {
+    throw new ConfigError(`VOXTRAL_TTS_VOICE ${env.VOXTRAL_TTS_VOICE} isn't one of the voices: add it to VOXTRAL_TTS_VOICES as id=Name`);
   }
   if (env.BROADCAST_ENABLED && !(env.BROADCASTER_URL && env.BROADCASTER_TOKEN)) {
     throw new ConfigError("BROADCAST_ENABLED requires BROADCASTER_URL and BROADCASTER_TOKEN");
   }
 
   const pocketEnabled = Boolean(env.POCKET_TTS_URL && env.POCKET_TTS_SECRET);
-  const fishEnabled = Boolean(env.OPENROUTER_API_KEY);
+  const voxtralEnabled = Boolean(env.MISTRAL_API_KEY);
   const voiceProviders = [
-    ...(fishEnabled ? (["fish"] as const) : []),
+    ...(voxtralEnabled ? (["voxtral"] as const) : []),
     ...(env.ELEVENLABS_API_KEY ? (["elevenlabs"] as const) : []),
     ...(pocketEnabled ? (["pocket"] as const) : []),
   ];
@@ -201,11 +194,11 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     isProduction,
     publicOrigin: new URL(env.PUBLIC_URL).origin,
     billingEnabled: Boolean(env.MP_ACCESS_TOKEN),
-    aiEnabled: Boolean(env.ANTHROPIC_API_KEY),
+    aiEnabled: Boolean(env.MISTRAL_API_KEY),
     ttsEnabled: voiceProviders.length > 0,
     pocketEnabled,
-    fishEnabled,
-    fishVoices,
+    voxtralEnabled,
+    voxtralVoices,
     voiceProviders,
   };
 }

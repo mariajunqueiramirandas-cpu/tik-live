@@ -8,7 +8,7 @@ import { createDeps } from "./deps";
 import { configureLogging, createLogger } from "./log";
 import { lagMonitor } from "./http/lag";
 import { RetentionJob } from "./runtime/retention";
-import { fishLimiter } from "./runtime/voice/fish";
+import { voxtralLimiter } from "./runtime/voice/voxtral";
 import { elevenLabsLimiter, pocketLimiter } from "./runtime/voice/tts";
 
 const log = createLogger("main");
@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   configureLogging({ level: config.LOG_LEVEL, format: config.isProduction ? "json" : "pretty" });
   elevenLabsLimiter.limit = config.ELEVENLABS_MAX_CONCURRENCY;
   pocketLimiter.limit = config.POCKET_TTS_MAX_CONCURRENCY;
-  fishLimiter.limit = config.FISH_TTS_MAX_CONCURRENCY;
+  voxtralLimiter.limit = config.VOXTRAL_TTS_MAX_CONCURRENCY;
 
   const database = await openDatabase(config.DATABASE_URL, MIGRATIONS);
   await database.migrate();
@@ -35,7 +35,7 @@ async function main(): Promise<void> {
     websocket: { ...websocket, idleTimeout: 120, sendPings: true, maxPayloadLength: 64 * 1024 },
   });
   log.info(`listening on http://${server.hostname}:${server.port} (public URL ${config.PUBLIC_URL}, auth ${config.AUTH_MODE})`);
-  if (!config.aiEnabled) log.warn("ANTHROPIC_API_KEY is not set: hosts use the offline scripted brain");
+  if (!config.aiEnabled) log.warn("MISTRAL_API_KEY is not set: hosts use the offline scripted brain");
   if (config.AUTH_MODE === "dev") log.warn("AUTH_MODE=dev: there is no sign-in (ADR-0018)");
 
   await deps.manager.boot();
