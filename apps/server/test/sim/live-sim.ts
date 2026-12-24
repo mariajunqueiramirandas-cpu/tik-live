@@ -1,0 +1,428 @@
+/**
+ * A LIVE on a virtual clock (ADR-0051): the real director, triage, turn
+ * engine, speech pipeline and games, with a stand-in for the model, the
+ * voice, the moderator and the audience. It answers the questions unit tests
+ * can't: how old is what the host answers, how many people get an answer, how
+ * many lines air after their moment, and what an hour costs.
+ *
+ *   bun apps/server/test/sim/live-sim.ts [--minutes 120] [--seeds 1,2] [--scene calm,medium,full] [--gifts first,balanced] [--json]
+ *
+ * The audience is the same for the same scene and seed whatever the host does,
+ * so two versions of the code can be compared: copy this file into a checkout
+ * of the other one. It measures behavior, not wit: the stand-in model obeys
+ * the brief's length and says nothing in particular. Latencies and tokens
+ * per character are assumptions (see ASSUMED), so read its costs as estimates.
+ */
+import { estimateCostUsd, estimateTtsCostUsd, type LiveEvent, PRESETS, seededRandom, type Viewer } from "@tik-live/shared";
+import type { Chronicler } from "../../src/runtime/brain/chronicle";
+import { Director, type StageNotifier } from "../../src/runtime/brain/director";
+import type { HostActions, HostBrain } from "../../src/runtime/brain/host";
+import { ViewerMemory } from "../../src/runtime/brain/memory";
+import { PLAY_MUSIC_TOOL } from "../../src/runtime/brain/music-tool";
+import { buildSystemPrompt, type TurnRequest } from "../../src/runtime/brain/prompt";
+import type { Utterance } from "../../src/runtime/brain/sentences";
+import { Triage } from "../../src/runtime/brain/triage";
+import { GameMaster } from "../../src/runtime/games/master";
+import { LoopRanking } from "../../src/runtime/games/ranking";
+import { moderationPolicy, SafetyGate } from "../../src/runtime/safety/gate";
+import { SpeechPipeline } from "../../src/runtime/voice/pipeline";
+
+/** Events a minute, and how many people are watching. */
+export const SCENES = {
+  calm: { chat: 4, gift: 0.3, like: 6, follow: 0.3, join: 2, viewers: 8 },
+  medium: { chat: 15, gift: 2, like: 20, follow: 1, join: 5, viewers: 40 },
+  full: { chat: 40, gift: 8, like: 60, follow: 3, join: 15, viewers: 200 },
+} as const;
+export type Scene = keyof typeof SCENES;
+
+const ASSUMED = {
+  /** The model: to its first word, then a sentence at a time. */
+  firstWordMs: 1_300,
+  sentenceMs: 350,
+  /** The voice's first audio (ADR-0030), and how fast it talks. */
+  voiceMs: 1_170,
+  charsPerSecond: 15,
+  moderationMs: 600,
+  chroniclerMs: 3_000,
+  /** Between two sentences on stage. */
+  breathMs: 250,
+  charsPerToken: 3.3,
+  /** How often the host leaves a thought open when the brief lets it. */
+  keepsThread: 0.35,
+  model: "claude-haiku-5-5",
+  voice: "fish-audio/drama-3",
+} as const;
+
+/** An answer to a message this old isn't a conversation anymore. */
+const OLD_ANSWER_MS = 20_000;
+const SAFETY = { blocklist: [], strictness: "standard" as const, avoidTopics: [] };
+
+const QUESTIONS = ["qual seu time", "você sonha?", "o que acha de pizza doce", "quantos anos você tem", "conta uma piada"];
+const REMARKS = ["cheguei agora", "essa live é boa", "to comendo miojo", "bora galera animar", "que calor hoje", "A", "B", "42", "kkkk"];
+/** Name, diamonds, and the share of gifts up to this one: mostly roses, now and then something big. */
+const GIFTS: ReadonlyArray<[string, number, number]> = [["Rosa", 1, 0.55], ["Coração", 5, 0.75], ["Rosquinha", 30, 0.9], ["Chapéu", 99, 0.985], ["Galáxia", 1_000, 1]];
+const WORDS = "agora chat vamos brincar demais porque hoje a live promete muita risada com todo mundo junto aqui mandando mensagem boa sempre sorrindo pulando cantando olhando falando".split(" ");
+
+export interface SimOptions {
+  scene: Scene;
+  seed?: number;
+  minutes?: number;
+  giftsFirst?: boolean;
+}
+
+export interface SimResult {
+  /** Messages viewers sent, and the share the host answered out loud. */
+  messages: number;
+  answeredPct: number;
+  /** Age of a message when the line answering it starts, in seconds. */
+  answerAge: { p50: number; p90: number };
+  /** Share of answers to messages over 20 s old. */
+  oldAnswersPct: number;
+  gifts: number;
+  thankedPct: number;
+  thanksAge: { p50: number; p90: number };
+  /** From the moment the host decided what to say to the moment a line of it airs: how stale its view of the room is. */
+  lineAge: { p50: number; p90: number };
+  /** Challenges, raffles and picks told to the room, and how many of those were already over. */
+  announced: number;
+  announcedLate: number;
+  /** Share of the show the host is talking, and what it talks about. */
+  talkingPct: number;
+  talkPct: Record<string, number>;
+  perHour: { turns: number; linesWritten: number; linesAired: number; tokensIn: number; tokensCached: number; tokensOut: number; costUsd: number; hostUsd: number; voiceUsd: number; moderationUsd: number; chroniclerUsd: number };
+}
+
+interface Turn {
+  id: string;
+  at: number;
+  request: TurnRequest;
+  /** Which sentence covers each event. */
+  covers: Map<number, LiveEvent[]>;
+  announces: boolean;
+}
+
+export async function simulate(options: SimOptions): Promise<SimResult> {
+  const scene = SCENES[options.scene];
+  const seed = options.seed ?? 1;
+  const totalMs = (options.minutes ?? 120) * 60_000;
+  // Apart, so the audience never depends on what the host does.
+  const audience = seededRandom(seed);
+  const hostRandom = seededRandom(seed + 1_000);
+  const showRandom = seededRandom(seed + 2_000);
+  const pick = <T>(items: readonly T[], random: () => number): T => items[Math.floor(random() * items.length)] as T;
+
+  const start = 1_800_000_000_000;
+  let t = start;
+  const now = () => t;
+  let timers: Array<{ at: number; done: () => void }> = [];
+  const sleep = (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      timers.push({ at: t + ms, done: resolve });
+      signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
+  const settle = async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  const cost = { host: 0, voice: 0, moderation: 0, chronicler: 0 };
+  const tokens = { in: 0, cached: 0, out: 0 };
+  const inTokens = (chars: number) => Math.round(chars / ASSUMED.charsPerToken);
+  const meter = (who: "host" | "moderation" | "chronicler", chars: { fresh: number; read: number; write: number; out: number }) => {
+    const usage = { inputTokens: inTokens(chars.fresh), cacheReadTokens: inTokens(chars.read), cacheWriteTokens: inTokens(chars.write), outputTokens: inTokens(chars.out) };
+    cost[who] += estimateCostUsd(ASSUMED.model, usage);
+    tokens.in += usage.inputTokens + usage.cacheWriteTokens;
+    tokens.cached += usage.cacheReadTokens;
+    tokens.out += usage.outputTokens;
+  };
+
+  const persona = { ...(PRESETS[0] as (typeof PRESETS)[number]).persona, autoShow: true };
+  const prefix = buildSystemPrompt(persona, SAFETY).length + JSON.stringify(PLAY_MUSIC_TOOL).length;
+  const policy = moderationPolicy(SAFETY).length;
+
+  // ---- the stand-ins --------------------------------------------------------------
+
+  const turns = new Map<string, Turn>();
+  let turnId = "";
+  let linesWritten = 0;
+  let line = 0;
+  const sentence = (chars: number) => {
+    let text = `Fala ${++line}`;
+    while (text.length < chars) text += ` ${pick(WORDS, hostRandom)}${hostRandom() < 0.3 ? line : ""}`;
+    return `${text}.`;
+  };
+  /** Conversations already in the prompt cache, newest last. */
+  let cached: string[] = [];
+  const host: HostBrain = {
+    name: "sim",
+    reconfigure: () => {},
+    async *generate(request: TurnRequest, signal: AbortSignal, actions: HostActions = {}): AsyncGenerator<Utterance> {
+      const { context } = request;
+      const chat = request.items.filter((item) => item.event.kind === "chat" || item.event.kind === "question");
+      const support = request.items.filter((item) => !chat.includes(item));
+      const count = sentences(context.brief);
+      // The thank-yous share the first sentence, then each message gets the next one (the last takes whoever is left).
+      const covers = new Map<number, LiveEvent[]>();
+      const cover = (index: number, events: LiveEvent[]) => covers.set(Math.min(index, count - 1), [...(covers.get(Math.min(index, count - 1)) ?? []), ...events]);
+      for (const item of support) cover(0, item.events);
+      chat.forEach((item, i) => cover(i + (support.length ? 1 : 0), item.events));
+      turns.set(turnId, { id: turnId, at: t, request, covers, announces: /^(Like challenge|Comment rush|Free raffle), on screen now/.test(request.note ?? "") });
+
+      const conversation = context.head + context.history.map((turn) => turn.room + turn.brief + turn.reply).join("") + context.room;
+      const hit = cached.reduce((most, text) => (conversation.startsWith(text) ? Math.max(most, text.length) : most), 0);
+      cached = [...cached.slice(-4), conversation];
+      let written = 0;
+      try {
+        await sleep(ASSUMED.firstWordMs, signal);
+        for (let i = 0; i < count; i++) {
+          await sleep(ASSUMED.sentenceMs, signal);
+          if (signal.aborted) return;
+          const text = sentence(i ? 60 : 45);
+          linesWritten += 1;
+          written += text.length + 8;
+          yield { text, emotion: "neutral" };
+        }
+        // On versions of the host without [more], nothing reads this.
+        const more = (actions as { keepThread?: () => void }).keepThread;
+        if (/\[more\]/.test(context.brief) && hostRandom() < ASSUMED.keepsThread) more?.();
+      } finally {
+        meter("host", { fresh: context.brief.length, read: prefix + hit, write: conversation.length - hit, out: written });
+      }
+    },
+  };
+  const chronicler: Chronicler = {
+    async update(previous, exchanges) {
+      const read = previous.length + exchanges.reduce((sum, turn) => sum + turn.room.length + turn.brief.length + turn.reply.length, 0);
+      meter("chronicler", { fresh: read + 3_000, read: 0, write: 0, out: 1_300 });
+      await sleep(ASSUMED.chroniclerMs);
+      return { summary: `${"O que rolou na live até agora, em poucas linhas. ".repeat(20)}${exchanges.length}`, notes: [], ideas: [`uma piada que ficou no ar, número ${t % 9_973}`] };
+    },
+  };
+  const gate = new SafetyGate({
+    blocklist: [],
+    moderator: {
+      model: ASSUMED.model,
+      async review(text: string, context?: string) {
+        meter("moderation", { fresh: text.length + (context?.length ?? 0), read: policy, write: 0, out: 40 });
+        await sleep(ASSUMED.moderationMs);
+        return { safe: true };
+      },
+    } as unknown as NonNullable<ConstructorParameters<typeof SafetyGate>[0]["moderator"]>,
+  });
+
+  // ---- what airs ------------------------------------------------------------------
+
+  const messageAt = new Map<LiveEvent, number>();
+  const giftAt = new Map<LiveEvent, number>();
+  const answered = new Map<LiveEvent, number>();
+  const thanked = new Map<LiveEvent, number>();
+  const lineAges: number[] = [];
+  const airtime: Record<string, number> = {};
+  const announced = new Set<string>();
+  let announcedLate = 0;
+  let challengeUp = false;
+  const spoken = new Map<string, number>();
+  /** Which sentence of its turn a line is: lines can be dropped, so counting what aired isn't enough. */
+  const indexOf = new Map<string, number>();
+
+  const stage: StageNotifier = {
+    alert: () => {},
+    segment: () => {},
+    stats: () => {},
+    challenge: (challenge) => (challengeUp = challenge !== null && challenge.result === null),
+  };
+  const speech = new SpeechPipeline(
+    {
+      name: "sim",
+      async synthesize(text: string, _emotion: unknown, signal?: AbortSignal) {
+        await sleep(ASSUMED.voiceMs, signal);
+        cost.voice += estimateTtsCostUsd(ASSUMED.voice, Buffer.byteLength(text));
+        return { mime: "audio/mpeg", data: Buffer.alloc(0), durationMs: Math.max(1_200, (text.length / ASSUMED.charsPerSecond) * 1_000) };
+      },
+    } as unknown as ConstructorParameters<typeof SpeechPipeline>[0],
+    gate,
+    {
+      async play(cue, signal) {
+        const turn = cue.meta && turns.get(cue.meta.turnId);
+        if (turn && cue.meta) {
+          const index = indexOf.get(cue.text) ?? 0;
+          for (const event of turn.covers.get(index) ?? []) {
+            const into = event.kind === "gift" ? thanked : answered;
+            if ((messageAt.has(event) || giftAt.has(event)) && !into.has(event)) into.set(event, t - event.at);
+          }
+          lineAges.push(t - turn.at);
+          airtime[cue.meta.turnKind] = (airtime[cue.meta.turnKind] ?? 0) + cue.durationMs;
+          if (turn.announces && !announced.has(turn.id)) {
+            announced.add(turn.id);
+            if (!challengeUp) announcedLate += 1;
+          }
+        }
+        await sleep(cue.durationMs + ASSUMED.breathMs, signal);
+      },
+      interrupt: () => {},
+    },
+    { onSpoken: (cue) => director.noteSpoken(cue.text, cue.meta) },
+    now,
+  );
+  const enqueue = speech.enqueue.bind(speech);
+  speech.enqueue = (utterance, extra) => {
+    const id = extra?.meta?.turnId ?? "";
+    indexOf.set(utterance.text, spoken.get(id) ?? 0);
+    spoken.set(id, (spoken.get(id) ?? 0) + 1);
+    return enqueue(utterance, extra);
+  };
+
+  // ---- the show -------------------------------------------------------------------
+
+  const memory = new ViewerMemory({ now });
+  const triage = new Triage({ blocklist: [], hostName: persona.name, memory, now });
+  // What games put on stage doesn't matter here.
+  const gameStage = new Proxy({}, { get: () => () => undefined }) as ConstructorParameters<typeof GameMaster>[0]["stage"];
+  const ranking = new LoopRanking({ stage: gameStage, sounds: () => false, now });
+  const games = new GameMaster({
+    writer: null,
+    gate,
+    stage: gameStage,
+    blocklist: () => [],
+    language: () => "pt-BR",
+    sounds: () => false,
+    ranking,
+    streamDelayMs: 5_000,
+    now,
+    random: showRandom,
+  });
+  const settings = {
+    persona,
+    host,
+    triage,
+    memory,
+    speech,
+    stage,
+    chronicler,
+    games,
+    ranking,
+    deadAirMs: 7_000,
+    streamDelayMs: 5_000,
+    showSeed: seed,
+    random: showRandom,
+    now,
+    actions: { playMusic: () => {} },
+    giftsFirst: () => options.giftsFirst ?? true,
+    hooks: { onTurn: (turn: { id: string }) => (turnId = turn.id) },
+  };
+  const director: Director = new Director(settings);
+  director.handleEvent({ kind: "viewers", at: t, count: scene.viewers });
+  director.resetSession();
+
+  const viewer = (): Viewer => {
+    const id = Math.floor(audience() * scene.viewers * 1.5);
+    return { id: `v${id}`, handle: `user${id}`, nickname: `Pessoa${id}` };
+  };
+  const STEP_MS = 100;
+  const happens = (perMinute: number) => audience() < (perMinute * STEP_MS) / 60_000;
+  let likes = 0;
+  while (t - start < totalMs) {
+    t += STEP_MS;
+    const due = timers.filter((timer) => timer.at <= t).sort((a, b) => a.at - b.at);
+    if (due.length) {
+      timers = timers.filter((timer) => timer.at > t);
+      for (const timer of due) timer.done();
+      await settle();
+    }
+    if (happens(scene.chat)) {
+      const text = audience() < 0.4 ? `${pick(QUESTIONS, audience)} ${Math.floor(audience() * 10_000)}` : pick(REMARKS, audience);
+      const event: LiveEvent = { kind: "chat", at: t, viewer: viewer(), text };
+      messageAt.set(event, t);
+      director.handleEvent(event);
+    }
+    if (happens(scene.gift)) {
+      const roll = audience();
+      const [giftName, diamonds] = GIFTS.find(([, , upTo]) => roll < upTo) as (typeof GIFTS)[number];
+      const event: LiveEvent = { kind: "gift", at: t, viewer: viewer(), giftName, count: 1, diamonds };
+      giftAt.set(event, t);
+      director.handleEvent(event);
+    }
+    if (happens(scene.like)) director.handleEvent({ kind: "like", at: t, viewer: viewer(), count: 8, total: (likes += 8) });
+    if (happens(scene.follow)) director.handleEvent({ kind: "follow", at: t, viewer: viewer() });
+    if (happens(scene.join)) director.handleEvent({ kind: "join", at: t, viewer: viewer() });
+    if ((t - start) % 200 === 0) {
+      void director.tick();
+      await settle();
+    }
+  }
+  director.stop();
+
+  const hours = totalMs / 3_600_000;
+  const ages = [...answered.values()];
+  const talked = Object.values(airtime).reduce((sum, ms) => sum + ms, 0);
+  const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1_000) / 10 : 0);
+  const seconds = (values: number[]) => ({ p50: quantile(values, 0.5), p90: quantile(values, 0.9) });
+  const perHour = (value: number) => Math.round(value / hours);
+  const usd = (value: number) => Math.round((value / hours) * 1_000) / 1_000;
+  return {
+    messages: messageAt.size,
+    answeredPct: pct(answered.size, messageAt.size),
+    answerAge: seconds(ages),
+    oldAnswersPct: pct(ages.filter((age) => age > OLD_ANSWER_MS).length, ages.length),
+    gifts: giftAt.size,
+    thankedPct: pct(thanked.size, giftAt.size),
+    thanksAge: seconds([...thanked.values()]),
+    lineAge: seconds(lineAges),
+    announced: announced.size,
+    announcedLate,
+    talkingPct: pct(talked, totalMs),
+    talkPct: Object.fromEntries(Object.entries(airtime).sort(([, a], [, b]) => b - a).map(([kind, ms]) => [kind, pct(ms, talked)])),
+    perHour: {
+      turns: perHour(turns.size),
+      linesWritten: perHour(linesWritten),
+      linesAired: perHour(lineAges.length),
+      tokensIn: perHour(tokens.in),
+      tokensCached: perHour(tokens.cached),
+      tokensOut: perHour(tokens.out),
+      costUsd: usd(cost.host + cost.voice + cost.moderation + cost.chronicler),
+      hostUsd: usd(cost.host),
+      voiceUsd: usd(cost.voice),
+      moderationUsd: usd(cost.moderation),
+      chroniclerUsd: usd(cost.chronicler),
+    },
+  };
+}
+
+/** How many sentences the brief asks for, at most. */
+function sentences(brief: string): number {
+  const most = /Length: (?:1 to (\d+)|1 or (\d+)|(\d+)) short sentence/.exec(brief);
+  return Number(most?.[1] ?? most?.[2] ?? most?.[3] ?? 3);
+}
+
+function quantile(values: number[], q: number): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return Math.round((sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] as number) / 100) / 10;
+}
+
+if (import.meta.main) {
+  const arg = (name: string, fallback: string) => {
+    const at = process.argv.indexOf(`--${name}`);
+    return at > 0 ? (process.argv[at + 1] ?? fallback) : fallback;
+  };
+  const minutes = Number(arg("minutes", "120"));
+  for (const scene of arg("scene", "calm,medium,full").split(",") as Scene[]) {
+    for (const gifts of arg("gifts", "first").split(",")) {
+      for (const seed of arg("seeds", "1,2").split(",").map(Number)) {
+        const result = await simulate({ scene, seed, minutes, giftsFirst: gifts === "first" });
+        if (process.argv.includes("--json")) {
+          console.log(JSON.stringify({ scene, floor: gifts, seed, minutes, ...result }));
+          continue;
+        }
+        const { perHour } = result;
+        console.log(`\n${scene}, gifts ${gifts}, seed ${seed}, ${minutes} min`);
+        console.log(`  answered ${result.answeredPct}% of ${result.messages} messages, ${result.answerAge.p50} s old (p90 ${result.answerAge.p90} s), ${result.oldAnswersPct}% over 20 s`);
+        console.log(`  thanked ${result.thankedPct}% of ${result.gifts} gifts after ${result.thanksAge.p50} s (p90 ${result.thanksAge.p90} s)`);
+        console.log(`  lines air ${result.lineAge.p50} s after they were decided (p90 ${result.lineAge.p90} s); ${result.announcedLate} of ${result.announced} announcements were already over`);
+        console.log(`  talking ${result.talkingPct}% of the time: ${Object.entries(result.talkPct).map(([kind, share]) => `${kind} ${share}%`).join(", ")}`);
+        console.log(`  an hour: ${perHour.turns} turns, ${perHour.linesAired} of ${perHour.linesWritten} lines aired, US$ ${perHour.costUsd} (host ${perHour.hostUsd}, voice ${perHour.voiceUsd}, moderation ${perHour.moderationUsd}, chronicler ${perHour.chroniclerUsd}), tokens ${perHour.tokensIn} in, ${perHour.tokensCached} cached, ${perHour.tokensOut} out`);
+      }
+    }
+  }
+  process.exit(0);
+}
