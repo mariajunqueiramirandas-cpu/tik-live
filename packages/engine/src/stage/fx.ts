@@ -516,10 +516,10 @@ export class FxLayer {
       ctx.fill();
       ctx.textAlign = "center";
       ctx.fillStyle = hot === RED ? WHITE : BLACK;
-      ctx.font = slim(26);
-      ctx.fillText("COMBO", width / 2, height / 2 - 12);
-      ctx.font = fat(46);
-      ctx.fillText(count, width / 2, height / 2 + 32);
+      ctx.font = slim(36);
+      ctx.fillText("COMBO", width / 2, height / 2 - 8);
+      ctx.font = fat(50);
+      ctx.fillText(count, width / 2, height / 2 + 38);
     });
   }
 
@@ -558,23 +558,23 @@ export class FxLayer {
   /** The chip, sized for `room` (stage px between the AI badge and the right column). */
   private paintChip(scale: number, room = this.chipRoom || CHIP_RIGHT - 320): void {
     this.chipRoom = room;
-    const font = slim(26);
-    const creditFont = slim(17);
+    const font = slim(36);
+    const creditFont = slim(26);
     const textRoom = Math.max(120, room - 76);
     const text = fit(this.chipTitle, font, textRoom);
     const credit = this.chipCredit ? fit(this.chipCredit, creditFont, textRoom) : "";
     // A credited track (the DJ's) gets a second line: the license asks for it on screen.
     const width = Math.max(measureWith(font)(text), credit ? measureWith(creditFont)(credit) : 0) + 72;
-    const height = credit ? 58 : 42;
+    const height = credit ? 74 : 54;
     paintPanel(this.chip, width, height, scale, (ctx) => {
       paper(ctx, 0, 0, width, height, BLACK, { seed: 302, flat: true, lift: 3 });
       ctx.font = font;
       ctx.fillStyle = WHITE;
-      ctx.fillText(text, 58, credit ? 28 : 31);
+      ctx.fillText(text, 58, credit ? 37 : 42);
       if (credit) {
         ctx.font = creditFont;
         ctx.fillStyle = "#C9C2B6";
-        ctx.fillText(credit, 58, 49);
+        ctx.fillText(credit, 58, 65);
       }
     });
   }
@@ -583,4 +583,4 @@ export class FxLayer {
 const EQ: Rgba = rgba(YELLOW);
 /** The chip ends at the safe frame's right edge, centered on the AI badge's row. */
 const CHIP_RIGHT = HUD.right;
-const BADGE_H = 42;
+const BADGE_H = 50;

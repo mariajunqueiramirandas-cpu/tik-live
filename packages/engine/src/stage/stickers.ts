@@ -33,10 +33,10 @@ export interface Rarity {
 }
 
 export const RARITIES: readonly Rarity[] = [
-  { label: "FIGURINHA", hold: 1.3, width: 380, wall: 168, stays: 120, foil: 0 },
-  { label: "BRILHANTE", hold: 2, width: 520, wall: 190, stays: 300, foil: 1 },
-  { label: "HOLOGRÁFICA", hold: 3, width: 720, wall: 216, stays: 720, foil: 2 },
-  { label: "LENDÁRIA", hold: 4.6, width: 900, wall: 246, stays: 1800, foil: 3 },
+  { label: "FIGURINHA", hold: 1.3, width: 400, wall: 214, stays: 120, foil: 0 },
+  { label: "BRILHANTE", hold: 2, width: 520, wall: 226, stays: 300, foil: 1 },
+  { label: "HOLOGRÁFICA", hold: 3, width: 720, wall: 242, stays: 720, foil: 2 },
+  { label: "LENDÁRIA", hold: 4.6, width: 900, wall: 262, stays: 1800, foil: 3 },
   { label: "SUPREMA", hold: 5.4, width: 960, wall: 290, stays: 3600, foil: 4 },
 ];
 
@@ -46,7 +46,8 @@ const ASPECT = 0.74;
 /** The sticker's own drawing size. */
 const ART_W = 720;
 const ART_H = ART_W * ASPECT;
-const WALL_SLOTS = 6;
+/** Four at a size where the names still read on a phone, rather than six that don't. */
+const WALL_SLOTS = 4;
 const WALL_BOTTOM = 1306;
 const WALL_LEFT = 48;
 const WALL_RIGHT = 1032;
@@ -516,7 +517,7 @@ export class Stickers {
     const border = 22;
     // Printed no bigger than it's ever shown.
     const scale = Math.min(this.scale, (this.scale * (rarity.width * 1.05)) / ART_W);
-    const nameH = 118;
+    const nameH = 150;
     const inner = { x: pad + border, y: pad + border, w: w - border * 2, h: h - border * 2 };
     const picture = inner.h - nameH;
     const foil = rarity.foil > 0;

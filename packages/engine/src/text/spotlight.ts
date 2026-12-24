@@ -84,7 +84,15 @@ function bob(sprite: TextSprite, now: number, since: number, amount = 4): void {
 
 // ---- the call to people scrolling past ----------------------------------------------
 
-const HOOK = { label: "ACABOU DE CHEGAR?", tab: 44 };
+const HOOK = { label: "ACABOU DE CHEGAR?", tab: 52 };
+
+/** Splits a long call in two lines as even as its words allow. */
+function balanced(text: string): string[] {
+  const middle = text.length / 2;
+  let cut = -1;
+  for (let i = text.indexOf(" "); i >= 0; i = text.indexOf(" ", i + 1)) if (cut < 0 || Math.abs(i - middle) < Math.abs(cut - middle)) cut = i;
+  return cut < 0 ? [text] : [text.slice(0, cut), text.slice(cut + 1)];
+}
 
 /**
  * A big, bright call to people scrolling past (ADR-0037), under a tab that
@@ -135,9 +143,9 @@ export class HookBanner {
     const width = WIDE;
     const room = width - 56;
     // Slim type on the rainbow: one line filling the sheet, or two if it's long.
-    const two = measureWith(slim(80))(text) * 0.62 > room;
-    const lines = two ? lineOrTwo(text, slim, 10, 10, 58, 34, room).lines : [text];
-    const height = HUD.stageHeight + 8;
+    const two = measureWith(slim(120))(text) * 0.72 > room;
+    const lines = two ? balanced(text) : [text];
+    const height = HUD.stageHeight;
     placeOnStage(this.sprite, width, height);
     paintPanel(this.sprite, width, height, scale, (ctx) => {
       paper(ctx, 0, 14, width, height - 14, splitFountain(ctx, 0, 14, width, height - 14), { seed: 91, torn: true });
@@ -147,7 +155,7 @@ export class HookBanner {
       const lineH = (bottom - top - gap * (lines.length - 1)) / lines.length;
       lines.forEach((line, i) => setLine(ctx, line, 28, top + i * (lineH + gap), room, lineH, BLACK));
       // The tab on top, speaking to whoever just arrived.
-      const label = slim(31);
+      const label = slim(40);
       const labelW = measureWith(label)(HOOK.label) + 36;
       ctx.save();
       ctx.translate(26 + labelW / 2, HOOK.tab / 2);
@@ -155,7 +163,7 @@ export class HookBanner {
       paper(ctx, -labelW / 2, -HOOK.tab / 2, labelW, HOOK.tab, BLACK, { seed: 92, flat: true });
       ctx.font = label;
       ctx.fillStyle = WHITE;
-      ctx.fillText(HOOK.label, -labelW / 2 + 18, 12);
+      ctx.fillText(HOOK.label, -labelW / 2 + 18, 17);
       ctx.restore();
     });
   }
@@ -163,7 +171,9 @@ export class HookBanner {
 
 // ---- how to support the show --------------------------------------------------------
 
-const SUPPORT_H = 148;
+const SUPPORT_H = 184;
+/** The ways to help, two at a time: four at once would be too small to read on a phone. */
+const SUPPORT_TURN_S = 5;
 
 /**
  * How to support the show (ADR-0032), for the 20 seconds the server keeps
@@ -174,6 +184,7 @@ export class SupportBanner {
   readonly sprite: TextSprite;
   private card: SupportCard | null = null;
   private shownAt = 0;
+  private page = 0;
 
   constructor(gl: Gl) {
     this.sprite = new TextSprite(gl);
@@ -191,13 +202,20 @@ export class SupportBanner {
       return;
     }
     this.shownAt = now;
+    this.page = 0;
     this.paint(scale);
     dropIn(this.sprite);
   }
 
   /** `away` (0 to 1): a game board coming in, or 1 while something louder has the spot. */
-  update(dt: number, now: number, away: number): void {
+  update(dt: number, now: number, away: number, scale: number): void {
     if (this.card) {
+      const pages = Math.max(1, Math.ceil(Math.min(4, this.card.lines.length) / 2));
+      const page = Math.floor((now - this.shownAt) / SUPPORT_TURN_S) % pages;
+      if (page !== this.page) {
+        this.page = page;
+        this.paint(scale, true, now);
+      }
       this.sprite.opacity.target = away > 0.05 ? 0 : 1;
       bob(this.sprite, now, this.shownAt);
     }
@@ -208,37 +226,34 @@ export class SupportBanner {
     if (this.card) this.paint(scale);
   }
 
-  private paint(scale: number): void {
+  private paint(scale: number, crossfade = false, now = 0): void {
     const support = this.card as SupportCard;
     const width = WIDE;
     const height = SUPPORT_H;
-    const lines = support.lines.slice(0, 4);
+    const lines = support.lines.slice(0, 4).slice(this.page * 2, this.page * 2 + 2);
     placeOnStage(this.sprite, width, height);
     paintPanel(this.sprite, width, height, scale, (ctx) => {
       paper(ctx, 0, 0, width, height, WHITE, { seed: 101 });
       ctx.fillStyle = BLACK;
-      ctx.fillRect(6, 6, width - 12, 48);
-      setLine(ctx, support.title.toUpperCase(), 20, 15, width - 40, 30, WHITE, "slim");
-      // The ways to help in two columns, each mark on its own ink.
-      const colW = (width - 28 - 12) / 2;
+      ctx.fillRect(6, 6, width - 12, 54);
+      setLine(ctx, support.title.toUpperCase(), 20, 15, width - 40, 36, WHITE, "slim");
       lines.forEach((line, i) => {
-        const x = 14 + (i % 2) * (colW + 12);
-        const cy = 79 + Math.floor(i / 2) * 43;
-        ctx.fillStyle = line.way === "gift" ? goldLeaf(ctx, x, cy - 19, 46, 38) : WAY_COLORS[line.way];
-        ctx.fillRect(x, cy - 19, 46, 38);
-        WAY_MARKS[line.way](ctx, x + 23, cy, 25, line.way === "follow" ? WHITE : BLACK);
-        const text = shrinkToFit(line.text, slim, 31, 21, colW - 60);
+        const cy = 92 + i * 58;
+        ctx.fillStyle = line.way === "gift" ? goldLeaf(ctx, 16, cy - 25, 62, 50) : WAY_COLORS[line.way];
+        ctx.fillRect(16, cy - 25, 62, 50);
+        WAY_MARKS[line.way](ctx, 47, cy, 34, line.way === "follow" ? WHITE : BLACK);
+        const text = shrinkToFit(line.text, slim, 50, 36, width - 120);
         ctx.font = text.font;
         ctx.fillStyle = BLACK;
-        ctx.fillText(text.text, x + 58, cy + text.size * 0.4);
+        ctx.fillText(text.text, 96, cy + text.size * 0.42);
       });
-    });
+    }, crossfade, now);
   }
 }
 
 // ---- the gift showcase -------------------------------------------------------------
 
-const SHOWCASE_H = 156;
+const SHOWCASE_H = 194;
 /** Each tile pops in this long after the one before, over this long. */
 const TILE_STAGGER_S = 0.12;
 const TILE_IN_S = 0.3;
@@ -307,16 +322,17 @@ export class GiftShowcase {
     placeOnStage(this.sprite, width, height);
     paintPanel(this.sprite, width, height, scale, (ctx) => {
       paper(ctx, 0, 0, width, height, BLACK, { seed: 111 });
-      const title = shrinkToFit(card.title.toUpperCase(), slim, 33, 24, width * 0.42);
+      const title = shrinkToFit(card.title.toUpperCase(), slim, 42, 34, width * 0.5);
       ctx.font = title.font;
       ctx.fillStyle = YELLOW;
-      ctx.fillText(title.text, 18, 41);
-      if (card.every) {
-        const every = shrinkToFit(card.every, slim, 25, 18, width - 36 - measureWith(title.font)(title.text) - 24);
+      ctx.fillText(title.text, 18, 50);
+      const every = card.every ? shrinkToFit(card.every, slim, 38, 34, width - 36 - measureWith(title.font)(title.text) - 24) : null;
+      // What every gift gets is on the support line too: here only if it fits whole.
+      if (every && every.text === card.every) {
         ctx.font = every.font;
         ctx.textAlign = "right";
         ctx.fillStyle = WHITE;
-        ctx.fillText(every.text, width - 18, 39);
+        ctx.fillText(every.text, width - 18, 49);
         ctx.textAlign = "left";
       }
       // A shelf of price signs, cheapest first, each wider than the last: more money, more sign.
@@ -331,8 +347,8 @@ export class GiftShowcase {
         x += w + gap;
         if (p <= 0) return;
         const best = i === rows.length - 1 && rows.length > 1;
-        const y = 54;
-        const h = height - y - 12;
+        const y = 64;
+        const h = height - y - 10;
         ctx.save();
         ctx.translate(left + w / 2, y + h / 2);
         ctx.scale(0.8 + 0.2 * p, 0.8 + 0.2 * p);
@@ -341,17 +357,17 @@ export class GiftShowcase {
         ctx.fillStyle = best ? goldLeaf(ctx, 0, 0, w, h) : i === 0 ? WHITE : i === 1 ? YELLOW : ORANGE;
         ctx.fillRect(0, 0, w, h);
         const price = formatCount(row.diamonds);
-        const f = fat(38);
+        const f = fat(42);
         ctx.font = f;
         ctx.fillStyle = BLACK;
         const pw = measureWith(f)(price);
-        diamond(ctx, w / 2 - pw / 2 - 5, 27, 26, BLACK);
-        ctx.fillText(price, w / 2 - pw / 2 + 16, 41);
-        const label = lineOrTwo(row.text, slim, 28, 25, 24, 17, w - 14);
+        diamond(ctx, w / 2 - pw / 2 - 5, 27, 30, BLACK);
+        ctx.fillText(price, w / 2 - pw / 2 + 18, 43);
+        const label = lineOrTwo(row.text, slim, 38, 36, 34, 26, w - 12);
         ctx.font = label.font;
         ctx.textAlign = "center";
-        const lineH = label.size * 1.06;
-        const first = 68 - ((label.lines.length - 1) * lineH) / 2 + label.size * 0.36;
+        const lineH = label.size * 1.04;
+        const first = 84 - ((label.lines.length - 1) * lineH) / 2 + label.size * 0.36;
         label.lines.forEach((line, k) => ctx.fillText(line, w / 2, first + k * lineH));
         ctx.textAlign = "left";
         ctx.restore();
@@ -367,7 +383,7 @@ export class GiftShowcase {
  * take part, a bar that says what's left, and a countdown that turns hot
  * and beats every second at the end.
  */
-const CHALLENGE_H = 150;
+const CHALLENGE_H = 182;
 const CHALLENGE_INKS: Record<Challenge["kind"], string> = { likes: PINK, chat: SKY, raffle: GREEN };
 const CHALLENGE_MARKS: Record<Challenge["kind"], Mark> = { likes: heart, chat: bubble, raffle: star };
 /** The countdown's last seconds: hot, and a beat every second. */
@@ -492,35 +508,35 @@ export class ChallengeBanner {
     const won = challenge.result === "won";
     const raffle = challenge.kind === "raffle";
     // Room on the right of the title row for the countdown.
-    const timerRoom = running ? 140 : 0;
+    const timerRoom = running ? 160 : 0;
     placeOnStage(this.sprite, width, height);
     paintPanel(this.sprite, width, height, scale, (ctx) => {
       const sheet = won ? splitFountain(ctx, 0, 0, width, height, [YELLOW, ORANGE, PINK]) : running ? CHALLENGE_INKS[challenge.kind] : "#8C857C";
       paper(ctx, 0, 0, width, height, sheet, { seed: 121, torn: won });
-      (won ? crown : CHALLENGE_MARKS[challenge.kind])(ctx, 50, 46, 50, BLACK);
-      setLine(ctx, title.toUpperCase(), 92, 21, width - 92 - 24 - timerRoom, 50, BLACK);
+      (won ? crown : CHALLENGE_MARKS[challenge.kind])(ctx, 50, 52, 54, BLACK);
+      setLine(ctx, title.toUpperCase(), 92, 24, width - 92 - 24 - timerRoom, 56, BLACK);
       const barX = 16;
-      const barY = 86;
+      const barY = 100;
       const barW = width - 32;
-      const barH = 48;
+      const barH = 66;
       if (raffle) {
         ctx.fillStyle = BLACK;
         ctx.fillRect(barX, barY, barW, barH);
         if (running && challenge.detail) {
           // The word to type, in white, then the entries on the right.
-          const word = fit(challenge.detail.toUpperCase(), fat(32), barW * 0.6);
-          ctx.font = fat(32);
+          const word = fit(challenge.detail.toUpperCase(), fat(48), barW * 0.6);
+          ctx.font = fat(48);
           ctx.fillStyle = WHITE;
-          ctx.fillText(word, barX + 18, barY + 36);
-          ctx.font = slim(30);
+          ctx.fillText(word, barX + 18, barY + 51);
+          ctx.font = slim(40);
           ctx.textAlign = "right";
           ctx.fillStyle = CHALLENGE_INKS.raffle;
-          ctx.fillText(line, barX + barW - 18, barY + 35);
+          ctx.fillText(line, barX + barW - 18, barY + 50);
         } else {
-          ctx.font = slim(32);
+          ctx.font = slim(44);
           ctx.textAlign = "center";
           ctx.fillStyle = WHITE;
-          ctx.fillText(line, barX + barW / 2, barY + 36);
+          ctx.fillText(line, barX + barW / 2, barY + 51);
         }
       } else {
         ctx.fillStyle = BLACK;
@@ -528,7 +544,7 @@ export class ChallengeBanner {
         ctx.fillStyle = won ? WHITE : YELLOW;
         ctx.fillRect(barX + 5, barY + 5, (barW - 10) * fraction, barH - 10);
         const said = running && challenge.detail ? `${challenge.detail} · ${goalLeft(challenge)}` : challengeBarText(challenge);
-        const text = shrinkToFit(said.toUpperCase(), slim, 33, 23, barW - 40);
+        const text = shrinkToFit(said.toUpperCase(), slim, 48, 34, barW - 40);
         ctx.font = text.font;
         ctx.textAlign = "center";
         outlined(ctx, text.text, barX + barW / 2, barY + barH / 2 + text.size * 0.4);
@@ -547,17 +563,17 @@ export class ChallengeBanner {
     const final = left <= CHALLENGE_FINAL_S && challenge.result === null;
     if (final && left > 0) this.timer.pop(1.22);
     const text = final ? String(left) : formatClock(left);
-    const f = fat(40);
-    const width = Math.max(104, measureWith(f)(text) + 28);
-    const height = 56;
+    const f = fat(48);
+    const width = Math.max(112, measureWith(f)(text) + 28);
+    const height = 66;
     this.timer.x = CENTER_X + WIDE / 2 - 16 - width - BLEED;
-    this.timer.y = stageY(CHALLENGE_H) + 46 - height / 2 - BLEED;
+    this.timer.y = stageY(CHALLENGE_H) + 52 - height / 2 - BLEED;
     paintPanel(this.timer, width, height, scale, (ctx: Canvas2D) => {
       paper(ctx, 0, 0, width, height, final ? RED : BLACK, { seed: 122, flat: true, lift: 3 });
       ctx.font = f;
       ctx.textAlign = "center";
       ctx.fillStyle = WHITE;
-      ctx.fillText(text, width / 2, height / 2 + 15);
+      ctx.fillText(text, width / 2, height / 2 + 18);
     });
   }
 }
@@ -656,7 +672,7 @@ export function nearLine(goal: Pick<GoalView, "kind" | "value" | "target">): str
   return `${goalLeft(goal)} ${unit} PRA BATER A META!`;
 }
 
-const MOMENT_H = 148;
+const MOMENT_H = 184;
 /** While a goal's moment is up, the light along its bar repaints this often. */
 const NEAR_FRAME_S = 1 / 15;
 const RANK_LOOK: Record<LeaderBoard, { title: string; mark: Mark }> = {
@@ -755,14 +771,14 @@ export class MomentStage {
       scale,
       (ctx) => {
         paper(ctx, 0, 0, width, height, kind === "likes" ? PINK : goldLeaf(ctx, 0, 0, width, height), { seed: 131, flat: true });
-        (kind === "likes" ? heart : diamond)(ctx, 46, 43, 50, BLACK);
-        setLine(ctx, nearLine(goal), 86, 19, width - 86 - 20, 48, BLACK, "slim");
+        (kind === "likes" ? heart : diamond)(ctx, 50, 54, 58, BLACK);
+        setLine(ctx, nearLine(goal), 94, 24, width - 94 - 20, 58, BLACK, "slim");
         ctx.fillStyle = BLACK;
-        ctx.fillRect(14, 84, width - 28, 50);
+        ctx.fillRect(14, 104, width - 28, 64);
         // The lamp about to light blinks.
         const lamps = 28;
         const blink = (now - this.shownAt) % 0.7 < 0.35 ? 1.6 / lamps : 0;
-        meter(ctx, 22, 92, width - 44, 34, Math.min(1, goalFraction(goal) + blink), kind === "likes" ? PINK : "#FFC52E", lamps, WHITE);
+        meter(ctx, 22, 112, width - 44, 48, Math.min(1, goalFraction(goal) + blink), kind === "likes" ? PINK : "#FFC52E", lamps, WHITE);
       },
       crossfade,
       now,
@@ -784,21 +800,21 @@ export class MomentStage {
       scale,
       (ctx) => {
         paper(ctx, 0, 0, width, height, BLACK, { seed: 141 });
-        const headY = 40;
+        const headY = 49;
         const title = `${look.title}, ${windowLabel(this.source.windowMin(board))}`;
-        ctx.font = slim(32);
+        ctx.font = slim(40);
         ctx.fillStyle = gold ? goldLeaf(ctx, 18, 10, 400, 34) : PINK;
         ctx.fillText(title, 18, headY);
-        const titleW = measureWith(slim(32))(title);
+        const titleW = measureWith(slim(40))(title);
         // The call on the right: what takes the paredão, or how to climb.
         const call = gold && rows[0] ? `${CROWN_LABEL}: ${crownTarget(rows[0].value)}` : "Toque na tela pra subir!";
-        const shown = shrinkToFit(call, slim, 30, 20, width - 36 - titleW - 60);
+        const shown = shrinkToFit(call, slim, 40, 34, width - 36 - titleW - 60);
         ctx.font = shown.font;
         ctx.textAlign = "right";
         ctx.fillStyle = WHITE;
         ctx.fillText(shown.text, width - 18, headY);
         ctx.textAlign = "left";
-        if (gold && rows[0]) diamond(ctx, width - 18 - measureWith(shown.font)(shown.text) - 20, headY - 11, 24, "#FFC52E");
+        if (gold && rows[0]) diamond(ctx, width - 18 - measureWith(shown.font)(shown.text) - 20, headY - 15, 30, "#FFC52E");
         // First place gets the most room.
         const gap = 8;
         const share = rows.length === 1 ? [1] : rows.length === 2 ? [0.56, 0.44] : [0.4, 0.31, 0.29];
@@ -806,7 +822,7 @@ export class MomentStage {
         let x = 12;
         rows.forEach((row, i) => {
           const w = room * (share[i] as number);
-          const y = 56;
+          const y = 66;
           const h = height - y - 12;
           ctx.fillStyle = i === 0 ? (gold ? goldLeaf(ctx, x, y, w, h) : PINK) : (MEDALS[1] as string);
           if (i === 2) ctx.fillStyle = MEDALS[2];
@@ -815,12 +831,12 @@ export class MomentStage {
           ctx.fillStyle = BLACK;
           ctx.fillText(String(i + 1), x + 12, y + h / 2 + (i === 0 ? 25 : 21));
           const textX = x + 66;
-          const name = shrinkToFit(row.name, slim, i === 0 ? 40 : 34, 21, w - 66 - 10);
+          const name = shrinkToFit(row.name, slim, i === 0 ? 50 : 44, 32, w - 66 - 10);
           ctx.font = name.font;
-          ctx.fillText(name.text, textX, y + 38);
-          look.mark(ctx, textX + 11, y + h - 20, 21, BLACK);
-          ctx.font = fat(26);
-          ctx.fillText(formatCount(row.value), textX + 28, y + h - 11);
+          ctx.fillText(name.text, textX, y + 48);
+          look.mark(ctx, textX + 13, y + h - 25, 27, BLACK);
+          ctx.font = fat(34);
+          ctx.fillText(formatCount(row.value), textX + 34, y + h - 13);
           x += w + gap;
         });
       },
