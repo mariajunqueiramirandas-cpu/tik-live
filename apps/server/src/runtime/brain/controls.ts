@@ -48,6 +48,11 @@ export interface ControlRoom {
   viewers(): number;
   /** The robot is playing (ADR-0053): it has the stage. */
   arcade(): boolean;
+  /** The robot may come in for a visit now, as far as the show goes; or the one here may be sent off after this run (ADR-0060). */
+  robotMayCome(): boolean;
+  robotMayGo(): boolean;
+  callRobot(): void;
+  sendRobotOff(): void;
   /** Something with a clock has the room: a game, the podium, a challenge, the final vote, a viewer's pick, a gift waiting. */
   busy(): boolean;
   /** Nothing is under the character, so a message can go there. */
@@ -118,7 +123,7 @@ export class HostControls {
   /** Adds to a plan what the host may do in it. A plan where nothing is open comes back as it was. */
   offer(plan: TurnPlan | undefined): TurnPlan | undefined {
     if (!plan || !FREE_TURNS.has(plan.kind)) return plan;
-    const open = (["vote", "game", "challenge", "show", "stay", "next", "later"] as const).filter((name) => {
+    const open = (["vote", "game", "challenge", "show", "stay", "next", "later", "robot", "back"] as const).filter((name) => {
       // The segment's already changing, and only a message in front of the host can go on screen.
       if (plan.kind === "segment_change" && (name === "stay" || name === "next")) return false;
       if (name === "show" && !plan.items.some((item) => item.event.kind === "chat" || item.event.kind === "question")) return false;
@@ -132,6 +137,7 @@ export class HostControls {
     const now = this.now();
     if (!room.on()) return false;
     if (name === "later") return now - this.laterAt >= LATER_GAP_MS;
+    if (name === "back") return room.robotMayGo();
     // The robot's game is the show: its rules say who does what to it.
     if (room.arcade()) return false;
     switch (name) {
@@ -143,6 +149,8 @@ export class HostControls {
         return this.clear(now) && room.challengesOn() && now - room.lastChallengeAt() >= VOTE_GAP_MS && room.viewers() >= VOTE_MIN_VIEWERS;
       case "game":
         return this.clear(now) && room.gamesOn() && room.viewers() >= 1 && now - Math.max(this.gameAt, room.lastGame().endedAt) >= (this.gameAt === -Infinity ? BIG_GAP_MS : GAME_GAP_MS);
+      case "robot":
+        return this.clear(now) && room.viewers() >= 1 && room.robotMayCome();
       case "show":
         return !room.busy() && room.stageFree() && now - this.showAt >= SHOW_GAP_MS;
       case "stay":
@@ -229,6 +237,15 @@ export class HostControls {
       }
       case "show":
         return this.prepareMessage(message(control.id));
+      case "robot":
+        return {
+          run: () => {
+            this.bigAt = this.now();
+            room.callRobot();
+          },
+        };
+      case "back":
+        return { run: () => room.sendRobotOff() };
       case "stay":
         return {
           run: () => {

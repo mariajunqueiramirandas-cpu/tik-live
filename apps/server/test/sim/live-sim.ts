@@ -5,7 +5,7 @@
  * can't: how old is what the host answers, how many people get an answer, how
  * many lines air after their moment, and what an hour costs.
  *
- *   bun apps/server/test/sim/live-sim.ts [--minutes 120] [--seeds 1,2] [--scene calm,medium,full] [--gifts first,balanced] [--mix plain|ladder|roses] [--arcade off,on] [--controls scripted|quiet|off] [--briefs] [--json]
+ *   bun apps/server/test/sim/live-sim.ts [--minutes 120] [--seeds 1,2] [--scene calm,medium,full] [--gifts first,balanced] [--mix plain|ladder|roses] [--arcade off,on,mixed] [--controls scripted|quiet|off] [--briefs] [--json]
  *
  * The audience is the same for the same scene and seed whatever the host does,
  * so two versions of the code can be compared: copy this file into a checkout
@@ -91,6 +91,8 @@ export interface SimOptions {
   mix?: keyof typeof GIFTS;
   /** The robot plays its games the whole time (ADR-0053). */
   arcade?: boolean;
+  /** The normal show with visits from the robot (ADR-0060). */
+  mixed?: boolean;
   /**
    * The host's hand on its show (ADR-0059): "scripted" uses it at random,
    * "quiet" may and never does (the default), "off" is the creator turning it off.
@@ -134,6 +136,8 @@ export interface SimResult {
   controls: Record<string, { used: number; refused: number }>;
   /** Lines that announced something and aired though it never happened. Must be 0. */
   brokenPromises: number;
+  /** The robot's visits an hour, its share of the show, and the minigames' (ADR-0060). */
+  robot: { visitsPerHour: number; sharePct: number; gamesPct: number };
   perHour: { turns: number; linesWritten: number; linesAired: number; tokensIn: number; tokensCached: number; tokensOut: number; costUsd: number; hostUsd: number; voiceUsd: number; moderationUsd: number; chroniclerUsd: number };
 }
 
@@ -182,7 +186,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     tokens.out += usage.outputTokens;
   };
 
-  const persona = { ...(PRESETS[0] as (typeof PRESETS)[number]).persona, autoShow: true, ...(options.arcade ? { arcade: true } : {}), ...(options.controls === "off" ? { hostControls: false } : {}) };
+  const persona = { ...(PRESETS[0] as (typeof PRESETS)[number]).persona, autoShow: true, ...(options.arcade ? { arcade: true } : {}), ...(options.mixed ? { arcadeMixed: true } : {}), ...(options.controls === "off" ? { hostControls: false } : {}) };
   const prefix = buildSystemPrompt(persona, SAFETY).length + JSON.stringify(PLAY_MUSIC_TOOL).length;
   const policy = moderationPolicy(SAFETY).length;
 
@@ -207,7 +211,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     if (starts.length) return controlRandom() < 0.5 ? pick(starts, controlRandom) : "";
     const roll = controlRandom();
     if (roll >= ASSUMED.usesControl + ASSUMED.misusesControl) return "";
-    const name = roll < ASSUMED.misusesControl ? pick(["vote", "game", "challenge", "show", "stay", "next", "later"], controlRandom) : open.length ? pick(open, controlRandom) : "";
+    const name = roll < ASSUMED.misusesControl ? pick(["vote", "game", "challenge", "show", "stay", "next", "later", ...(options.mixed ? ["robot", "back"] : [])], controlRandom) : open.length ? pick(open, controlRandom) : "";
     const seen = /<(?:chat|question) id="(e\d+)"/.exec(request.context.room)?.[1] ?? "e1";
     const tags: Record<string, string> = {
       vote: "[vote: Pizza ou hambúrguer? | Pizza | Hambúrguer]",
@@ -217,6 +221,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
       stay: "[stay]",
       next: "[next]",
       later: "[later: cobrar a história do miojo]",
+      robot: "[robot]",
+      back: "[back]",
     };
     return tags[name] ?? "";
   };
@@ -357,6 +363,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
         const promise = promised.get(cue.text);
         if (promise === "vote" && !director.voteStatus()?.title) brokenPromises += 1;
         if (promise === "challenge" && !challengeUp && !director.challengeRunning()) brokenPromises += 1;
+        if (promise === "robot" && director.robotInSec() === null && !director.arcadeStatus()) brokenPromises += 1;
         if (promise === "game" && games.source() !== "host") brokenPromises += 1;
         await sleep(cue.durationMs + ASSUMED.breathMs, signal);
       },
@@ -423,6 +430,10 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
   const STEP_MS = 100;
   const happens = (perMinute: number) => audience() < (perMinute * STEP_MS) / 60_000;
   let likes = 0;
+  let visits = 0;
+  let robotMs = 0;
+  let gamesMs = 0;
+  let playing = false;
   while (t - start < totalMs) {
     t += STEP_MS;
     const due = timers.filter((timer) => timer.at <= t).sort((a, b) => a.at - b.at);
@@ -431,6 +442,11 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
       for (const timer of due) timer.done();
       await settle();
     }
+    const robot = director.arcadeStatus() !== null;
+    if (robot && !playing) visits += 1;
+    playing = robot;
+    if (robot) robotMs += STEP_MS;
+    else if (games.isActive()) gamesMs += STEP_MS;
     const on = up.filter((change) => change.until > t);
     for (const { key } of on) shown[key] = (shown[key] ?? 0) + STEP_MS;
     atOnce.push(on.length);
@@ -490,6 +506,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     },
     controls,
     brokenPromises,
+    robot: { visitsPerHour: Math.round((visits / hours) * 10) / 10, sharePct: pct(robotMs, totalMs), gamesPct: pct(gamesMs, totalMs) },
     perHour: {
       turns: perHour(turns.size),
       linesWritten: perHour(linesWritten),
@@ -526,18 +543,19 @@ if (import.meta.main) {
   const minutes = Number(arg("minutes", "120"));
   for (const scene of arg("scene", "calm,medium,full").split(",") as Scene[]) {
     for (const gifts of arg("gifts", "first").split(",")) {
-      for (const [seed, arcade] of arg("seeds", "1,2").split(",").flatMap((n) => arg("arcade", "off").split(",").map((mode) => [Number(n), mode === "on"] as const))) {
-        const result = await simulate({ scene, seed, minutes, arcade, giftsFirst: gifts === "first", mix: arg("mix", "plain") as keyof typeof GIFTS, controls: arg("controls", "quiet") as NonNullable<SimOptions["controls"]>, ...(process.argv.includes("--briefs") ? { onBrief: (kind, brief) => console.log(`--- ${kind}\n${brief}`) } : {}) });
+      for (const [seed, arcade] of arg("seeds", "1,2").split(",").flatMap((n) => arg("arcade", "off").split(",").map((mode) => [Number(n), mode] as const))) {
+        const result = await simulate({ scene, seed, minutes, arcade: arcade === "on", mixed: arcade === "mixed", giftsFirst: gifts === "first", mix: arg("mix", "plain") as keyof typeof GIFTS, controls: arg("controls", "quiet") as NonNullable<SimOptions["controls"]>, ...(process.argv.includes("--briefs") ? { onBrief: (kind, brief) => console.log(`--- ${kind}\n${brief}`) } : {}) });
         if (process.argv.includes("--json")) {
           console.log(JSON.stringify({ scene, floor: gifts, seed, arcade, minutes, ...result }));
           continue;
         }
         const { perHour } = result;
-        console.log(`\n${scene}, gifts ${gifts}, seed ${seed}, ${minutes} min${arcade ? ", the robot playing" : ""}`);
+        console.log(`\n${scene}, gifts ${gifts}, seed ${seed}, ${minutes} min${arcade === "off" ? "" : arcade === "on" ? ", the robot playing" : ", with visits from the robot"}`);
         console.log(`  answered ${result.answeredPct}% of ${result.messages} messages (${result.answeredFreePct}% of those from people who gave nothing lately, ${result.answeredPatronPct}% from those who did), ${result.answerAge.p50} s old (p90 ${result.answerAge.p90} s), ${result.oldAnswersPct}% over 20 s`);
         console.log(`  thanked ${result.thankedPct}% of ${result.gifts} gifts after ${result.thanksAge.p50} s (p90 ${result.thanksAge.p90} s)`);
         console.log(`  lines air ${result.lineAge.p50} s after they were decided (p90 ${result.lineAge.p90} s); ${result.announcedLate} of ${result.announced} announcements were already over`);
         console.log(`  talking ${result.talkingPct}% of the time: ${Object.entries(result.talkPct).map(([kind, share]) => `${kind} ${share}%`).join(", ")}`);
+        if (arcade !== "off") console.log(`  the robot: ${result.robot.visitsPerHour} visits an hour, ${result.robot.sharePct}% of the show; minigames ${result.robot.gamesPct}%`);
         const { rewards } = result;
         console.log(`  rewards: ${rewards.unlockedPerHour} an hour, a change on stage ${rewards.onStagePct}% of the time, ${rewards.atOnce.p50} at once (p90 ${rewards.atOnce.p90}); of the time bought, shown: ${Object.entries(rewards.deliveredPct).map(([key, share]) => `${key} ${share}%`).join(", ")}`);
         const used = Object.entries(result.controls);
