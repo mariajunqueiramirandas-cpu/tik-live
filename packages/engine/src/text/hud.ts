@@ -452,7 +452,7 @@ export function giftCameIn(before: readonly LeaderRow[], after: readonly LeaderR
   return total(after) > total(before);
 }
 
-/** On every vote, so nobody wonders how it was decided (ADR-0056). */
+/** On every vote, so nobody wonders how it was decided (ADR-0057). */
 export const VOTE_RULE = "Presente vale 2, 99+ vale 3, rei 5";
 
 /** The vote's tab: what to type. */

@@ -25,6 +25,8 @@ import {
   type LiveEvent,
   type Persona,
   RETIRED_GAME_KINDS,
+  festiveAt,
+  festiveNote,
   giftSound,
   type PerksCard,
   runOfShow,
@@ -104,7 +106,7 @@ export interface StageNotifier {
   /** The always-on support ticker, or null to take it down (ADR-0041). */
   ticker?(ticker: Ticker | null): void;
   /** The king of the live and how long their reign has left, or null when it ends (ADR-0039). */
-  /** What the last gifter's gifts add up to and what that gets next, or null when no sum is running (ADR-0056). */
+  /** What the last gifter's gifts add up to and what that gets next, or null when no sum is running (ADR-0057). */
   sum?(sum: GiftSumView | null): void;
   boss?(boss: KingView | null): void;
   /** An alert: a viewer just took first place among the gifters (ADR-0039). */
@@ -615,7 +617,7 @@ export class Director {
   private readonly greeted = new Set<string>();
   private backAt = -Infinity;
   private sumKey = "";
-  /** The king of the live (ADR-0056), and what the stage last heard about it. */
+  /** The king of the live (ADR-0057), and what the stage last heard about it. */
   private readonly throne = new Throne();
   private kingKey = "";
   private kingId: string | null = null;
@@ -1313,6 +1315,7 @@ export class Director {
       undefined;
     const segment = this.segment();
     const segmentEndsAt = this.segmentEndsAt();
+    const festive = festiveAt(this.persona, now);
     const base = {
       segment,
       stats: { viewers: this.viewers, likes: this.counters.likes, uptimeMinutes: this.stats().uptimeMinutes },
@@ -1320,6 +1323,7 @@ export class Director {
       segmentLeftMin: Math.max(0, Math.ceil((segmentEndsAt - now) / 60_000)),
       ...(this.goalsOn() && !this.arcade.active() ? { goals: this.goals.describe() } : {}),
       ...(game ? { game } : {}),
+      ...(festive ? { festive: festiveNote(festive, now, this.persona.timezone) } : {}),
       ...(this.dj && this.dj.endsAt > now ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` } : {}),
       originAt: now,
     };
@@ -1702,7 +1706,7 @@ export class Director {
     return [`unlocked${summed}: ${name} ${perk.note}${what}${change}; make it a moment${choose}`];
   }
 
-  // ---- the king of the live (ADR-0056) ---------------------------------------------
+  // ---- the king of the live (ADR-0057) ---------------------------------------------
 
   private kingName = "";
 

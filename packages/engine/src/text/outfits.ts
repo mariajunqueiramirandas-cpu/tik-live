@@ -10,7 +10,7 @@ export const OUTFIT_BOX = { width: 340, height: 350, x: 170, y: 215 } as const;
 
 const TAU = Math.PI * 2;
 
-function print(ctx: Canvas2D, ink: string, path: () => void): void {
+export function print(ctx: Canvas2D, ink: string, path: () => void): void {
   ctx.beginPath();
   path();
   ctx.fillStyle = ink;

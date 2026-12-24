@@ -1,4 +1,4 @@
-# ADR-0056: What gifts add up to, and the king of the live
+# ADR-0057: What gifts add up to, and the king of the live
 
 **Status:** Proposed
 **Date:** 2026-12-24

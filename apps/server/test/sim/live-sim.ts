@@ -90,7 +90,7 @@ export interface SimResult {
   /** Messages viewers sent, and the share the host answered out loud. */
   messages: number;
   answeredPct: number;
-  /** The same, only for people who gave nothing in the ten minutes before, and only for those who did (ADR-0056). */
+  /** The same, only for people who gave nothing in the ten minutes before, and only for those who did (ADR-0057). */
   answeredFreePct: number;
   answeredPatronPct: number;
   /** Age of a message when the line answering it starts, in seconds. */

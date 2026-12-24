@@ -5,6 +5,7 @@ import {
   PROTOCOL_VERSION,
   stageClientMessageSchema,
   type Effect,
+  type Festive,
   type GameScene,
   type GiftSumView,
   type KingView,
@@ -132,6 +133,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   /** What gifts are changing and when it was sent, so a stage that connects gets what is left of each (ADR-0054). */
   private lastPowers: { powers: GiftPowers; at: number } | null = null;
   private lastSum: { sum: GiftSumView; at: number } | null = null;
+  private festive: Festive | null = null;
   private lastTicker: Ticker | null = null;
   private lastRace: LikeRaceView | null = null;
   /** The robot's game: the live object, not a copy, so a stage that connects gets it as it is now. */
@@ -165,6 +167,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
       look: this.options.look,
       disclosure: DISCLOSURE,
     });
+    if (this.festive) this.sendTo(peer, { t: "festive", festive: this.festive });
     if (this.lastSegment) this.sendTo(peer, { t: "segment", title: this.lastSegment.title });
     if (this.lastStats) this.sendTo(peer, { t: "stats", ...this.lastStats });
     if (this.lastGame) this.sendTo(peer, { t: "game", scene: this.lastGame });
@@ -287,6 +290,13 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.options.name = name;
     this.options.look = look;
     this.broadcast({ t: "look", name, look });
+  }
+
+  /** What the show is dressed up for (ADR-0056). Asked every few seconds, so stages only hear about a change. */
+  setFestive(festive: Festive | null): void {
+    if (festive === this.festive) return;
+    this.festive = festive;
+    this.broadcast({ t: "festive", festive });
   }
 
   /** The running runtime listens for outgoing cues to measure latency. */

@@ -4,6 +4,7 @@ import type { LiveStudioProbe } from "./broadcast";
 import { RUNTIME_STATUSES } from "./channel";
 import { injectEventSchema } from "./events";
 import { BOOST_KINDS, gameConfigSchema, gameSceneSchema, type GameStatus, type LoopRankingStatus, type SegmentGame } from "./game";
+import { FESTIVE } from "./festive";
 import { DJ_MOODS, DJ_SOUND, djStageTrackSchema, type DjStatus } from "./dj";
 import { SOUNDS } from "./music";
 import { giftPowersSchema, giftSumSchema, kingSchema } from "./powers";
@@ -232,12 +233,14 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("perks"), card: perksCardSchema.nullable() }),
   /** The always-on support ticker, or null to take it down (ADR-0041). */
   z.object({ v, t: z.literal("ticker"), ticker: tickerSchema.nullable() }),
-  /** The king of the live and for how much longer (relative to receipt), or null when nobody is (ADR-0056). */
+  /** The king of the live and for how much longer (relative to receipt), or null when nobody is (ADR-0057). */
   z.object({ v, t: z.literal("boss"), boss: kingSchema.nullable() }),
-  /** What the last gifter's gifts add up to, the step the sum gets next and how long it still runs, or null (ADR-0056). */
+  /** What the last gifter's gifts add up to, the step the sum gets next and how long it still runs, or null (ADR-0057). */
   z.object({ v, t: z.literal("sum"), sum: giftSumSchema.nullable() }),
   /** What gifts are changing on the show right now, or null for nothing (ADR-0054). */
   z.object({ v, t: z.literal("powers"), powers: giftPowersSchema.nullable() }),
+  /** What the show is dressed up for, or null for its everyday look (ADR-0056). */
+  z.object({ v, t: z.literal("festive"), festive: z.enum(FESTIVE).nullable() }),
   /** A challenge for the whole room or a raffle, with its live count, or null to take it down (ADR-0040). */
   z.object({ v, t: z.literal("challenge"), challenge: challengeSchema.nullable() }),
   /** A big call to people scrolling past, under the character for a few seconds, or null to take it down (ADR-0037). */

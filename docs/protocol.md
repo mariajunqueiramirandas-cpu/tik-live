@@ -340,10 +340,22 @@ stage that connects.
 { "v": 1, "t": "sum", "sum": { "name": "duda", "diamonds": 99, "target": 149, "prize": "vira ídolo da IA", "leftMs": 200000 } }
 ```
 
-What the last gifter's gifts add up to ([ADR-0056](adr/0056-the-sum-and-the-king.md)):
+What the last gifter's gifts add up to ([ADR-0057](adr/0057-the-sum-and-the-king.md)):
 `diamonds` so far, the `prize` the sum gets at `target`, and how long it
 still runs from receipt. The support line's spot shows it every other turn.
 `"sum": null` when it runs out, or when nothing is above it.
+
+#### `festive`
+
+```json
+{ "v": 1, "t": "festive", "festive": "natal" }
+```
+
+What the show is dressed up for ([ADR-0056](adr/0056-christmas-on-stage.md)):
+`natal` puts a Santa hat on the host, lights on the wall and light snow
+behind everything. `"festive": null` goes back to the everyday look. Sent
+when the day comes and when it ends, or when the owner turns it off, and
+right after `hello` to a stage that connects while it's on.
 
 #### `boss`
 
@@ -351,7 +363,7 @@ still runs from receipt. The support line's spot shows it every other turn.
 { "v": 1, "t": "boss", "boss": { "name": "duda", "leftMs": 600000, "beat": 121, "next": { "name": "caio", "inMs": 80000 } } }
 ```
 
-The king of the live ([ADR-0056](adr/0056-the-sum-and-the-king.md)), in gold
+The king of the live ([ADR-0057](adr/0057-the-sum-and-the-king.md)), in gold
 in the place of the top gifter: the name, a countdown from `leftMs`
 (relative to receipt) and `beat`, the sum that takes the crown. `next` is
 whoever already passed them and when they take over, while a new king is
