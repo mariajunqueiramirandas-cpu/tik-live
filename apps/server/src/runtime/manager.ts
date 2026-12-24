@@ -563,6 +563,7 @@ export function stoppedSnapshot(
     segment: { id: segment.id, title: segment.title, endsInSec: segment.minutes * 60 },
     segments: segments.map((s) => ({ id: s.id, title: s.title, ...(s.game ? { game: s.game.kind } : {}) })),
     game: null,
+    arcade: null,
     upNext: [],
     leaders: { likes: [], gifts: [] },
     ranking: { rows: [], games: 0, revealing: false },

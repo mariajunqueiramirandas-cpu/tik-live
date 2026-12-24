@@ -59,7 +59,7 @@ export interface RuntimeContext {
   anthropic: Anthropic | null;
   log: Logger;
   now?: () => number;
-  /** The DJ's tracks on disk (ADR-0054). Without it there's no music. */
+  /** The DJ's tracks on disk (ADR-0055). Without it there's no music. */
   djCache?: DjCache;
 }
 
@@ -114,7 +114,7 @@ export class ChannelRuntime {
   private games!: GameMaster;
   private ranking!: LoopRanking;
   private hostMusicAt = -Infinity;
-  /** The DJ (ADR-0054), while it's turned on. */
+  /** The DJ (ADR-0055), while it's turned on. */
   private dj: Dj | null = null;
   private djStyles = "";
   private source!: EventSource;
@@ -428,6 +428,11 @@ export class ChannelRuntime {
         if (!this.games.isActive()) return { ok: false, error: "Nenhum jogo está rolando." };
         this.games.stop();
         return { ok: true };
+      case "arcade_start":
+        this.director.startArcade(command.game ?? null);
+        return { ok: true };
+      case "arcade_stop":
+        return this.director.stopArcade() ? { ok: true } : { ok: false, error: "O robô não está jogando." };
       case "dj_skip":
         if (!this.dj) return { ok: false, error: "A música está desligada. Ligue no estúdio ou em Personagem." };
         return this.dj.skip(command.mood) ? { ok: true } : { ok: false, error: "Ainda não tem outra faixa pronta no servidor." };
@@ -443,7 +448,7 @@ export class ChannelRuntime {
     }
   }
 
-  /** Starts, stops or restyles the DJ to match the persona (ADR-0054). */
+  /** Starts, stops or restyles the DJ to match the persona (ADR-0055). */
   private syncDj(): void {
     const cache = this.options.ctx.djCache;
     const { persona } = this.channel;
@@ -485,10 +490,10 @@ export class ChannelRuntime {
     this.log.info("dj on");
   }
 
-  /** What the show feels like now: waiting for the live, a game, or the ordinary show. */
+  /** What the show feels like now: waiting for the live, a game (ours or the robot's), or the ordinary show. */
   private musicMood(): DjMood {
     if (this.status === "standby") return "calm";
-    return this.games?.isActive() ? "hype" : "groove";
+    return this.games?.isActive() || this.director?.arcadeStatus() ? "hype" : "groove";
   }
 
   /** The host puts on a track: a viewer asked, a prize, a gift's anthem. */
@@ -566,6 +571,7 @@ export class ChannelRuntime {
       segment: { id: segment.id, title: segment.title, endsInSec: d?.segmentEndsInSec ?? segment.minutes * 60 },
       segments: segments.map((s) => ({ id: s.id, title: s.title, ...(s.game ? { game: s.game.kind } : {}) })),
       game: this.games?.status() ?? null,
+      arcade: this.director?.arcadeStatus() ?? null,
       upNext: (this.director?.upNext() ?? []).map((item) => ({ kind: item.kind, title: item.title, inSec: Math.max(0, Math.ceil((item.at - this.now()) / 1000)) })),
       leaders: this.director?.leaders() ?? { likes: [], gifts: [] },
       ranking: this.ranking?.status() ?? { rows: [], games: 0, revealing: false },

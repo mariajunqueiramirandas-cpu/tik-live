@@ -53,7 +53,7 @@ services:
     tmpfs:
       - /tmp
     volumes:
-      # The show's music, fetched once (ADR-0054). In /tmp it would be lost, and use memory, on every deploy.
+      # The show's music, fetched once (ADR-0055). In /tmp it would be lost, and use memory, on every deploy.
       - dj_music:/data/dj
     init: true
     # The app drains on SIGTERM: flushes stores, tells stages to hold, closes sockets.

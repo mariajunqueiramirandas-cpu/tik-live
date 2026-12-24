@@ -320,7 +320,7 @@ powers card) before changing the numbers.
 
 ## 15. The show's music
 
-**Today:** the DJ ([ADR-0054](adr/0054-recorded-music-that-cannot-go-silent.md))
+**Today:** the DJ ([ADR-0055](adr/0055-recorded-music-that-cannot-go-silent.md))
 plays 74 recorded tracks by Loyalty Freak Music, Komiku, Jason Shaw and Kevin
 MacLeod, under CC0 1.0 or CC BY 4.0, with the credit on stage. It's on until
 a creator turns it off. The server fetches the files ahead of time and keeps

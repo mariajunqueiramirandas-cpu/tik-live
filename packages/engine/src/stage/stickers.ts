@@ -33,10 +33,10 @@ export interface Rarity {
 }
 
 export const RARITIES: readonly Rarity[] = [
-  { label: "FIGURINHA", hold: 1.3, width: 380, wall: 168, stays: 120, foil: 0 },
-  { label: "BRILHANTE", hold: 2, width: 520, wall: 190, stays: 300, foil: 1 },
-  { label: "HOLOGRÁFICA", hold: 3, width: 720, wall: 216, stays: 720, foil: 2 },
-  { label: "LENDÁRIA", hold: 4.6, width: 900, wall: 246, stays: 1800, foil: 3 },
+  { label: "FIGURINHA", hold: 1.3, width: 400, wall: 214, stays: 120, foil: 0 },
+  { label: "BRILHANTE", hold: 2, width: 520, wall: 226, stays: 300, foil: 1 },
+  { label: "HOLOGRÁFICA", hold: 3, width: 720, wall: 242, stays: 720, foil: 2 },
+  { label: "LENDÁRIA", hold: 4.6, width: 900, wall: 262, stays: 1800, foil: 3 },
   { label: "SUPREMA", hold: 5.4, width: 960, wall: 290, stays: 3600, foil: 4 },
 ];
 
@@ -46,7 +46,8 @@ const ASPECT = 0.74;
 /** The sticker's own drawing size. */
 const ART_W = 720;
 const ART_H = ART_W * ASPECT;
-const WALL_SLOTS = 6;
+/** Four at a size where the names still read on a phone, rather than six that don't. */
+const WALL_SLOTS = 4;
 const WALL_BOTTOM = 1306;
 const WALL_LEFT = 48;
 const WALL_RIGHT = 1032;
@@ -150,6 +151,8 @@ class Sticker {
   slotW = 0;
   leaveAt = Infinity;
   painted = 0;
+  /** A takeover that already gave the stage back, and goes on by the host. */
+  small = false;
 
   constructor(ctx: StageContext) {
     this.art = new TextSprite(ctx.gl);
@@ -180,6 +183,14 @@ export class Stickers {
   /** How dark the rest of the stage goes behind a big one, 0..1. */
   private wash = 0;
   private game = 0;
+  /**
+   * While the robot plays (ADR-0053) a gift's moment is what it does to the
+   * game, so its sticker lands on the host and leaves the game in view. A
+   * takeover still takes everything.
+   */
+  beside = false;
+  /** And while the bill about a run is up, nothing goes over it: even a takeover moves to the host. */
+  aside = false;
 
   constructor(
     private readonly ctx: StageContext,
@@ -271,15 +282,24 @@ export class Stickers {
     s.at = now;
     this.lettersLanded = 0;
     this.bannerFor = null;
+    s.small = this.beside && this.aside;
     if (s.tier === 4) this.paintBanner(s);
+  }
+
+  private isBeside(s: Sticker): boolean {
+    return this.beside && (s.tier < 4 || s.small);
   }
 
   /** Shorter turns when a queue builds up. */
   private hold(s: Sticker): number {
     let waiting = 0;
     for (let i = 0; i < this.pool.length; i++) if ((this.pool[i] as Sticker).state === "waiting") waiting++;
-    const lead = s.tier === 4 ? this.lead() : 0;
-    return lead + (RARITIES[s.tier] as Rarity).hold * (waiting > 2 ? 0.45 : waiting > 0 ? 0.65 : 1);
+    const lead = this.leadOf(s);
+    return lead + (this.isBeside(s) ? 1.2 + s.tier * 0.4 : (RARITIES[s.tier] as Rarity).hold) * (waiting > 2 ? 0.45 : waiting > 0 ? 0.65 : 1);
+  }
+
+  private leadOf(s: Sticker): number {
+    return s.tier === 4 && !s.small ? this.lead() : 0;
   }
 
   /** How long a takeover's name has the stage before its sticker lands. */
@@ -336,7 +356,12 @@ export class Stickers {
       const s = this.pool[i] as Sticker;
       if (s.state === "show") {
         const rarity = RARITIES[s.tier] as Rarity;
-        const lead = s.tier === 4 ? this.lead() : 0;
+        if (this.beside && this.aside && s.tier === 4 && !s.small) {
+          // It has the time it had left, but not less than a landing.
+          s.at = t - Math.min(Math.max(0, t - s.at - this.lead()), 1);
+          s.small = true;
+        }
+        const lead = this.leadOf(s);
         const age = t - s.at - lead;
         if (lead > 0 && age < 0) {
           // The name lands first, letter by letter.
@@ -345,17 +370,19 @@ export class Stickers {
         }
         const before = s.w;
         const compact = f.game > 0.5;
-        const w = compact ? COMPACT[s.tier] as number : rarity.width;
+        const beside = this.isBeside(s);
+        const w = beside ? 300 + s.tier * 40 : compact ? COMPACT[s.tier] as number : rarity.width;
         const p = Math.max(0, Math.min(1, age / SLAM_S));
         // From close to the lens down onto the wall, hard.
-        const k = age < 0 ? 0 : 1 + 1.7 * (1 - p) ** 3 + (p >= 1 ? 0.05 * Math.exp(-(age - SLAM_S) * 9) * Math.cos((age - SLAM_S) * 34) : 0);
+        const k = age < 0 ? 0 : 1 + (beside ? 0.7 : 1.7) * (1 - p) ** 3 + (p >= 1 ? 0.05 * Math.exp(-(age - SLAM_S) * 9) * Math.cos((age - SLAM_S) * 34) : 0);
         s.w = w * k;
         s.x = 540 + (compact ? 0 : (s.painted % 3) - 1) * (s.tier === 0 ? 60 : 0);
         // In a game a small one lands on the host's face, clear of the question; a big one takes the stage.
-        s.y = compact ? (s.tier <= 1 ? 326 : 660) : s.tier <= 1 ? 800 : 860;
+        s.y = compact ? (beside ? 306 : s.tier <= 1 ? 326 : 660) : s.tier <= 1 ? 800 : 860;
         if (age >= SLAM_S && (before === 0 || age - dt < SLAM_S)) this.events.slam(s.tier, s.x, s.y);
-        if (s.tier >= 2) wash = Math.max(wash, lead > 0 && age < 0 ? Math.min(1, (t - s.at) * 5) : p);
-        if (age > this.hold(s) - lead) this.toWall(s, t);
+        if (s.tier >= 2 && !beside) wash = Math.max(wash, lead > 0 && age < 0 ? Math.min(1, (t - s.at) * 5) : p);
+        // By the host it just goes: flying to the wall would cross the game.
+        if (age > this.hold(s) - lead) this.toWall(s, t, beside);
         else showing = true;
       } else if (s.state === "fly") {
         const p = Math.min(1, (t - s.at) / FLY_S);
@@ -418,7 +445,7 @@ export class Stickers {
       const s = this.pool[i] as Sticker;
       if (s.state === "fly") this.card(s, f, 1, 16, 0, 0, -1);
       if (s.state !== "show") continue;
-      const lead = s.tier === 4 ? this.lead() : 0;
+      const lead = this.leadOf(s);
       const age = f.t - s.at - lead;
       if (age < 0) {
         this.drawName(f, s, f.t - s.at);
@@ -516,7 +543,7 @@ export class Stickers {
     const border = 22;
     // Printed no bigger than it's ever shown.
     const scale = Math.min(this.scale, (this.scale * (rarity.width * 1.05)) / ART_W);
-    const nameH = 118;
+    const nameH = 150;
     const inner = { x: pad + border, y: pad + border, w: w - border * 2, h: h - border * 2 };
     const picture = inner.h - nameH;
     const foil = rarity.foil > 0;

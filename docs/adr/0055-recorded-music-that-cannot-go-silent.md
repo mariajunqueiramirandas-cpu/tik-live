@@ -1,4 +1,4 @@
-# ADR-0054: Recorded music that cannot go silent
+# ADR-0055: Recorded music that cannot go silent
 
 **Status:** Proposed
 **Date:** 2026-12-24

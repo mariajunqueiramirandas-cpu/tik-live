@@ -4,7 +4,7 @@ import { DJ_MOODS, type DjMood } from "@tik-live/shared";
 export const PLAY_MUSIC_TOOL_NAME = "play_music";
 
 /**
- * The host's music tool (ADR-0054): it asks the DJ for a recorded track by
+ * The host's music tool (ADR-0055): it asks the DJ for a recorded track by
  * energy, and the DJ picks one. The call is fire-and-forget: nothing is sent
  * back to the model, the turn just ends.
  */

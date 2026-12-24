@@ -27,7 +27,7 @@ const RETRY_MS = 30_000;
 const RETRY_MAX_MS = 30 * 60_000;
 
 /**
- * The DJ's tracks on disk (ADR-0054). `stock` fetches them all ahead of
+ * The DJ's tracks on disk (ADR-0055). `stock` fetches them all ahead of
  * time, in the background, and keeps trying what fails; only a track that is
  * whole on disk counts as ready, so the DJ never puts on one a stage would
  * have to wait for. Files are written next to their final name and renamed

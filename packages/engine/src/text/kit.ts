@@ -12,7 +12,10 @@ import { FONT_FAMILY, measureWith, roundRect, type TextSprite, truncate, withAlp
  *   longer than a few words. Posters set each line to the full width.
  * - Metal is money. Foil and gold belong to gifts and to nothing else, so a
  *   gift is the one thing on the stage that shines.
- * - Nothing a viewer needs is smaller than 24 px on the 1080 px stage.
+ * - A phone shows the 1080 px stage about 360 points wide, a third of its size
+ *   (ADR-0050). So what a viewer needs is 36 px or more here, 34 px at the
+ *   least when a long text has to shrink. What doesn't fit at that size takes
+ *   turns or goes.
  */
 
 export type Canvas2D = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
@@ -70,12 +73,12 @@ export const HUD = {
   /** Where the side cards start, under the chips. */
   sideTop: 222,
   /** The side columns: beside the character at rest, wider beside the smaller one in a game. */
-  column: 300,
+  column: 320,
   gameColumn: 372,
   gap: 10,
   /** The moment stage under the character: one card at a time, centered in this slot. */
   stageTop: 702,
-  stageHeight: 148,
+  stageHeight: 184,
   /** In a game, where the board starts: side panels end above it. */
   boardTop: 440,
   /** Where TikTok's notices and comments start: nothing to read below this. */

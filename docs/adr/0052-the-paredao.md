@@ -118,6 +118,32 @@ beat after the answer, in the biggest type of the round.
   gains five.
 - The dashboard keeps its own look for now.
 
+### Read on a phone
+
+The phone shows the 1080 px stage about 360 points wide, a third of its size,
+so 26 px type is under 9 points. The first cut kept the old HUD's sizes and
+its small lines failed there. What a viewer needs is now 36 px or more,
+with smaller type only when a long text would be cut. The room comes from
+showing less at once:
+
+- In a game one goal shows at a time and they take turns (6 s); one about to
+  be reached, or just reached, goes first.
+- In a game up next shows only in its last minute, over the paredão's owner,
+  and the top liker's strip gives it the room. A vote or a pick takes the
+  whole column.
+- The support card shows two ways to help at a time; the gift showcase drops
+  the "every gift" line when it doesn't fit whole.
+- The gift wall keeps four stickers at a readable size, not six.
+- A vote drops its percentages before it cuts an option's name: the bars
+  already say it.
+- The AI notice says "Isso é uma IA" in 26 px type with a thin edge and no
+  slip behind it, small by the owner's choice. It's the one line allowed
+  under 30 px. It stays on all the time, white on the dark wall, and nothing
+  is drawn over it: TikTok asks for the disclosure, and people send this host
+  money.
+- "Dedo mais rápido": lit lamps touch and are brighter, unlit ones almost
+  disappear, so the word is the brightest thing on the board.
+
 ## Alternatives considered
 
 - **A lighter skin over the same boards.** Cheaper, and the owner's

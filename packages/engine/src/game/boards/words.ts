@@ -130,7 +130,7 @@ export function scrambleLive(b: Board, scene: Of<"scramble">): void {
 
 // ---- fastest finger: a city bus ------------------------------------------------------------
 
-const AMBER = "#FFB000";
+const AMBER = "#FFE45C";
 
 /** Text as lamps on a destination sign: rendered tiny, then one dot per pixel. */
 export function lamps(ctx: Canvas2D, text: string, x: number, y: number, w: number, h: number, rows: number, color: string): void {
@@ -158,8 +158,9 @@ export function lamps(ctx: Canvas2D, text: string, x: number, y: number, w: numb
   }
   const bits = small.getImageData(0, 0, cols, rows).data;
   for (const lit of [false, true]) {
-    ctx.fillStyle = lit ? color : "#2A2018";
-    const r = pitch * (lit ? 0.47 : 0.3);
+    // Lit lamps burn into each other, so a stroke reads as one bright line from a phone's distance.
+    ctx.fillStyle = lit ? color : "#1E1812";
+    const r = pitch * (lit ? 0.62 : 0.2);
     for (let j = 0; j < rows; j++) {
       // A path per row: one path with every lamp would freeze the stage.
       ctx.beginPath();
@@ -199,7 +200,7 @@ export function fastest(b: Board, scene: Of<"fastest">): void {
       engine(p, t);
       if (age < 0.22) p.light = Math.sin(age * 90) > 0 ? 1 : 0.15;
       p.flash = Math.exp(-Math.max(0, age - 0.2) * 8) * 0.3;
-      if (reveal) p.light = 0.55 + 0.45 * Math.exp(-(t - b.since("reveal")) * 3);
+      if (reveal) p.light = 0.7 + 0.3 * Math.exp(-(t - b.since("reveal")) * 3);
     },
   });
   if (reveal && scene.winner && scene.winnerMs !== null) {

@@ -107,7 +107,7 @@ const envSchema = z.object({
   BROADCAST_QUALITY: z.enum(["720p", "1080p"]).default("720p"),
 
   /**
-   * Where the DJ keeps the tracks it fetched (ADR-0054), about 500 MB for the
+   * Where the DJ keeps the tracks it fetched (ADR-0055), about 500 MB for the
    * whole catalog. Give it a folder that survives a deploy: with none, it's a
    * temporary one, and the music has to be fetched again every time.
    */

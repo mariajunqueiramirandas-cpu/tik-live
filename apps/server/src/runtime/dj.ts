@@ -45,7 +45,7 @@ const MAX_SKIPS = 3;
 const FITS: Record<DjMood, readonly DjMood[]> = { calm: ["calm"], groove: ["groove", "hype"], hype: ["hype"] };
 
 /**
- * The DJ (ADR-0054): plays recorded tracks one after another for as long as
+ * The DJ (ADR-0055): plays recorded tracks one after another for as long as
  * the host is on the air. It only puts on tracks that are already on the
  * server's disk, picks what fits the show's mood and was played longest ago,
  * and moves on at once when the stage says a track isn't sounding. With

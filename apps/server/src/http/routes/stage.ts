@@ -21,7 +21,7 @@ export function stageApiRoutes(deps: AppDeps) {
       if (!clip) return c.body(null, 404);
       return c.body(new Uint8Array(clip.data), 200, { "content-type": clip.mime, "cache-control": "private, max-age=120, immutable" });
     })
-    // The DJ's tracks (ADR-0054), with byte ranges: the stage streams them and seeks to catch up.
+    // The DJ's tracks (ADR-0055), with byte ranges: the stage streams them and seeks to catch up.
     .get("/:stageKey/dj/:trackId", async (c) => {
       const track = djTrack(c.req.param("trackId"));
       if (!track) return c.body(null, 404);

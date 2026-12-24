@@ -1,4 +1,4 @@
-import { disclosureText, type DjSound, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
+import { DISCLOSURE, type DjSound, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
 import { QualityGovernor } from "./anim/governor";
 import { createRandom } from "./anim/random";
 import { Spring, SpringVector, SPRINGS } from "./anim/spring";
@@ -7,6 +7,7 @@ import type { EffectsPlayer } from "./audio/effects";
 import type { DjDeck } from "./audio/dj";
 import { FrameCapture, type CaptureOptions, type CaptureStats } from "./capture";
 import { hexToRgb, wallPaint } from "./color";
+import type { ArcadeLayer } from "./arcade/layer";
 import type { GameLayer } from "./game/scene";
 import { Gl, ShaderError, type Program, type QuadGeometry, type RenderTarget } from "./gl/gl";
 import { FULLSCREEN_VERTEX, RECT_VERTEX, SPRITE_FRAGMENT, SPRITE_SINGLE_FRAGMENT, YUV_CHROMA_FRAGMENT, YUV_LUMA_FRAGMENT } from "./gl/shaders";
@@ -32,7 +33,7 @@ export interface Telemetry {
   quality: number;
   renderer: string | null;
   error: string | null;
-  /** What this stage hears of the DJ's track (ADR-0054); null without one, or muted. */
+  /** What this stage hears of the DJ's track (ADR-0055); null without one, or muted. */
   dj: { id: string; sound: DjSound } | null;
 }
 
@@ -275,6 +276,10 @@ export class Engine implements StageEngine {
   private readonly text: TextLayer;
   private fx: FxLayer | null = null;
   private game: GameLayer | null = null;
+  /** The robot's games (ADR-0053). Loads the first time one comes up; a chat minigame goes over it. */
+  private arcade: ArcadeLayer | null = null;
+  private arcadeOn = false;
+  private gameOn = false;
   /** Update order (the character first: others follow where it is). */
   private updates: Layer[] = [];
   /** Draw order, back to front. */
@@ -283,11 +288,9 @@ export class Engine implements StageEngine {
   private waiting: Array<() => void> = [];
   /** Sound effects; they duck under the voice. Load with the extras. */
   private effects: EffectsPlayer | null = null;
-  /** The show's music (ADR-0054). Loads with the extras. */
+  /** The show's music (ADR-0055). Loads with the extras. */
   private dj: DjDeck | null = null;
 
-  // Until the server says who's hosting: "O apresentador é uma IA".
-  private name = "O apresentador";
   private look: Look = DEFAULT_LOOK;
   private readonly colors = new SpringVector(
     [...hexToRgb(DEFAULT_LOOK.primary), ...hexToRgb(DEFAULT_LOOK.secondary), ...hexToRgb(wallPaint(DEFAULT_LOOK.background))],
@@ -372,7 +375,7 @@ export class Engine implements StageEngine {
     });
     this.listen();
     this.resize();
-    this.text.chrome.setBadge(disclosureText(this.name), this.scale);
+    this.text.chrome.setBadge(DISCLOSURE, this.scale);
     void this.loadFonts();
     if (!options.manualClock) {
       this.start();
@@ -469,8 +472,29 @@ export class Engine implements StageEngine {
         break;
       case "game": {
         const { scene } = message;
-        this.gameMix.target = scene ? 1 : 0;
+        this.gameOn = scene !== null;
+        this.board();
         if (scene || this.game) this.whenLoaded(() => this.game?.set(scene, this.time, this.scale));
+        break;
+      }
+      case "arcade": {
+        const { state, sounds } = message;
+        this.arcadeOn = state !== null;
+        this.board();
+        if (!state && !this.arcade) break;
+        const show = (arcade: ArcadeLayer | null) => {
+          if (sounds !== undefined) arcade?.setSounds(sounds);
+          arcade?.set(state, this.time, this.scale);
+        };
+        // Once it's there, a gift lands on this very frame.
+        if (this.arcade) show(this.arcade);
+        else void this.loadArcade().then(show);
+        break;
+      }
+      case "arcade_likes": {
+        const { race } = message;
+        if (this.arcade) this.arcade.setRace(race);
+        else if (race) void this.loadArcade().then((arcade) => arcade?.setRace(race));
         break;
       }
       case "hold":
@@ -478,14 +502,46 @@ export class Engine implements StageEngine {
     }
   }
 
-  setLook(name: string, look: Look): void {
-    const nameChanged = name !== this.name;
-    this.name = name;
+  /** The stage makes room for a board: a chat minigame's, or the robot's game. */
+  private board(): void {
+    this.gameMix.target = this.gameOn || this.arcadeOn ? 1 : 0;
+    this.arcade?.cover(this.gameOn);
+    if (this.fx) this.fx.stickers.beside = this.arcadeOn && !this.gameOn;
+  }
+
+  private arcadeLoad: Promise<ArcadeLayer | null> | null = null;
+
+  private loadArcade(): Promise<ArcadeLayer | null> {
+    this.arcadeLoad ??= Promise.all([import("./arcade/layer"), this.ready()]).then(
+      ([{ ArcadeLayer }]) => {
+        if (this.destroyed) return null;
+        this.arcade = new ArcadeLayer(this.ctx, {
+          sound: (sound) => this.music?.handle({ t: "sfx", sound }),
+          // What it's saying has its own face: the game only shows on it in between.
+          feel: (emotion, seconds) => {
+            if (!this.speaker.current) this.character.setEmotion(emotion, this.time, seconds);
+          },
+          effect: (effect, intensity) => this.fx?.play(effect, intensity, this.time),
+        });
+        this.board();
+        this.stack();
+        return this.arcade;
+      },
+      (err: unknown) => {
+        this.error ??= `arcade: ${String(err)}`.slice(0, 480);
+        this.events.emit("telemetry", this.telemetry());
+        return null;
+      },
+    );
+    return this.arcadeLoad;
+  }
+
+  /** The name isn't drawn: the AI notice says "Isso é uma IA" whoever hosts. */
+  setLook(_name: string, look: Look): void {
     this.look = look;
     this.colors.setTarget([...hexToRgb(look.primary), ...hexToRgb(look.secondary), ...hexToRgb(wallPaint(look.background))]);
     this.character.style.target = look.character === "orb" ? 1 : 0;
     this.text.setGlow(look.primary);
-    if (nameChanged) this.text.chrome.setBadge(disclosureText(name), this.scale);
   }
 
   /** The current look (for editors that need to diff). */
@@ -615,17 +671,20 @@ export class Engine implements StageEngine {
   // ---- layers -----------------------------------------------------------------
 
   private stack(): void {
-    const { atmosphere, character, text, fx, game } = this;
+    const { atmosphere, character, text, fx, game, arcade } = this;
     this.updates = [character];
     if (fx) this.updates.push(fx.behind, fx.ahead);
+    if (arcade) this.updates.push(arcade);
     if (game) this.updates.push(game);
     this.updates.push(atmosphere, text);
     this.layers = [atmosphere];
     if (fx) this.layers.push(fx.behind);
     this.layers.push(character);
+    if (arcade) this.layers.push(arcade);
     if (game) this.layers.push(game);
     if (fx) this.layers.push(fx.ahead);
     this.layers.push(text);
+    if (arcade) this.layers.push(arcade.top);
     // A gift's moment covers the HUD; it stays clear of the AI badge.
     if (fx) this.layers.push(fx.top);
   }
@@ -724,7 +783,8 @@ export class Engine implements StageEngine {
     this.gameMix.step(dt);
     f.game = Math.max(0, Math.min(1, this.gameMix.value));
     // The character keeps the host's colors; the water takes on the game's.
-    const game = this.game;
+    const game = this.arcadeOn && !this.gameOn ? this.arcade : this.game;
+    if (this.fx) this.fx.stickers.aside = this.arcade?.posting ?? false;
     const tint = game ? f.game * GAME_TINT : 0;
     for (let i = 0; i < 3; i++) {
       const p = this.colors.get(i);

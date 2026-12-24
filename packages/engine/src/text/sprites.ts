@@ -105,7 +105,7 @@ export class TextSprite {
 // ---------------------------------------------------------------------------
 
 /** Under the moment stage, ending well above TikTok's comment feed (y 1325) even at three lines (ADR-0050). */
-const CAPTION = { centerX: 540, top: 880, maxWidth: 920, maxLines: 3, sizes: [78, 68, 58], lineHeight: 1.2, pad: 24 };
+const CAPTION = { centerX: 540, top: 906, maxWidth: 920, maxLines: 3, sizes: [78, 68, 58], lineHeight: 1.2, pad: 24 };
 /** During games the caption sits under the board, still above TikTok's comment feed. */
 const GAME_CAPTION = { top: 1206, maxLines: 2, sizes: [46, 42, 38] };
 

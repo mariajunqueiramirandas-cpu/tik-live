@@ -71,7 +71,7 @@ ago.
 #### `hello`
 
 ```json
-{ "v": 1, "t": "hello", "serverTime": 1760616000000, "name": "Blip", "look": { "character": "orb", "primary": "#7CF5FF", "secondary": "#FF5FD2", "background": "#0B0420" }, "disclosure": "Blip é uma IA" }
+{ "v": 1, "t": "hello", "serverTime": 1760616000000, "name": "Blip", "look": { "character": "orb", "primary": "#7CF5FF", "secondary": "#FF5FD2", "background": "#0B0420" }, "disclosure": "Isso é uma IA" }
 ```
 
 First message on every connection. `look` is the persona's look
@@ -265,6 +265,36 @@ seconds every few minutes; it steps aside for a game, a `challenge` or a
 `hook`. `"card": null` takes it down. Sent right after `hello` to a stage
 that connects while it's up.
 
+#### `arcade`
+
+```json
+{ "v": 1, "t": "arcade", "sounds": true, "state": { "tick": 1830, "r": 912837465, "kind": "lava", "phase": "play", "mode": "wild", "run": 4, "score": 38, "best": { "lava": 61 }, "g": {} } }
+```
+
+The game the show's robot is playing by itself
+([ADR-0053](adr/0053-the-robot-plays-and-chat-sabotages.md)), whole
+(`arcadeStateSchema` in `packages/shared/src/arcade/types.ts`; the example
+leaves fields out), or `"state": null` when there's none. The stage runs the
+same code as the server from this state, a quarter of a second behind, so
+it's only sent when the robot starts, when a gift (or chat) hits the game,
+and every five seconds to correct drift. A state takes over when its own
+`tick` comes up. `g` belongs to the game in `kind`. `sounds: false` keeps the
+game quiet. Sent right after `hello` to a stage that connects.
+
+#### `arcade_likes`
+
+```json
+{ "v": 1, "t": "arcade_likes", "race": { "room": { "value": 1240, "target": 1500, "level": 3, "tier": 3 }, "each": { "goal": 250, "name": "mari.souza", "value": 180, "target": 250 } } }
+```
+
+How close likes are to wrecking the robot's game
+([ADR-0053](adr/0053-the-robot-plays-and-chat-sabotages.md)): the room's
+goal, with the tier of what it drops on the game, and the goal everyone has
+for themselves (`goal`), with whoever is closest to theirs (`name` is empty
+when nobody's tapping). At most two a second, and only when something moved.
+`"race": null` takes it down. Sent right after `arcade` to a stage that
+connects.
+
 #### `ticker`
 
 ```json
@@ -387,7 +417,7 @@ turned sound effects off.
 { "v": 1, "t": "dj", "track": { "id": "werq", "title": "Werq", "artist": "Kevin MacLeod", "credit": "Kevin MacLeod (incompetech.com) · CC BY 4.0", "url": "/api/stage/<stageKey>/dj/werq", "seconds": 162 }, "offsetMs": 0, "next": "/api/stage/<stageKey>/dj/realizer" }
 ```
 
-The show's music ([ADR-0054](adr/0054-recorded-music-that-cannot-go-silent.md)):
+The show's music ([ADR-0055](adr/0055-recorded-music-that-cannot-go-silent.md)):
 play this recorded track from `offsetMs` in, crossfading from the one before;
 `"track": null` fades it out. The stage streams `url` (same origin, so it
 mixes into the stage's audio output), shows the title and `credit` while it
@@ -629,6 +659,20 @@ Its state shows up in the snapshot's `game` field.
 End the running game now; the stage returns to the normal show. While the
 loop's podium is being revealed, this ends the podium instead (and the
 ranking starts over).
+
+##### `arcade_start`
+
+`{ "kind": "arcade_start", "game": "lava" }`: the robot starts playing by
+itself and gifts start hitting its game (`ARCADE_KINDS`; without `game`, all
+of them in turn). The run of show and the gift powers wait until it stops.
+Sent again while it plays, it starts over. Its state shows up in the
+snapshot's `arcade` field.
+
+##### `arcade_stop`
+
+The robot stops and the run of show goes on from where it was. On a channel
+that starts it by itself (`persona.arcade`), it stays off until the next
+stream. Rejected when it isn't playing.
 
 ##### `dj_skip`
 

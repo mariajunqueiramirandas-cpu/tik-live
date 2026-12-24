@@ -9,16 +9,18 @@ import { startTestServer, stageKeyFrom, type TestServer } from "../harness";
 let server: TestServer;
 let cacheDir: string;
 const FAKE_MP3 = fakeMp3(40);
+/** What's on disk: enough of each kind the tests ask for, and quick to write and measure. */
+const STOCKED = [djTrack("werq")!, ...DJ_CATALOG.filter((t) => t.mood === "calm").slice(0, 4), ...DJ_CATALOG.filter((t) => t.style === "beats").slice(0, 4)];
 
 beforeAll(async () => {
-  // Every catalog track is already on disk, so nothing is fetched from the internet.
+  // These tracks are already on disk, and nothing is fetched from the internet.
   cacheDir = await mkdtemp(path.join(tmpdir(), "dj-api-"));
-  await Promise.all(DJ_CATALOG.map((track) => Bun.write(path.join(cacheDir, `${track.id}.mp3`), FAKE_MP3)));
+  await Promise.all(STOCKED.map((track) => Bun.write(path.join(cacheDir, `${track.id}.mp3`), FAKE_MP3)));
   server = await startTestServer({ env: { DJ_CACHE_DIR: cacheDir } });
   await new Promise<void>((resolve) => {
-    let left = DJ_CATALOG.length;
+    let left = STOCKED.length;
     server.deps.djCache.onChange(() => --left === 0 && resolve());
-    server.deps.djCache.stock(DJ_CATALOG);
+    server.deps.djCache.stock(STOCKED);
   });
 });
 afterAll(async () => {
@@ -79,7 +81,7 @@ describe("the automatic DJ", () => {
     const report = (id: string, sound: string) => stage.send({ v: 1, t: "telemetry", fps: 60, frameP95: 4, quality: 0, dj: { id, sound } });
     report(first.track.id, "playing");
     const status = await studio.next<{ state: RuntimeSnapshot }>((m) => m.t === "patch" && m.state.dj?.sound === "playing");
-    expect(status.state.dj).toMatchObject({ track: { id: first.track.id }, stock: { ready: DJ_CATALOG.length, total: DJ_CATALOG.length, error: null } });
+    expect(status.state.dj).toMatchObject({ track: { id: first.track.id }, stock: { ready: STOCKED.length, total: DJ_CATALOG.length, error: null } });
 
     // A track the stage can't play makes way for the next by itself.
     report(first.track.id, "failed");

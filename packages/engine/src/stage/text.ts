@@ -94,7 +94,7 @@ export class TextLayer implements Layer {
     const urgent = this.upNext.urgent && !compact;
     this.hook.update(dt, f.t, this.challenge.active ? 1 : f.game);
     this.challenge.update(dt, f.t, f.game, f.scale);
-    this.support.update(dt, f.t, loud || urgent ? 1 : f.game);
+    this.support.update(dt, f.t, loud || urgent ? 1 : f.game, f.scale);
     this.showcase.update(dt, f.t, loud || urgent || this.support.active ? 1 : f.game, f.scale);
     const banner = loud || this.support.active || this.showcase.active;
     // A goal close to done asks for the stage now and then while it's close.
@@ -102,7 +102,7 @@ export class TextLayer implements Layer {
     if (this.goals.near("gifts")) this.moments.queue.push("near-gifts", f.t);
     this.moments.update(dt, f.t, !compact && !banner && !urgent, f.scale);
     let placement: NextPlacement = "stage";
-    if (compact) placement = "column";
+    if (compact) placement = this.upNext.soon && !this.card.asking ? "column" : "hidden";
     else if ((banner && !urgent) || loud || this.moments.active) placement = "hidden";
     this.upNext.update(dt, f.t, placement, f.scale);
 

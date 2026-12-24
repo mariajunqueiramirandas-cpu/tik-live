@@ -74,6 +74,27 @@ test("captions and alerts appear when the host speaks and gifts arrive", async (
   expect(gold, "the rose's sticker, printed on yellow").toBeGreaterThan(20);
 });
 
+test("the AI notice stays readable at rest, in a game and during a big gift", async ({ page }) => {
+  // White letters on the dark wall, under the title at the left edge.
+  const letters = async () => {
+    let n = 0;
+    for (let y = 172; y <= 204; y += 2) for (let x = 50; x <= 200; x += 4) if (brightness(await probe(page, x, y)) > 620) n++;
+    return n;
+  };
+  await page.evaluate(() => (window as any).__lab.frame(2));
+  expect(await letters(), "at rest").toBeGreaterThan(60);
+  await page.evaluate(() => {
+    (window as any).__lab.scene("trivia");
+    (window as any).__lab.frame(5);
+  });
+  expect(await letters(), "in a game").toBeGreaterThan(60);
+  await page.evaluate(() => {
+    (window as any).__lab.gift("galaxy");
+    (window as any).__lab.frame(6.5);
+  });
+  expect(await letters(), "under a big gift").toBeGreaterThan(60);
+});
+
 test("up next and the rankings show under the badge, and leave when emptied", async ({ page }) => {
   // The panel's top-left corner area, clear of the orb and the alerts.
   const lit = async () => {
@@ -182,10 +203,10 @@ test("the support line stays up under the goals, and the gift showcase shows und
     for (let y = y0; y <= y1; y += 6) for (let x = x0; x <= x1; x += step) if (match(await probe(page, x, y))) n++;
     return n;
   };
-  // The support line sits right under the goals (they end near y 330), the showcase in the moment stage under the character.
-  const ticker = () => count(744, 1020, 346, 412, 12, gold);
+  // The support line sits right under the goals (they end near y 405), the showcase in the moment stage under the character.
+  const ticker = () => count(744, 1020, 424, 520, 12, gold);
   // Its lines take turns (gold for gifts, white for the free ways to help): up is any bright text there.
-  const tickerUp = () => count(744, 1020, 346, 412, 8, (rgba) => brightness(rgba) > 450);
+  const tickerUp = () => count(744, 1020, 424, 520, 8, (rgba) => brightness(rgba) > 450);
   const showcase = () => count(70, 1010, 710, 844, 30, gold);
   await page.evaluate(() => (window as any).__lab.frame(2));
   const before = { ticker: await ticker(), tickerUp: await tickerUp(), showcase: await showcase() };

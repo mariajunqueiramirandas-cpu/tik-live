@@ -32,7 +32,7 @@ export interface AppDeps {
   billing: BillingService;
   voices: VoiceCatalog;
   audio: AudioStore;
-  /** The DJ's tracks on disk (ADR-0054). */
+  /** The DJ's tracks on disk (ADR-0055). */
   djCache: DjCache;
   manager: RuntimeManager;
   /** Present when cloud broadcast is on for this server. */

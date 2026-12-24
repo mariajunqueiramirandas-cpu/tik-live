@@ -217,7 +217,7 @@ purchase endpoints return `409 billing_disabled`.
 |---|---|
 | `GET /s/:stageKey` | The stage page for OBS or TikTok LIVE Studio (1080×1920). `?role=preview` for the dashboard's monitor, `?role=broadcast` for the cloud broadcaster. |
 | `GET /api/stage/:stageKey/audio/:cueId` | One line of speech audio (`audio/mpeg`), kept in memory for about two minutes. The stage key is the only credential. |
-| `GET /api/stage/:stageKey/dj/:trackId` | A track of the music catalog (`audio/mpeg`, [ADR-0054](adr/0054-recorded-music-that-cannot-go-silent.md)), from the server's disk. The character page plays them from here too. Honors a single `Range: bytes=` range (206, or 416 outside the file). 404 for an unknown track or stage key; 503 with `Retry-After` while the file isn't on disk yet. |
+| `GET /api/stage/:stageKey/dj/:trackId` | A track of the music catalog (`audio/mpeg`, [ADR-0055](adr/0055-recorded-music-that-cannot-go-silent.md)), from the server's disk. The character page plays them from here too. Honors a single `Range: bytes=` range (206, or 416 outside the file). 404 for an unknown track or stage key; 503 with `Retry-After` while the file isn't on disk yet. |
 
 ## Identity provider routes
 

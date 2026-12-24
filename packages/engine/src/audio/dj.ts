@@ -2,7 +2,7 @@ import type { DjSound, StageServerPayload } from "@tik-live/shared";
 import { hold } from "./synth";
 
 /**
- * The show's music on the stage (ADR-0054): recorded tracks streamed with
+ * The show's music on the stage (ADR-0055): recorded tracks streamed with
  * media elements, two decks crossfading into each other, routed through
  * WebAudio into the AudioEngine's mix (after the speech analyser, so they
  * never move the mouth; before volume, mute and the broadcast tap, so OBS

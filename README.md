@@ -124,7 +124,7 @@ TikTok LIVE ──(chat, gifts, likes, follows, joins)──► Triage
   They follow the show (calm while waiting, louder in games), the creator
   picks the styles and can listen first, and a track that fails is skipped
   instead of leaving the show silent. No famous hits: those get a TikTok LIVE
-  muted ([ADR-0054](docs/adr/0054-recorded-music-that-cannot-go-silent.md)).
+  muted ([ADR-0055](docs/adr/0055-recorded-music-that-cannot-go-silent.md)).
 - **Presets**: nine ready-made hosts, from a cozy radio voice to a Brazilian
   party MC, a gaming caster and a study buddy.
 - **Cloud broadcast** (Pro): renders the stage in headless Chromium and

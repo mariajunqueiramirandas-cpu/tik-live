@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The show's music (ADR-0054): recorded tracks the stage plays one after
+ * The show's music (ADR-0055): recorded tracks the stage plays one after
  * another, under the host's voice, for as long as the host is on the air.
  * People made and recorded every one of them, and each is under a license
  * that lets a commercial LIVE play it and our server keep and serve the file:
@@ -251,7 +251,7 @@ export type DjStageTrack = z.infer<typeof djStageTrackSchema>;
 export const DJ_SOUND = ["playing", "loading", "blocked", "failed", "ended"] as const;
 export type DjSound = (typeof DJ_SOUND)[number];
 
-/** The DJ in the studio (ADR-0054). */
+/** The DJ in the studio (ADR-0055). */
 export interface DjStatus {
   track: { id: string; title: string; artist: string; endsInSec: number } | null;
   /** What the stage on air reports; null when no stage has said. */

@@ -8,7 +8,7 @@ import { toast } from "../../ui/toast-store";
 import s from "./character.module.css";
 
 /**
- * The styles the DJ may play, and every track to listen to first (ADR-0054).
+ * The styles the DJ may play, and every track to listen to first (ADR-0055).
  * Tracks play from our own server, the same files a stage gets.
  */
 export function DjTracks({ stageKey, styles, onChange }: { stageKey: string; styles: DjStyle[] | undefined; onChange: (styles: DjStyle[]) => void }) {
