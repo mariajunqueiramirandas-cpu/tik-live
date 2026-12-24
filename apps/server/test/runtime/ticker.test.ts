@@ -4,11 +4,11 @@ import { PERKS } from "../../src/runtime/perks";
 import { supportTicker } from "../../src/runtime/ticker";
 
 describe("the support ticker (ADR-0041)", () => {
-  it("leads with the bills, lists every gift power with its price, and fits the stage message", () => {
+  it("leads with the bills, lists the gift powers up to 1,000 diamonds with their prices, and fits the stage message", () => {
     const ticker = supportTicker({ perks: true, asks: "light" });
     expect(tickerSchema.parse(ticker)).toEqual(ticker);
     expect(ticker.lines[0]).toEqual({ way: "gift", text: "Presentes pagam as contas da IA" });
-    expect(ticker.lines.filter((line) => line.diamonds)).toEqual(PERKS.map((perk) => ({ way: "gift", text: perk.card, diamonds: perk.diamonds })));
+    expect(ticker.lines.filter((line) => line.diamonds)).toEqual(PERKS.filter((perk) => perk.diamonds >= 5 && perk.diamonds <= 1_000).map((perk) => ({ way: "gift", text: perk.card, diamonds: perk.diamonds })));
     expect(ticker.lines.map((line) => line.way).filter((way) => way !== "gift")).toEqual(["like", "follow", "share"]);
   });
 

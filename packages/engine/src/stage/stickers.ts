@@ -150,6 +150,8 @@ class Sticker {
   slotW = 0;
   leaveAt = Infinity;
   painted = 0;
+  /** The first gift this person ever sent (ADR-0054): it says so. */
+  debut = false;
 
   constructor(ctx: StageContext) {
     this.art = new TextSprite(ctx.gl);
@@ -203,7 +205,7 @@ export class Stickers {
     return { show: count("show"), wall: count("wall") + count("fly"), waiting: count("waiting") };
   }
 
-  add(name: string, gift: string, diamonds: number, count: number, now: number): void {
+  add(name: string, gift: string, diamonds: number, count: number, now: number, debut = false): void {
     const tier = giftTier(diamonds);
     // More of the same from the same hand: count up on the sticker that's already there.
     for (const s of this.pool) {
@@ -244,6 +246,7 @@ export class Stickers {
     slot.diamonds = diamonds;
     slot.count = Math.max(1, count);
     slot.lastAt = now;
+    slot.debut = debut;
     slot.turn = (this.random() - 0.5) * 0.12;
     this.seeds = (this.seeds + 1) % 997;
     slot.painted = this.seeds;
@@ -559,6 +562,15 @@ export class Stickers {
         ctx.fillStyle = WHITE;
         ctx.fillText(rarity.label, inner.x + 14, inner.y + 43);
       }
+      if (s.debut) {
+        const y = inner.y + (s.tier > 0 ? 62 : 0);
+        const text = "1º PRESENTE";
+        ctx.font = slim(44);
+        ctx.fillStyle = RED;
+        ctx.fillRect(inner.x, y, measureText(slim(44), text) + 30, 62);
+        ctx.fillStyle = WHITE;
+        ctx.fillText(text, inner.x + 15, y + 47);
+      }
       const price = formatCount(s.diamonds);
       const pf = fat(46);
       const pw = measureText(pf, price) + 72;
@@ -597,6 +609,7 @@ export class Stickers {
       if (s.tier === 1) ctx.fillRect(inner.x, inner.y, inner.w, picture);
       ctx.fillRect(inner.x, inner.y + picture, inner.w, nameH);
       ctx.fillRect(inner.x, inner.y, measureText(slim(40), rarity.label) + 28, 56);
+      if (s.debut) ctx.fillRect(inner.x, inner.y + (s.tier > 0 ? 62 : 0), measureText(slim(44), "1º PRESENTE") + 30, 62);
       const priceW = measureText(fat(46), formatCount(s.diamonds)) + 72;
       ctx.fillRect(inner.x + inner.w - priceW, inner.y, priceW, 62);
       if (s.tier >= 2) {

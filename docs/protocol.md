@@ -120,13 +120,15 @@ waiting to be spoken are discarded, and the caption clears at once.
 ```
 
 An on-screen alert. `kind` is `gift`, `follow`, `share`, `level`, `crown`,
-`perk` or `raffle`; gift alerts also carry `giftName`, `count` and
-`diamonds`, and `level` alerts (a viewer reached a new fan level,
+`perk`, `raffle` or `back`; gift alerts also carry `giftName`, `count` and
+`diamonds`, and `debut` for the first gift that viewer ever sent here, and `level` alerts (a viewer reached a new fan level,
 [ADR-0037](adr/0037-fan-levels-and-passers-by.md)) carry `level`. `crown`:
 the viewer just took first place among the gifters; `perk`: a gift just
 unlocked a gift power, named in `perk` ("Dono da live",
 [ADR-0039](adr/0039-gift-powers.md)); `raffle`: the viewer won the raffle
-([ADR-0040](adr/0040-room-challenges-and-opinions.md)). Up to four alerts
+([ADR-0040](adr/0040-room-challenges-and-opinions.md)); `back`: someone who
+gifted on an earlier stream just came in, `big` for the show's biggest
+supporters ([ADR-0054](adr/0054-the-gift-ladder.md)). Up to four alerts
 stack on screen; each stays about six seconds.
 
 #### `segment`
@@ -253,12 +255,14 @@ after `hello` to a stage that connects while it's up.
 #### `perks`
 
 ```json
-{ "v": 1, "t": "perks", "card": { "title": "O QUE SEU PRESENTE FAZ", "rows": [{ "diamonds": 5, "text": "fura-fila no chat" }, { "diamonds": 30, "text": "escolhe o próximo jogo" }, { "diamonds": 99, "text": "ganha um hino da IA" }, { "diamonds": 199, "text": "dono da live por 5 min" }], "every": "Todo presente: seu nome na live + Top Doadores" } }
+{ "v": 1, "t": "perks", "card": { "title": "SEU PRESENTE MUDA A LIVE", "rows": [{ "diamonds": 1, "text": "vira figurinha" }, { "diamonds": 5, "text": "fura a fila" }, { "diamonds": 10, "text": "pinta o paredão" }, { "diamonds": 20, "text": "veste a IA" }, { "diamonds": 30, "text": "escolhe o jogo" }], "every": "Primeiro presente já fura a fila" } }
 ```
 
 The gift powers on offer ([ADR-0039](adr/0039-gift-powers.md)): what a gift
-of so many diamonds unlocks, cheapest first, up to five rows of about 22
-characters, and optionally what `every` gift gets. The stage shows it as a
+of so many diamonds unlocks, cheapest first, up to five rows of about 16
+characters, and optionally a line about `every` gift. The ladder has more
+steps than that, so the server sends a different page each time
+([ADR-0054](adr/0054-the-gift-ladder.md)). The stage shows it as a
 big showcase under the character, in the challenge's place
 ([ADR-0041](adr/0041-support-ticker-and-gift-showcase.md)), for about 15
 seconds every few minutes; it steps aside for a game, a `challenge` or a
@@ -272,13 +276,32 @@ that connects while it's up.
 ```
 
 The always-on support ticker ([ADR-0041](adr/0041-support-ticker-and-gift-showcase.md)):
-a title and up to twelve lines, each with a `way` (`like`, `follow`,
+a title and up to twenty lines, each with a `way` (`like`, `follow`,
 `share` or `gift`) that picks its icon; a `gift` line with `diamonds` is
 a gift power, shown with its price. The stage shows it right of the
 character, under the goals, and turns to the next line every few seconds
 on its own, so it's
 sent once, and again only when what it says changes. `"ticker": null`
 takes it down. Sent right after `hello` to a stage that connects.
+
+#### `powers`
+
+```json
+{ "v": 1, "t": "powers", "powers": { "paint": { "kind": "azul", "by": "duda", "leftMs": 90000 }, "nick": { "text": "Zé da Manga", "by": "caio", "leftMs": 540000 }, "legends": ["rafa"], "hint": { "by": "duda", "words": ["azul", "roxo", "verde"], "leftMs": 25000 } } }
+```
+
+What gifts are changing on the show right now
+([ADR-0054](adr/0054-the-gift-ladder.md)), whole each time, or
+`"powers": null` for nothing. Each change has who gave it (`by`) and how
+long it has left from receipt (`leftMs`): `paint` (the wall), `outfit` (what
+the host wears), `voice` (an effect the stage puts on the voice from the
+next line on), `mood` (how the host behaves; the stage only shows whose it
+is), `nick` (the host's name badge), `party` (`room` when the whole room
+earned it) and `title` (the show carries a gifter's name). `legends` are the
+names on the gold plaque until the stream ends. `hint` is the words that
+giver can type to change what they gave. Sent when something changes, never
+for the clocks. Sent right after `hello`, with the time left from then, to a
+stage that connects.
 
 #### `boss`
 

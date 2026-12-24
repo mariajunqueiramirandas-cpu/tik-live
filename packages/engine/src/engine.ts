@@ -1,4 +1,4 @@
-import { disclosureText, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
+import { disclosureText, type GiftPowers, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
 import { QualityGovernor } from "./anim/governor";
 import { createRandom } from "./anim/random";
 import { Spring, SpringVector, SPRINGS } from "./anim/spring";
@@ -13,9 +13,11 @@ import { FULLSCREEN_VERTEX, RECT_VERTEX, SPRITE_FRAGMENT, SPRITE_SINGLE_FRAGMENT
 import { AtmosphereLayer, STAGE_HEIGHT, STAGE_WIDTH } from "./stage/atmosphere";
 import { CharacterLayer } from "./stage/character";
 import type { FxLayer, NowPlayingSource } from "./stage/fx";
+import type { PowersLayer } from "./stage/powers";
 import { Frame, type Layer, type StageContext } from "./stage/layer";
 import { TextLayer } from "./stage/text";
 import { fat, slim } from "./text/kit";
+import { PAINT_INKS } from "./text/powers";
 import { FONT_FAMILY, type TextSprite } from "./text/sprites";
 
 export const ENGINE_VERSION = "1.2.0";
@@ -273,6 +275,13 @@ export class Engine implements StageEngine {
   private readonly text: TextLayer;
   private fx: FxLayer | null = null;
   private game: GameLayer | null = null;
+  /** What gifts are changing (ADR-0054): the clothes, the badge, the party; and until when the wall's paint and the voice are theirs. */
+  private powers: PowersLayer | null = null;
+  private wallInk: string | null = null;
+  private wallUntil = -1;
+  private voiceUntil = -1;
+  /** When the server last said hello: what comes right after it was already on. */
+  private helloAt = -Infinity;
   /** Update order (the character first: others follow where it is). */
   private updates: Layer[] = [];
   /** Draw order, back to front. */
@@ -394,6 +403,9 @@ export class Engine implements StageEngine {
     }
     switch (message.t) {
       case "hello":
+        this.helloAt = this.time;
+        this.setLook(message.name, message.look);
+        break;
       case "look":
         this.setLook(message.name, message.look);
         break;
@@ -415,7 +427,7 @@ export class Engine implements StageEngine {
         if (kind !== "gift") this.text.alerts.push(kind, name, alertDetail(message), this.time, this.scale);
         if (kind === "gift") this.character.face.lookAt(0.7, -0.4, this.time + 2.2);
         else this.character.kick(-4);
-        this.whenLoaded(() => this.fx?.alert(kind, name, message.giftName ?? "", message.diamonds ?? 0, this.time, message.count ?? 1));
+        this.whenLoaded(() => this.fx?.alert(kind, name, message.giftName ?? "", message.diamonds ?? 0, this.time, message.count ?? 1, message));
         break;
       }
       case "segment":
@@ -447,6 +459,9 @@ export class Engine implements StageEngine {
         break;
       case "ticker":
         this.text.ticker.set(message.ticker, this.time, this.scale);
+        break;
+      case "powers":
+        this.setPowers(message.powers);
         break;
       case "boss":
         this.text.boss.set(message.boss, this.time, this.scale);
@@ -481,10 +496,42 @@ export class Engine implements StageEngine {
     const nameChanged = name !== this.name;
     this.name = name;
     this.look = look;
-    this.colors.setTarget([...hexToRgb(look.primary), ...hexToRgb(look.secondary), ...hexToRgb(wallPaint(look.background))]);
+    this.paintWall();
     this.character.style.target = look.character === "orb" ? 1 : 0;
     this.text.setGlow(look.primary);
     if (nameChanged) this.text.chrome.setBadge(disclosureText(name), this.scale);
+  }
+
+  /** The host's colors, and the wall in its own paint or the one a gift bought. */
+  private paintWall(): void {
+    const { primary, secondary, background } = this.look;
+    this.colors.setTarget([...hexToRgb(primary), ...hexToRgb(secondary), ...hexToRgb(this.wallInk ?? wallPaint(background))]);
+  }
+
+  /** What gifts are changing on the show (ADR-0054), whole each time. */
+  private setPowers(powers: GiftPowers | null): void {
+    const { paint, voice } = powers ?? {};
+    this.wallInk = paint ? PAINT_INKS[paint.kind] : null;
+    this.wallUntil = paint ? this.time + paint.leftMs / 1000 : -1;
+    this.paintWall();
+    this.audio.setVoiceEffect(voice?.kind ?? null);
+    this.voiceUntil = voice ? this.time + voice.leftMs / 1000 : -1;
+    this.text.setPowers(powers, this.time, this.scale);
+    // Right after connecting the stage is told what's already on: that's not news.
+    const fresh = this.time - this.helloAt > 1;
+    this.whenLoaded(() => this.powers?.set(powers, this.time, this.scale, fresh));
+  }
+
+  /** The server says when something ends; if it goes quiet, the paint and the voice still end on time. */
+  private endPowers(): void {
+    if (this.wallInk && this.time >= this.wallUntil) {
+      this.wallInk = null;
+      this.paintWall();
+    }
+    if (this.voiceUntil >= 0 && this.time >= this.voiceUntil) {
+      this.voiceUntil = -1;
+      this.audio.setVoiceEffect(null);
+    }
   }
 
   /** The current look (for editors that need to diff). */
@@ -504,8 +551,8 @@ export class Engine implements StageEngine {
 
   /** Resolves once effects and game scenes are loaded (tests render after it). */
   ready(): Promise<void> {
-    this.extras ??= Promise.all([import("./stage/fx"), import("./game/scene"), import("./audio/music"), import("./audio/dj")]).then(
-      ([fx, game, music, dj]) => {
+    this.extras ??= Promise.all([import("./stage/fx"), import("./game/scene"), import("./audio/music"), import("./audio/dj"), import("./stage/powers")]).then(
+      ([fx, game, music, dj, powers]) => {
         if (this.destroyed) return;
         const player = new music.MusicPlayer(this.audio);
         const deck = new dj.DjDeck(this.audio, { musicPlaying: () => player.nowPlaying() !== null });
@@ -518,6 +565,7 @@ export class Engine implements StageEngine {
         };
         this.fx = new fx.FxLayer(this.ctx, this.character, nowPlaying, this.random);
         this.game = new game.GameLayer(this.ctx);
+        this.powers = new powers.PowersLayer(this.ctx, this.character, this.fx);
         this.stack();
         this.fx.repaint(this.scale);
         const waiting = this.waiting;
@@ -622,11 +670,13 @@ export class Engine implements StageEngine {
     const { atmosphere, character, text, fx, game } = this;
     this.updates = [character];
     if (fx) this.updates.push(fx.behind, fx.ahead);
+    if (this.powers) this.updates.push(this.powers);
     if (game) this.updates.push(game);
     this.updates.push(atmosphere, text);
     this.layers = [atmosphere];
     if (fx) this.layers.push(fx.behind);
     this.layers.push(character);
+    if (this.powers) this.layers.push(this.powers);
     if (game) this.layers.push(game);
     if (fx) this.layers.push(fx.ahead);
     this.layers.push(text);
@@ -724,6 +774,7 @@ export class Engine implements StageEngine {
     f.moteFraction = this.governor.settings.moteFraction;
     f.speaking = this.speaker.current !== null;
     f.amplitude += (this.audio.amplitude() - f.amplitude) * Math.min(1, dt * 20);
+    this.endPowers();
     this.colors.step(dt);
     this.gameMix.step(dt);
     f.game = Math.max(0, Math.min(1, this.gameMix.value));
@@ -738,7 +789,8 @@ export class Engine implements StageEngine {
       f.hostSecondary[i] = s;
       f.primary[i] = game ? p + (game.colors.get(i) - p) * tint : p;
       f.secondary[i] = game ? s + (game.colors.get(3 + i) - s) * tint : s;
-      f.background[i] = game ? b + (game.colors.get(6 + i) - b) * tint : b;
+      // A wall somebody paid to paint stays theirs under a game.
+      f.background[i] = game && !this.wallInk ? b + (game.colors.get(6 + i) - b) * tint : b;
     }
     const updates = this.updates;
     for (let i = 0; i < updates.length; i++) (updates[i] as Layer).update(dt, f);
@@ -875,6 +927,8 @@ export function alertDetail(message: Extract<StageServerPayload, { t: "alert" }>
       return `${message.perk || "um poder"}!`;
     case "raffle":
       return "ganhou o sorteio!";
+    case "back":
+      return "voltou pra live!";
     case "follow":
       return "começou a seguir";
     default:

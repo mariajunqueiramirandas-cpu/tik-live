@@ -57,6 +57,8 @@ export class ViewerMemory {
   private readonly dirty = new Set<string>();
   private readonly toLoad = new Set<string>();
   private readonly loaded = new Set<string>();
+  /** Whose stored history (or its absence) is in the cache. */
+  private readonly known = new Set<string>();
   private loadTimer: ReturnType<typeof setTimeout> | undefined;
   private inflight: Promise<void> = Promise.resolve();
   private readonly now: () => number;
@@ -103,6 +105,12 @@ export class ViewerMemory {
   /** True when this viewer has been here on a previous stream. */
   isReturning(id: string): boolean {
     return (this.viewers.get(id)?.visits ?? 0) > 1;
+  }
+
+  /** Never sent a gift here, on any stream. False while their history is still loading: better quiet than wrong. */
+  neverGifted(id: string): boolean {
+    if (this.options.persistence && !this.known.has(id)) return false;
+    return (this.viewers.get(id)?.diamonds ?? 0) === 0 && Object.keys(this.viewers.get(id)?.gifts ?? {}).length === 0;
   }
 
   /** One-line summary for the host prompt, e.g. "returning (4 visits), gifted 340 diamonds". */
@@ -220,6 +228,7 @@ export class ViewerMemory {
     try {
       const rows = await this.options.persistence.load(ids);
       for (const row of rows) this.merge(row);
+      for (const id of ids) this.known.add(id);
     } catch (err) {
       this.options.log?.warn("could not load viewer memory", err);
     }
@@ -257,6 +266,7 @@ export class ViewerMemory {
     for (const record of clean.slice(0, this.viewers.size - MAX_CACHED)) {
       this.viewers.delete(record.id);
       this.loaded.delete(record.id);
+      this.known.delete(record.id);
     }
   }
 }

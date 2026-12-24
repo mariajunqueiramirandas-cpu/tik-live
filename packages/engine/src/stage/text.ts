@@ -1,7 +1,8 @@
-import type { LeaderBoard, LeaderRow } from "@tik-live/shared";
+import type { GiftPowers, LeaderBoard, LeaderRow } from "@tik-live/shared";
 import { Alerts, BossBadge, Chrome, giftCameIn, GoalPanel, LeaderCard, SupportTicker, toastSlots, UpNext, type NextPlacement } from "../text/hud";
 import { HUD } from "../text/kit";
 import { ChallengeBanner, GiftShowcase, HookBanner, MomentStage, SupportBanner } from "../text/spotlight";
+import { LegendPlaque, PowerCard, poweredTitle } from "../text/powers";
 import { Caption } from "../text/sprites";
 import type { Frame, Layer, StageContext } from "./layer";
 
@@ -40,6 +41,8 @@ export class TextLayer implements Layer {
   readonly showcase: GiftShowcase;
   readonly support: SupportBanner;
   readonly moments: MomentStage;
+  readonly powers: PowerCard;
+  readonly plaque: LegendPlaque;
 
   constructor(private readonly ctx: StageContext) {
     this.caption = new Caption(ctx.gl);
@@ -54,6 +57,8 @@ export class TextLayer implements Layer {
     this.ticker = new SupportTicker(ctx.gl);
     this.showcase = new GiftShowcase(ctx.gl);
     this.support = new SupportBanner(ctx.gl);
+    this.powers = new PowerCard(ctx.gl);
+    this.plaque = new LegendPlaque(ctx.gl);
     const { card, goals } = this;
     this.moments = new MomentStage(ctx.gl, {
       rows: (board) => card.rows(board),
@@ -66,6 +71,13 @@ export class TextLayer implements Layer {
   /** The host's color: the paper behind the word it is saying. */
   setGlow(color: string): void {
     this.caption.setGlow(color);
+  }
+
+  /** What gifts are changing (ADR-0054): who did what, the show's name, the plaque. */
+  setPowers(powers: GiftPowers | null, now: number, scale: number): void {
+    this.powers.set(powers, now, scale);
+    this.plaque.set(powers?.legends ?? [], now, scale);
+    this.chrome.takeTitle(poweredTitle(powers), this.plaque.active, scale);
   }
 
   /** A ranking changed: the kings card, and the top three on the stage when it matters. */
@@ -114,7 +126,10 @@ export class TextLayer implements Layer {
     this.ticker.update(dt, f.t, this.goals.bottom(), compact, nameCard, f.scale);
     const top = (compact ? this.goals.bottom() : this.ticker.bottom(this.goals.bottom())) + HUD.gap;
     this.alerts.update(dt, f.t, top, toastSlots(top, compact ? HUD.boardTop : ALERTS_FLOOR), compact, f.scale);
-    this.boss.update(dt, f.t, this.card.bottom(this.upNext.columnHeight), f.game, f.scale);
+    const kings = this.card.bottom(this.upNext.columnHeight);
+    this.boss.update(dt, f.t, kings, f.game, f.scale);
+    this.powers.update(dt, f.t, this.boss.bottom(kings), f.game, f.scale);
+    this.plaque.update(dt, f.t, f.scale);
   }
 
   draw(f: Frame): void {
@@ -132,6 +147,8 @@ export class TextLayer implements Layer {
     ctx.drawSprite(this.challenge.sprite);
     ctx.drawSprite(this.challenge.timer);
     ctx.drawSprite(this.boss.sprite);
+    ctx.drawSprite(this.powers.sprite);
+    ctx.drawSprite(this.plaque.sprite);
     // The disclosure badge is a legal requirement: it's drawn last but one and never hidden.
     ctx.drawSprite(this.chrome.badge);
     this.alerts.forEachSprite(ctx.drawSprite);
@@ -148,6 +165,8 @@ export class TextLayer implements Layer {
     this.goals.repaint(scale);
     this.hook.repaint(scale);
     this.boss.repaint(scale);
+    this.powers.repaint(scale);
+    this.plaque.repaint(scale);
     this.challenge.repaint(scale);
     this.ticker.repaint(scale);
     this.showcase.repaint(scale);

@@ -1,6 +1,9 @@
 import type { GiftAsks, Ticker } from "@tik-live/shared";
 import { PERKS } from "./perks";
 
+/** The dearest step the ticker lists: the ones above only come up on the menu, so the line gets round to the small gifts sooner. */
+const TICKER_TOP = 1_000;
+
 type TickerLine = Ticker["lines"][number];
 
 /**
@@ -12,7 +15,7 @@ export function supportTicker(options: { perks: boolean; asks: GiftAsks }): Tick
   const gifts: TickerLine[] = [
     { way: "gift", text: "Presentes pagam as contas da IA" },
     { way: "gift", text: "Todo presente: seu nome na live" },
-    ...(options.perks ? PERKS.map((perk) => ({ way: "gift" as const, text: perk.card, diamonds: perk.diamonds })) : []),
+    ...(options.perks ? PERKS.filter((perk) => perk.diamonds >= 5 && perk.diamonds <= TICKER_TOP).map((perk) => ({ way: "gift" as const, text: perk.card, diamonds: perk.diamonds })) : []),
     { way: "gift", text: "Top Doadores: coroa pro 1º lugar" },
     { way: "gift", text: "Presente no jogo: power-up pra todos" },
   ];

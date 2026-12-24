@@ -478,7 +478,7 @@ describe("Director ordering", () => {
     const thanks = host.turns.at(-1)!;
     expect(thanks.kind).toBe("thanks");
     expect(thanks.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["leo"]);
-    expect(thanks.context.brief).toContain("Now: This turn is only for the gifters. Thank e5 (gift).");
+    expect(thanks.context.brief).toContain("Now: This turn is only for the gifters. Thank e5 (gift, the first gift they ever sent here, make them feel it).");
     await step(2_000);
     const react = host.turns.at(-1)!;
     const who = react.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""));
