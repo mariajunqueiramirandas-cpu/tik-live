@@ -251,22 +251,22 @@ void main() {
   float ang = atan(p.y, p.x);
   float wob = 1.0 + 0.025 * sin(3.0 * ang + u_time * 1.7) + 0.018 * sin(2.0 * ang - u_time * 1.1) + u_amp * 0.022 * sin(5.0 * ang + u_time * 7.0);
   float dBody = length(p) - wob;
-  float body = fill(dBody, aa);
+  // Cut out of printed paper: flat ink inside a thick black line (ADR-0052).
+  float body = fill(dBody - 0.055, aa);
 
-  // Body: lit from the top left, primary into secondary toward the rim.
-  float g = clamp(length(p - vec2(-0.3, -0.35)) / 1.35, 0.0, 1.0);
-  vec3 c2 = mix(u_primary, u_secondary, 0.65);
-  vec3 col = mix(vec3(1.0), u_primary, smoothstep(0.0, 0.27, g));
-  col = mix(col, c2, smoothstep(0.27, 0.8, g));
-  col = mix(col, u_secondary, smoothstep(0.8, 1.0, g));
-  col += u_primary * smoothstep(-0.25, 0.0, dBody) * 0.22;
+  // Two inks and no gradient: the second one shades the first in dots, bigger toward the bottom right.
+  float shade = smoothstep(0.42, 1.12, length(p - vec2(-0.34, -0.42)) / 1.35);
+  vec2 cell = rot(0.62) * p / 0.082;
+  float dotR = sqrt(shade) * 0.78;
+  float second = shade < 0.004 ? 0.0 : fill(length(fract(cell) - 0.5) - dotR, aa / 0.082);
+  vec3 col = mix(u_primary, u_secondary, second);
+  // A flat catch of light, and a smaller one under it.
+  float gloss = fill(sdEllipse(rot(-0.62) * (p - vec2(-0.5, -0.56)), vec2(0.2, 0.085)), aa);
+  gloss = max(gloss, fill(length(p - vec2(-0.74, -0.27)) - 0.045, aa));
+  col = mix(col, vec3(1.0), gloss * 0.92);
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, vec3(lum) * 0.9, u_desat);
   col = mix(col, u_gold, u_flash * 0.22);
-
-  // Gloss.
-  float gloss = fill(sdEllipse(rot(-0.6) * (p - vec2(-0.38, -0.5)), vec2(0.2, 0.1)), aa * 3.0 + 0.03);
-  col = mix(col, vec3(1.0), gloss * 0.35);
 
   // Face.
   vec2 gaze = u_gaze * 0.08;
@@ -315,11 +315,13 @@ void main() {
   for (int i = 0; i < 2; i++) {
     float side = i == 0 ? -1.0 : 1.0;
     vec2 bq = (p - vec2(side * 0.5, 0.16) - gaze) / vec2(0.12, 0.06);
-    blush += exp(-dot(bq, bq) * 1.6);
+    blush = max(blush, fill((length(bq) - 1.0) * 0.06, aa));
   }
-  col = mix(col, u_secondary, clamp(blush, 0.0, 1.0) * u_blush * 0.5);
+  col = mix(col, vec3(1.0, 0.24, 0.42), blush * u_blush * 0.75);
   col = mix(col, u_ink, ink);
   col = mix(col, vec3(1.0), shine * 0.92);
+
+  col = mix(col, vec3(0.082, 0.067, 0.055), fill(-dBody, aa));
 
   // The light around it is on the wall (LIGHT_FRAGMENT).
   o = vec4(col * body, body) * u_alpha;

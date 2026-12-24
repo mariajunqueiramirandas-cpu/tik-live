@@ -1,14 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { hueRgb, hypeFor, STAMPS } from "../src/stage/hype";
 
-describe("hype mode (ADR-0046)", () => {
-  it("gives every gift lights, sunglasses, a stamp and hitmarkers, and more of everything to bigger ones", () => {
-    const tiers = ([0, 1, 2, 3] as const).map((tier) => hypeFor(tier));
+describe("hype mode (ADR-0046, ADR-0052)", () => {
+  it("gives every gift lights and more of everything to bigger ones, so each class is another party", () => {
+    const tiers = ([0, 1, 2, 3, 4] as const).map((tier) => hypeFor(tier));
     for (const level of tiers) {
       expect(level.lights).toBeGreaterThan(0);
-      expect(level.glasses).toBeGreaterThan(0);
-      expect(level.stamps).toBeGreaterThanOrEqual(1);
-      expect(level.hits).toBeGreaterThanOrEqual(3);
     }
     for (let i = 1; i < tiers.length; i++) {
       const [before, after] = [tiers[i - 1]!, tiers[i]!];
@@ -17,19 +14,20 @@ describe("hype mode (ADR-0046)", () => {
       expect(after.hits).toBeGreaterThan(before.hits);
       expect(after.stamps).toBeGreaterThanOrEqual(before.stamps);
     }
-    // Lasers from 10 diamonds up.
-    expect(tiers.map((level) => level.lasers > 0)).toEqual([false, true, true, true]);
+    // Sunglasses from 10 diamonds, the wall in gold from 1,000.
+    expect(tiers.map((level) => level.glasses > 0)).toEqual([false, true, true, true, true]);
+    expect(tiers.map((level) => level.gold > 0)).toEqual([false, false, false, true, true]);
   });
 
   it("keeps the party going longer through a combo, up to a cap", () => {
     const one = hypeFor(0, 1);
     const three = hypeFor(0, 3);
     expect(three.lights).toBeGreaterThan(one.lights);
-    expect(three.lasers).toBeGreaterThan(0); // three roses in a row bring the lasers out
+    expect(three.glasses).toBeGreaterThan(0); // three roses in a row bring the sunglasses out
     expect(three.hits).toBeGreaterThan(one.hits);
     expect(hypeFor(0, 5).stamps).toBe(one.stamps + 1);
     expect(hypeFor(3, 100).lights).toBe(hypeFor(3, 50).lights);
-    expect(hypeFor(3, 100).stamps).toBeLessThanOrEqual(4);
+    expect(hypeFor(4, 100).stamps).toBeLessThanOrEqual(4);
   });
 
   it("walks the color wheel for the RGB lights", () => {

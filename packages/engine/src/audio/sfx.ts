@@ -145,7 +145,71 @@ function horn(ctx: BaseAudioContext, out: AudioNode, t: number, dur: number): nu
   return end;
 }
 
+/** When a gift's sticker hits the wall, after its alert (SLAM_S in stage/stickers.ts). */
+const LANDS = 0.24;
+
+/** A sticker slapped on a wooden box: the palm, the wood and, for the dear ones, the sub under it. */
+function slap(ctx: BaseAudioContext, out: AudioNode, t: number, weight: number): number {
+  const p = new Patch(ctx, t, out);
+  p.noise(p.filter("bandpass", 1500 - weight * 500, 0.8, p.out));
+  let end = p.play(adsr(p.out.gain, t, 1.1, 0.001, 0.03 + weight * 0.03, 0, t + 0.14, 0.02)).end;
+  const b = new Patch(ctx, t, out);
+  const o = b.osc("sine", 190 - weight * 60, b.out);
+  o.frequency.setValueAtTime(190 - weight * 60, t);
+  o.frequency.exponentialRampToValueAtTime(70 - weight * 30, t + 0.12 + weight * 0.2);
+  end = Math.max(end, b.play(adsr(b.out.gain, t, 0.9 + weight * 0.5, 0.002, 0.08 + weight * 0.3, 0, t + 0.25 + weight * 0.6, 0.04)).end);
+  return end;
+}
+
+/** Light running over foil: thin bells climbing, closer together the dearer it is. */
+function glint(ctx: BaseAudioContext, out: AudioNode, t: number, notes: readonly number[], gap: number, vel: number): number {
+  return seq(ctx, out, t, "bell", notes.map((midi, i) => [midi, i * gap, 0.12] as const), vel);
+}
+
+/** Air sucked in before something big lands. */
+function inhale(ctx: BaseAudioContext, out: AudioNode, t: number, seconds: number, vel: number): number {
+  const p = new Patch(ctx, t, out);
+  const f = p.filter("bandpass", 300, 1.2, p.out);
+  p.noise(f);
+  f.frequency.setValueAtTime(300, t);
+  f.frequency.exponentialRampToValueAtTime(5200, t + seconds);
+  const g = p.out.gain;
+  g.setValueAtTime(0.0001, t);
+  g.exponentialRampToValueAtTime(vel, t + seconds);
+  g.setTargetAtTime(0, t + seconds, 0.012);
+  return p.play(t + seconds + 0.1).end;
+}
+
 const RECIPES: Record<Sound, Recipe> = {
+  // Gifts, by class (ADR-0052). Each lands on the frame its sticker does.
+  sticker: (ctx, out, t) => Math.max(slap(ctx, out, t + LANDS, 0), glint(ctx, out, t + LANDS + 0.03, [84, 91], 0.07, 0.35)),
+  shiny: (ctx, out, t) => Math.max(slap(ctx, out, t + LANDS, 0.25), glint(ctx, out, t + LANDS + 0.02, [88, 91, 95, 100], 0.06, 0.42)),
+  foil(ctx, out, t) {
+    const hit = t + LANDS;
+    inhale(ctx, out, t, LANDS, 0.35);
+    const end = Math.max(slap(ctx, out, hit, 0.6), crash(ctx, out, hit, 0.5, 0.7));
+    return Math.max(end, glint(ctx, out, hit + 0.05, [76, 81, 83, 88, 93, 95, 100], 0.055, 0.42));
+  },
+  golden(ctx, out, t) {
+    const hit = t + LANDS;
+    inhale(ctx, out, t, LANDS, 0.55);
+    let end = Math.max(slap(ctx, out, hit, 1), crash(ctx, out, hit, 0.9, 1.1));
+    for (const midi of [55, 59, 62, 67]) end = Math.max(end, brass(ctx, out, midi, hit, 0.22, 0.55));
+    for (const midi of [60, 64, 67, 72]) end = Math.max(end, brass(ctx, out, midi, hit + 0.34, 0.85, 0.55));
+    return Math.max(end, glint(ctx, out, hit + 0.4, [84, 88, 91, 96], 0.09, 0.4));
+  },
+  /** The name lands letter by letter on toms, then the whole wall answers. */
+  takeover(ctx, out, t) {
+    inhale(ctx, out, t, 0.48, 0.8);
+    const toms: Array<[number, number]> = [];
+    for (let i = 0; i < 6; i++) toms.push([i * 0.13, 0.75 + i * 0.08]);
+    hits(ctx, out, t + 0.5, 0.85, "lowpass", 170, 5, toms, 0.05);
+    const hit = t + 1.28;
+    let end = Math.max(slap(ctx, out, hit, 0.8), crash(ctx, out, hit, 1, 0.55));
+    for (const midi of [48, 60, 64, 67, 72]) end = Math.max(end, brass(ctx, out, midi, t + 0.5, 0.7, 0.32));
+    for (const midi of [53, 65, 69, 72]) end = Math.max(end, brass(ctx, out, midi, hit, 0.18, 0.55));
+    return end;
+  },
   pop(ctx, out, t) {
     const p = new Patch(ctx, t, out);
     const o = p.osc("sine", 260, p.out);

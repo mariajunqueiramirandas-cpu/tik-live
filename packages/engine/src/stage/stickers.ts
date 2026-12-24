@@ -40,6 +40,8 @@ export const RARITIES: readonly Rarity[] = [
   { label: "SUPREMA", hold: 5.4, width: 960, wall: 290, stays: 3600, foil: 4 },
 ];
 
+/** How wide each is during a game. */
+const COMPACT = [290, 350, 560, 670, 780] as const;
 const ASPECT = 0.74;
 /** The sticker's own drawing size. */
 const ART_W = 720;
@@ -226,6 +228,7 @@ export class Stickers {
         return;
       }
       s.tier = grown;
+      this.paint(s);
       this.start(s, now);
       return;
     }
@@ -342,13 +345,14 @@ export class Stickers {
         }
         const before = s.w;
         const compact = f.game > 0.5;
-        const w = compact ? Math.min(rarity.width, 340 + s.tier * 110) : rarity.width;
+        const w = compact ? COMPACT[s.tier] as number : rarity.width;
         const p = Math.max(0, Math.min(1, age / SLAM_S));
         // From close to the lens down onto the wall, hard.
         const k = age < 0 ? 0 : 1 + 1.7 * (1 - p) ** 3 + (p >= 1 ? 0.05 * Math.exp(-(age - SLAM_S) * 9) * Math.cos((age - SLAM_S) * 34) : 0);
         s.w = w * k;
         s.x = 540 + (compact ? 0 : (s.painted % 3) - 1) * (s.tier === 0 ? 60 : 0);
-        s.y = compact ? 640 : s.tier <= 1 ? 800 : 860;
+        // In a game a small one lands on the host's face, clear of the question; a big one takes the stage.
+        s.y = compact ? (s.tier <= 1 ? 326 : 660) : s.tier <= 1 ? 800 : 860;
         if (age >= SLAM_S && (before === 0 || age - dt < SLAM_S)) this.events.slam(s.tier, s.x, s.y);
         if (s.tier >= 2) wash = Math.max(wash, lead > 0 && age < 0 ? Math.min(1, (t - s.at) * 5) : p);
         if (age > this.hold(s) - lead) this.toWall(s, t);
@@ -482,7 +486,8 @@ export class Stickers {
     this.banner.x = 20;
     this.banner.draw(width, height, this.scale, (ctx) => {
       name.forEach((letter, i) => {
-        const g = ctx.createLinearGradient(0, height * 0.1, 0, height * 0.92);
+        // setLine draws from the letter's own baseline.
+        const g = ctx.createLinearGradient(0, -height * 0.7, 0, 0);
         g.addColorStop(0, "#FFF7C9");
         g.addColorStop(0.34, "#FFC52E");
         g.addColorStop(0.5, "#A8600A");
@@ -587,10 +592,13 @@ export class Stickers {
       ctx.fillStyle = "#F00";
       body(ctx);
       ctx.fill();
-      // Silver only frames the picture; from holographic up the picture is foil too, and gold runs through the name.
+      // Silver only frames the picture; from holographic up the picture is foil too. What must be read stays ink.
       ctx.fillStyle = "#000";
       if (s.tier === 1) ctx.fillRect(inner.x, inner.y, inner.w, picture);
-      if (s.tier < 3) ctx.fillRect(inner.x, inner.y + picture, inner.w, nameH);
+      ctx.fillRect(inner.x, inner.y + picture, inner.w, nameH);
+      ctx.fillRect(inner.x, inner.y, measureText(slim(40), rarity.label) + 28, 56);
+      const priceW = measureText(fat(46), formatCount(s.diamonds)) + 72;
+      ctx.fillRect(inner.x + inner.w - priceW, inner.y, priceW, 62);
       if (s.tier >= 2) {
         ctx.beginPath();
         ctx.ellipse(inner.x + inner.w * 0.5, inner.y + picture * 0.53, picture * 0.42, picture * 0.42, 0, 0, Math.PI * 2);

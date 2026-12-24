@@ -433,8 +433,12 @@ describe("Director with games and context", () => {
     expect(contexts.some((context) => context?.includes("Viewer lucas wrote: canta um funk aí"))).toBe(true);
     // The segment's bit is part of what a line means.
     expect(contexts.every((context) => context?.includes(`The show's current segment is "Quiz": Banter between rounds.`))).toBe(true);
-    expect(sounds).toContain("fanfare");
+    expect(sounds).toContain("golden");
     expect(sounds).toContain("airhorn");
+    // A rose has its own sound, and no horn.
+    const before = sounds.length;
+    director.handleEvent(gift("ana", "Rose", 1));
+    expect(sounds.slice(before)).toEqual(["sticker"]);
   });
 
   it("thanks a gift before a game round that's waiting for the floor (ADR-0046)", async () => {

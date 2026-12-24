@@ -13,7 +13,7 @@ export const GOLD = hexToRgb("#FFC52E");
 const DOWNSCALE = 4;
 /** The host's speaker, in body radii. */
 const SPEAKER = 1.92;
-const SPEAKER_EXTENT = 1.12;
+export const SPEAKER_EXTENT = 1.12;
 
 /**
  * The paredão (ADR-0052): the wall of speakers, the light on it, and the
