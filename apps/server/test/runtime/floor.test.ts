@@ -306,7 +306,7 @@ describe("StreamPulse", () => {
     pulse.aired({ turnId: "t1", turnKind: "react", originAt: 1_000, startedAt: 3_000, first: false }, 9_000);
     pulse.aired(undefined, 9_000); // a line the owner typed
     pulse.spent({ kind: "tts", characters: 40, costUsd: 0.01 });
-    pulse.spent({ kind: "turn", source: "chronicle", model: "claude-haiku-5-5", inputTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0 });
+    pulse.spent({ kind: "turn", source: "chronicle", model: "mistral-5-nano", inputTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0 });
     const summary = pulse.drain();
     expect(summary).toMatchObject({ answers: 1, answerAgeP50: 5, lineAgeP90: 6, linesPct: { react: 100 } });
     expect(summary?.centsBySource.voice).toBe(1);

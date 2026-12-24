@@ -1,4 +1,3 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "bun:test";
 import type { Chronicler } from "../../src/runtime/brain/chronicle";
 import type { Exchange } from "../../src/runtime/brain/conversation";
@@ -61,7 +60,9 @@ function setup(options: { chronicler?: Chronicler; budget?: ContextBudget } = {}
 }
 
 function apiError(message: string) {
-  return new Anthropic.BadRequestError(400, { type: "error", error: { type: "invalid_request_error", message } }, message, new Headers());
+  const err = new Error(message) as Error & { status: number };
+  err.status = 400;
+  return err;
 }
 
 /** What the API said when a live request body was cut short. */
