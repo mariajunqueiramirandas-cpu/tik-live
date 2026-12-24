@@ -103,6 +103,27 @@ export default function Safety() {
           )}
         </Field>
 
+        <Field
+          label="Vez dos presentes"
+          hint={
+            safety.giftFloor === "balanced"
+              ? "Presente de 30 diamantes ou mais continua passando na frente de tudo. Os pequenos esperam alguns segundos, são agradecidos juntos e não cortam a conversa. Bom para lives com muito presente pequeno."
+              : "Todo presente, de qualquer valor, passa na frente de tudo e é agradecido na hora."
+          }
+        >
+          {() => (
+            <Segmented
+              label="Vez dos presentes"
+              value={safety.giftFloor ?? "first"}
+              onChange={(giftFloor) => setSafety((v) => ({ ...v, giftFloor }))}
+              options={[
+                { value: "first", label: "Sempre na frente" },
+                { value: "balanced", label: "Dividir com o chat" },
+              ]}
+            />
+          )}
+        </Field>
+
         <Switch
           label="Poderes do presente"
           hint="Cada presente libera algo na hora: 5 diamantes furam a fila do chat, 30 escolhem o próximo jogo, 99 ganham um hino da IA e 199 viram dono da live por 5 minutos, com coroa no palco. O palco mostra a tabela de vez em quando. No modo leve, o apresentador explica os poderes para todo mundo, sem pedir para ninguém."
