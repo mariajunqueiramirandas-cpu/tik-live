@@ -1,4 +1,5 @@
 import type { GameScene, StageServerPayload } from "@tik-live/shared";
+import { ROBOT_EVENTS, ROOM_EVENT_INFO, type RoomEvent, type RoomView } from "@tik-live/shared";
 
 /**
  * Sample game scenes for the engine lab (`/lab.html?scene=trivia`), with
@@ -212,6 +213,26 @@ export const SCENES: Record<string, GameScene> = {
     suspense: null,
   },
 };
+
+/** The room's event (ADR-0058) at one of its phases. */
+export function room(phase: RoomView["phase"], event: RoomEvent = "tomatada", more: Partial<RoomView> = {}): RoomView {
+  const { words } = ROOM_EVENT_INFO[event];
+  const robot = (ROBOT_EVENTS as readonly RoomEvent[]).includes(event);
+  const lastsMs = robot ? 60_000 : 180_000;
+  return {
+    phase,
+    event,
+    leftMs: phase === "fill" ? 0 : phase === "land" ? 6_000 : phase === "vote" ? 24_000 : lastsMs - 19_000,
+    lastsMs,
+    taste: false,
+    waiting: false,
+    counts: phase === "on" ? words.map((_, i) => 37 - i * 9) : [],
+    thanks: ["mari.souza", "caio", "lu.desenha"],
+    others: 14,
+    options: phase === "vote" ? (robot ? [{ event: "anjo", votes: 7 }, { event: "apocalipse", votes: 12 }] : [{ event: "copa", votes: 18 }, { event: "tribunal", votes: 11 }]) : [],
+    ...more,
+  };
+}
 
 /** The heads-up panels: what's up next, and the top likers of the last 15 minutes. */
 export const HUD: { schedule: StageServerPayload; likes: StageServerPayload; gifts: StageServerPayload; support: StageServerPayload; goals: StageServerPayload } = {

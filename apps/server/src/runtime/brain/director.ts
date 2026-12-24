@@ -19,6 +19,11 @@ import {
   type GiftSumView,
   type KingView,
   type GoalView,
+  ROBOT_EVENTS,
+  ROOM_EVENT_INFO,
+  type RoomEvent,
+  type RoomView,
+  SHOW_EVENTS,
   type LeaderBoard,
   type LeaderRow,
   type LikeRaceView,
@@ -50,7 +55,8 @@ import type { GameMaster } from "../games/master";
 import type { LoopRanking } from "../games/ranking";
 import { FinalVote, pickOptions, SoloPick, voteOptions } from "../games/vote";
 import { niceTarget, RoomChallenge } from "../challenges";
-import { type GoalReached, StreamGoals } from "../goals";
+import { EVENT_MS, ROBOT_EVENT_MS, RoomGoals, type RoomHappening } from "../goals";
+import { ROBOT_STORMS, ROOM_NOTES } from "../room-events";
 import { KING_MIN, Throne } from "../king";
 import { GiftPerks, PATRON_MS, perksCard, perksSummary, type Unlock, voteWeight } from "../perks";
 import { nicknameAllowed, StagePowers } from "../stage-powers";
@@ -99,8 +105,12 @@ export interface StageNotifier {
   leaders?(board: LeaderBoard, rows: LeaderRow[], windowMin: number): void;
   /** The "how to support the show" card, or null to put the rankings back (ADR-0032). */
   support?(card: SupportCard | null): void;
-  /** The stream's like and gift goals; an empty list hides them (ADR-0036). */
+  /** How full the room's bars are; an empty list hides them (ADR-0058). */
   goals?(goals: GoalView[]): void;
+  /** What they unlock and where that stands, or null when goals are off (ADR-0058). */
+  room?(room: RoomView | null): void;
+  /** Things of the event on stage fly at the host: chat typed its word (ADR-0058). */
+  toss?(event: RoomEvent, word: number, n: number, by?: string): void;
   /** A viewer just reached a new fan level (ADR-0037). */
   fanLevel?(name: string, level: number): void;
   /** A big call to people scrolling past, or null to take it down (ADR-0037). With `by`, what that viewer wrote (ADR-0059). */
@@ -338,10 +348,12 @@ const PICK_ROUNDS = 3;
 /** A picked game waits this long after the last one ends. */
 const PICK_BREAK_MS = 8_000;
 const PICK_TITLE = "Escolha do próximo jogo";
-/** A party for the whole room when it reaches the gift goal (ADR-0054): longer as the goals climb. */
-const ROOM_PARTY_MS = 45_000;
-const ROOM_PARTY_STEP_MS = 15_000;
-const ROOM_PARTY_MAX_MS = 2 * 60_000;
+/** What chat throws goes to the stage together, this often (ADR-0058); a mark on the way to a goal throws this many at once. */
+const TOSS_EVERY_MS = 250;
+const TOSS_MAX = 12;
+/** An event the room unlocked waits this long at most for a viewer choosing a game. */
+const EVENT_WAIT_MS = 45_000;
+const MARK_TOSS = 6;
 /**
  * Entrances (ADR-0054): someone who gifted this much on earlier streams gets
  * one when they come in, once a stream, spaced out. Their history needs a
@@ -369,8 +381,8 @@ const CHALLENGE_RETRY_MS = 20_000;
 const CHALLENGE_MIN_VIEWERS = 2;
 const CHALLENGE_MS: Record<(typeof CHALLENGES)[number], number> = { likes: 45_000, raffle: 25_000, chat: 30_000 };
 const CHALLENGE_SEND_MS = 250;
-const RUSH_WORDS = ["BORA", "LIVE", "SALVE", "TOP", "AMO"];
-const RAFFLE_WORD = "EU";
+export const RUSH_WORDS = ["BORA", "LIVE", "SALVE", "TOP", "AMO"];
+export const RAFFLE_WORD = "EU";
 /** How many likes a minute the room has been sending, over this long. */
 const LIKE_RATE_MS = 3 * 60_000;
 /** What the room gets for beating a challenge: the host does one of these right away. */
@@ -453,7 +465,7 @@ const FILLER_BEATS: ReadonlyArray<{ beat: string; needsChat?: boolean; needsGoal
   { beat: "follow up on something a viewer told you earlier, by name.", needsChat: true },
   { beat: "tell a tiny story or a funny observation that fits your character, two sentences at most." },
   { beat: "welcome anyone who just arrived, say in one line what this show is about, and invite them to say hi." },
-  { beat: "cheer chat on toward the stream's goals: say how many likes or diamonds are left to the next one.", needsGoals: true },
+  { beat: "get chat curious about what the room is unlocking on screen (see Goals): say what happens when it opens and why you dread it or can't wait for it. Never only a number.", needsGoals: true },
   { beat: "start a quick challenge chat can answer in one word." },
   { beat: "call a roll: ask everyone watching to type 1 in chat (or the city they're in) so you can see who's here." },
   { beat: "pick one viewer who chatted recently and interview them by name with one fun, unexpected question.", needsChat: true },
@@ -555,9 +567,17 @@ export class Director {
   private viewers = 0;
   private peakViewers = 0;
   private pendingMilestone: number | undefined;
-  /** The stream's like and gift goals (ADR-0036), and the ones reached that the host hasn't celebrated yet. */
-  private readonly goals: StreamGoals;
-  private pendingGoals: GoalReached[] = [];
+  /** What the room unlocks together (ADR-0058): in the show, and against or for the robot while it plays. */
+  private readonly showRoom: RoomGoals;
+  private readonly robotRoom: RoomGoals;
+  private roomKey = "";
+  /** Since when an event that was reached has been waiting. */
+  private eventSince = 0;
+  private stormAt = 0;
+  private stormStep = 0;
+  /** What chat threw since the last time the stage heard, by word. */
+  private tossed: { counts: number[]; by: string } | null = null;
+  private tossedAt = -Infinity;
   /** Fan level-ups waiting for the host to mention them, by viewer. */
   private pendingLevels = new Map<string, { name: string; level: number }>();
   /** When the newest of these happened. */
@@ -625,8 +645,6 @@ export class Director {
   private readonly powers = new StagePowers();
   private powersKey = "";
   private perksTurn = 0;
-  /** Who gifted since the last gift goal, newest last: the next party carries their names. */
-  private goalGifters: string[] = [];
   /** People who may get an entrance, and everyone already looked at this stream. */
   private arriving: Array<{ viewer: Viewer; at: number }> = [];
   private readonly greeted = new Set<string>();
@@ -690,7 +708,10 @@ export class Director {
     this.lastEventAt = this.startedAt;
     this.standby = options.startInStandby ?? false;
     this.boards = { likes: new RollingBoard(this.now, LIKE_WINDOW_MS), gifts: new RollingBoard(this.now, GIFT_WINDOW_MS) };
-    this.goals = new StreamGoals(goalSteps(this.persona));
+    const steps = goalSteps(this.persona);
+    this.showRoom = new RoomGoals(SHOW_EVENTS, steps, EVENT_MS, this.now(), this.showSeed);
+    this.robotRoom = new RoomGoals(ROBOT_EVENTS, steps, ROBOT_EVENT_MS, this.now(), this.showSeed);
+    this.robotRoom.pause(this.now());
     const blocklist = options.blocklist ?? (() => []);
     this.controls = new HostControls(
       {
@@ -854,7 +875,13 @@ export class Director {
       this.hideHook();
       this.hidePerks();
     }
+    if (!this.arcade.active()) {
+      this.showRoom.pause(now);
+      this.robotRoom.resume(now);
+      if (this.robotRoom.bars().every((bar) => bar.value === 0)) this.robotRoom.open(this.viewers, now);
+    }
     this.arcade.start(only, this.viewers, this.visits.visiting());
+    this.publishRoom(now);
     this.publishGoals();
     this.options.stage.segment(ARCADE_SEGMENT);
     this.options.hooks?.onSegment?.(ARCADE_SEGMENT);
@@ -881,6 +908,9 @@ export class Director {
     this.arcade.stop();
     const lasted = this.visits.end(now);
     this.perks.wake(now);
+    this.robotRoom.pause(now);
+    this.showRoom.resume(now);
+    this.publishRoom(now);
     this.publishGoals();
     this.meter.endSegment(now);
     this.meter.startSegment(now);
@@ -933,7 +963,7 @@ export class Director {
     const { visits } = this;
     if (visits.visiting()) {
       if (!visits.both(now)) this.perks.rest(now);
-      if (visits.leaving(now) && this.arcade.betweenRuns()) this.leaveArcade();
+      if (visits.leaving(now) && this.arcade.betweenRuns() && this.room().on() === null) this.leaveArcade();
       return;
     }
     const coming = visits.coming();
@@ -968,8 +998,10 @@ export class Director {
     const mode = this.showMode();
     if (!this.arcade.active()) {
       if (!this.opened || this.paused) return;
-      if (mode === "robot") this.enterArcade(null);
-      else if (mode === "mixed") this.runVisits(now, covered);
+      // The room's event finishes first.
+      if (mode === "robot") {
+        if (!this.roomOn()) this.enterArcade(null);
+      } else if (mode === "mixed") this.runVisits(now, covered);
       if (!this.arcade.active()) return;
     }
     this.arcade.tick(covered);
@@ -999,14 +1031,12 @@ export class Director {
     }
     this.persona = persona;
     this.show = show;
-    const stepsChanged = this.goals.setSteps(goalSteps(persona));
+    const stepsChanged = [this.showRoom, this.robotRoom].map((room) => room.setSteps(goalSteps(persona), this.viewers, this.now())).some(Boolean);
     if (goalsWere !== this.goalsOn()) {
-      // Whichever takes over picks up from the counts so far, without celebrating them.
-      this.goals.baseline("likes", this.counters.likes);
-      this.goals.baseline("gifts", this.counters.diamonds);
+      // Milestones pick up from the likes so far, without celebrating them.
       this.nextMilestone = nextLikeMilestone(this.counters.likes);
-      this.pendingGoals = [];
       this.pendingMilestone = undefined;
+      this.publishRoom(this.now());
     }
     if (stepsChanged || goalsWere !== this.goalsOn()) this.publishGoals();
     if (!this.supportOn()) {
@@ -1129,11 +1159,9 @@ export class Director {
         this.arcade.like(event.viewer.id, this.boardName(event.viewer), event.count, joinedMidStream ? event.count : this.counters.likes - likesBefore);
         if (joinedMidStream) {
           this.nextMilestone = nextLikeMilestone(this.counters.likes);
-          this.goals.baseline("likes", this.counters.likes);
         } else if (this.goalsOn()) {
-          // The like goal takes the milestones' place: one celebration, not two.
-          const reached = this.goals.update("likes", this.counters.likes);
-          if (!this.arcade.active()) this.reachGoal(reached);
+          // The room's bar takes the milestones' place: one celebration, not two. The robot's games have a race of their own for likes.
+          if (!this.arcade.active()) this.showRoom.like(event.viewer.id, this.boardName(event.viewer), this.counters.likes - likesBefore, this.now());
         } else if (this.counters.likes >= this.nextMilestone) {
           let crossed = this.nextMilestone;
           while (nextLikeMilestone(crossed) <= this.counters.likes) crossed = nextLikeMilestone(crossed);
@@ -1162,7 +1190,6 @@ export class Director {
         this.boards.gifts.add(event.viewer.id, this.boardName(event.viewer), event.diamonds);
         tags.push(...this.unlockPerks(event, debut));
         if (debut) tags.push("the first gift they ever sent here, make them feel it");
-        this.noteGoalGifter(this.boardName(event.viewer));
         // While the robot plays, that's what a gift does: its price says whether it helps or wrecks (ADR-0053).
         const hit = this.arcade.gift(event.diamonds, event.count, this.boardName(event.viewer));
         if (hit) {
@@ -1172,7 +1199,8 @@ export class Director {
           this.arcade.owe(event.diamonds, event.count, this.boardName(event.viewer));
         }
         if (this.goalsOn()) {
-          this.reachGoal(this.goals.update("gifts", this.counters.diamonds));
+          const marks = this.room().gift(event.viewer.id, this.boardName(event.viewer), event.diamonds, this.now());
+          if (marks) this.passMark(this.boardName(event.viewer));
           this.publishGoals();
         }
         // Gifts during an open round power it up for everyone (ADR-0029).
@@ -1200,6 +1228,11 @@ export class Director {
       case "chat":
       case "question":
         this.counters.messages += 1;
+        // A word for the room's event, or a vote for the next one (ADR-0058). A game on screen hears it too.
+        if (this.roomChat(event)) {
+          if (!this.options.games?.isActive() || !this.options.games.handleChat(event)) this.options.hooks?.onEvent?.(event, { queued: false, reason: "room event" });
+          return;
+        }
         // An answer to a game round is the game's, not a message for the host.
         if (this.options.games?.handleChat(event)) {
           this.options.hooks?.onEvent?.(event, { queued: false, reason: "game answer" });
@@ -1414,8 +1447,11 @@ export class Director {
     this.peakViewers = this.viewers;
     this.nextMilestone = LIKE_MILESTONES[0] as number;
     this.pendingMilestone = undefined;
-    this.goals.reset();
-    this.pendingGoals = [];
+    this.showRoom.reset(this.viewers, this.now());
+    this.robotRoom.reset(this.viewers, this.now());
+    if (!this.arcade.active()) this.robotRoom.pause(this.now());
+    else this.showRoom.pause(this.now());
+    this.tossed = null;
     this.pendingLevels.clear();
     this.publishGoals();
     this.clearBoards();
@@ -1450,6 +1486,7 @@ export class Director {
     this.options.ranking?.tick(idle);
     const now = this.now();
     this.runArcade(now);
+    this.runRoom(now);
     this.maybeOpenVote(now);
     this.maybeClosePick(now);
     if (this.pendingPicks.length) this.maybeOpenPick(now);
@@ -1544,7 +1581,7 @@ export class Director {
       stats: { viewers: this.viewers, likes: this.counters.likes, uptimeMinutes: this.stats().uptimeMinutes },
       clock: describeClock(now, this.persona.timezone),
       segmentLeftMin: Math.max(0, Math.ceil((segmentEndsAt - now) / 60_000)),
-      ...(this.goalsOn() && !this.arcade.active() ? { goals: this.goals.describe() } : {}),
+      ...(this.goalsOn() ? { goals: this.room().describe(now, !this.arcade.active()) } : {}),
       ...(game ? { game } : {}),
       ...(festive ? { festive: festiveNote(festive, now, this.persona.timezone) } : {}),
       ...(this.dj && this.dj.endsAt > now ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` } : {}),
@@ -1553,6 +1590,8 @@ export class Director {
 
     if (!this.opened) {
       this.opened = true;
+      this.room().open(this.viewers, now);
+      this.publishGoals();
       this.visits.open(now);
       this.scheduleSupport(now);
       this.hookAt = now + HOOK_FIRST_MS;
@@ -1586,7 +1625,7 @@ export class Director {
   /** A game, a vote, a challenge or somebody's pick is on: the robot never cuts one short. */
   private underway(): boolean {
     const { games, ranking } = this.options;
-    return games?.isActive() === true || ranking?.isRevealing() === true || this.challenge.shown() || this.vote !== null || this.controls.voting() || this.pick !== null || this.pickedGame !== null;
+    return games?.isActive() === true || ranking?.isRevealing() === true || this.challenge.shown() || this.vote !== null || this.controls.voting() || this.pick !== null || this.pickedGame !== null || this.roomOn();
   }
 
   /** Something with a clock has the room: the host's own ideas for it wait. */
@@ -1596,7 +1635,9 @@ export class Director {
       this.giftsWaiting() ||
       this.visits.coming() !== null ||
       (this.pendingPicks.length > 0 && !picksCanWait) ||
-      this.anthems.length > 0
+      this.anthems.length > 0 ||
+      // An event the room unlocked is next (ADR-0058), unless the robot has waited longer.
+      (this.eventBusy() && !picksCanWait)
     );
   }
 
@@ -1830,10 +1871,9 @@ export class Director {
   private hasMilestone(now: number): boolean {
     if (now - this.milestoneAt >= MILESTONE_TTL_MS) {
       this.pendingMilestone = undefined;
-      this.pendingGoals = [];
       this.pendingLevels.clear();
     }
-    return this.pendingMilestone !== undefined || this.pendingGoals.length > 0 || (this.pendingLevels.size > 0 && now - this.levelTalkAt >= LEVEL_TALK_GAP_MS);
+    return this.pendingMilestone !== undefined || (this.pendingLevels.size > 0 && now - this.levelTalkAt >= LEVEL_TALK_GAP_MS);
   }
 
   private takeMilestone(): { note: string; line: string } | undefined {
@@ -1844,9 +1884,7 @@ export class Director {
       const crossed = this.pendingMilestone;
       moments.push({ note: `the stream just passed ${crossed.toLocaleString("en-US")} likes`, line: `Passamos de ${crossed.toLocaleString("pt-BR")} curtidas` });
     }
-    for (const goal of this.pendingGoals) moments.push(goalMoment(goal));
     this.pendingMilestone = undefined;
-    this.pendingGoals = [];
     const now = this.now();
     if (this.pendingLevels.size > 0 && now - this.levelTalkAt >= LEVEL_TALK_GAP_MS) {
       const ups = [...this.pendingLevels.values()].sort((a, b) => b.level - a.level).slice(0, 3);
@@ -1881,7 +1919,7 @@ export class Director {
   /** The quiet moment's call to people scrolling past, when one is due: its note for the host, with the offer big on stage. */
   private takeHook(): string | undefined {
     const now = this.now();
-    if (now < this.hookAt || this.visits.coming() || this.arcade.active() || this.options.games?.isActive() || this.challenge.shown()) return undefined;
+    if (now < this.hookAt || this.visits.coming() || this.eventBusy() || this.arcade.active() || this.options.games?.isActive() || this.challenge.shown()) return undefined;
     const hooks = this.perksOn() && this.giftAsks() === "active" ? [...HOOKS, PERKS_HOOK] : HOOKS;
     const hook = hooks[this.hookIndex++ % hooks.length] as (typeof HOOKS)[number];
     this.hookAt = now + HOOK_EVERY_MS;
@@ -2099,22 +2137,6 @@ export class Director {
     this.remember({ at: now, kind: "show", text: `A viewer named you: your badge says "${nick}" now.` });
   }
 
-  private noteGoalGifter(name: string): void {
-    this.goalGifters = [...this.goalGifters.filter((other) => other !== name), name].slice(-50);
-  }
-
-  /** The gift goal is the whole room's: everyone who gave toward it is on the party's sign. */
-  private startRoomParty(level: number): void {
-    const names = [...this.goalGifters].reverse();
-    this.goalGifters = [];
-    if (!names.length || !this.perksOn()) return;
-    const shown = names.slice(0, 2).map((name) => clip(name, 14));
-    const rest = names.length - shown.length;
-    const now = this.now();
-    this.powers.roomParty(rest > 0 ? `${shown.join(", ")} e +${rest}` : shown.join(" e "), Math.min(ROOM_PARTY_MAX_MS, ROOM_PARTY_MS + ROOM_PARTY_STEP_MS * Math.max(0, level - 2)), now);
-    this.publishPowers(now);
-  }
-
   /** Someone came in (or spoke for the first time): they may be due an entrance. */
   private noteEntrance(viewer: Viewer): void {
     if (this.greeted.has(viewer.id) || !this.perksOn()) return;
@@ -2225,7 +2247,7 @@ export class Director {
   private maybeShowPerks(now: number): void {
     if (now >= this.perksHideAt) this.hidePerks();
     if (now < this.perksCardAt || this.standby || !this.perksOn() || this.visits.coming()) return;
-    if (this.options.games?.isActive() || this.challenge.shown() || this.hookHideAt !== Infinity) {
+    if (this.eventBusy() || this.options.games?.isActive() || this.challenge.shown() || this.hookHideAt !== Infinity) {
       this.perksCardAt = now + PERKS_RETRY_MS;
       return;
     }
@@ -2246,7 +2268,6 @@ export class Director {
     this.publishSum(this.now());
     this.powers.clear();
     this.publishPowers(this.now());
-    this.goalGifters = [];
     this.arriving = [];
     this.greeted.clear();
     this.throne.clear();
@@ -2292,7 +2313,7 @@ export class Director {
     if (ended) this.challengeEnded(ended, now);
     if (now < this.challengeAt || this.challenge.shown() || !this.opened || this.paused || this.standby || this.persona.challenges === false) return;
     // Not while gifts hold the floor either: it would run out before the host could announce it.
-    const busy = this.giftsWaiting() || this.options.games?.isActive() || this.options.ranking?.isRevealing() || this.arcade.active() || this.visits.coming() || this.pick || this.vote || this.controls.holding(now) || this.reactOnly();
+    const busy = this.giftsWaiting() || this.options.games?.isActive() || this.options.ranking?.isRevealing() || this.arcade.active() || this.visits.coming() || this.pick || this.vote || this.controls.holding(now) || this.reactOnly() || this.eventBusy();
     if (busy || this.viewers < CHALLENGE_MIN_VIEWERS) {
       this.challengeAt = now + CHALLENGE_RETRY_MS;
       return;
@@ -2416,15 +2437,150 @@ export class Director {
     return this.persona.goals?.show !== false;
   }
 
-  /** A goal was just reached: a big moment on stage now, and the host celebrates it at the next free turn. */
-  private reachGoal(reached: GoalReached | null): void {
-    if (!reached) return;
-    this.pendingGoals = [...this.pendingGoals.filter((goal) => goal.kind !== reached.kind), reached];
-    this.milestoneAt = this.now();
-    this.options.stage.fx?.(reached.kind === "likes" ? "hearts" : "fireworks", 3);
-    this.options.stage.fx?.("confetti", 2);
-    this.sound("fanfare");
-    if (reached.kind === "gifts") this.startRoomParty(reached.level);
+  // ---- what the room unlocks (ADR-0058) --------------------------------------------
+
+  private room(): RoomGoals {
+    return this.arcade.active() ? this.robotRoom : this.showRoom;
+  }
+
+  /** The room's event has the stage: the show's games and challenges wait for it. */
+  private eventBusy(): boolean {
+    return this.goalsOn() && this.room().busy();
+  }
+
+  /** An event is landing or on, or chat is choosing the next: not just waiting for its turn. */
+  private roomOn(): boolean {
+    if (!this.goalsOn()) return false;
+    const { phase } = this.room().view(this.now());
+    return phase !== "fill";
+  }
+
+  /** The event waited for a game already (or long enough): nothing else goes ahead of it. */
+  private eventTurn(now: number): boolean {
+    return (this.options.games?.lastEndedAt() ?? -Infinity) > this.eventSince || now - this.eventSince > EVENT_WAIT_MS;
+  }
+
+  private runRoom(now: number): void {
+    if (!this.goalsOn()) return;
+    const room = this.room();
+    const { games, ranking } = this.options;
+    // A viewer who gave to pick the next game gets it first. Only one: with gifts coming in all the time, the event would never start.
+    if (!room.view(now).waiting) this.eventSince = now;
+    const picking = !this.arcade.active() && !this.eventTurn(now) && (this.pick !== null || this.pickedGame !== null || this.pendingPicks.length > 0);
+    const free = this.opened && !this.paused && !picking && !this.visits.coming() && !games?.isActive() && !ranking?.isRevealing() && !this.challenge.shown();
+    const level = room.bars().map((bar) => `${bar.level}/${bar.target}`).join();
+    for (const happened of room.tick(free, this.viewers, now)) this.roomHappened(happened, now);
+    if (room.bars().map((bar) => `${bar.level}/${bar.target}`).join() !== level) this.publishGoals();
+    const storm = room.on();
+    if (storm && this.arcade.active()) this.runStorm(storm, now);
+    this.flushToss(now);
+    this.publishRoom(now);
+  }
+
+  private roomHappened(happened: RoomHappening, now: number): void {
+    const { stage } = this.options;
+    const say = (note: string, line: string, history: string, extra: Partial<ShowCue> = {}) => this.eventCues.push({ at: now, note, line, history, ...extra });
+    const room = this.room();
+    if (happened.type === "vote") {
+      const [a, b] = happened.options.map((event) => ROOM_EVENT_INFO[event]) as [(typeof ROOM_EVENT_INFO)[RoomEvent], (typeof ROOM_EVENT_INFO)[RoomEvent]];
+      this.sound("start");
+      say(
+        `Chat is choosing the next room event right now, for free: typing ${a.vote} is for "${a.name}" (${a.about}), typing ${b.vote} is for "${b.name}" (${b.about}). Say both words and campaign for the one that's worse for you, or beg against it. Two short sentences.`,
+        `Escolham a próxima! Digita ${a.vote} pra ${a.name}, ou ${b.vote} pra ${b.name}!`,
+        `Chat is voting on the next room event: "${a.name}" or "${b.name}".`,
+        { stillTrue: () => room.view(this.now()).phase === "vote" },
+      );
+      return;
+    }
+    const info = ROOM_EVENT_INFO[happened.event];
+    const words = info.words.join(info.words.length > 2 ? ", " : " or ");
+    if (happened.type === "land") {
+      stage.fx?.("fireworks", 3);
+      stage.fx?.("confetti", 2);
+      this.sound("fanfare");
+      this.hideHook();
+      this.hidePerks();
+      const what = happened.taste ? `a ${happened.lastsMs / 1000}-second taste of "${info.name}", with likes` : `"${info.name}" for ${Math.round(happened.lastsMs / 60_000)} minutes`;
+      say(
+        `The whole room just unlocked ${what}! Thank them by name (${happened.by}) in a few words, then start it, already in it: ${ROOM_NOTES[happened.event]}${words ? ` Tell chat to type ${words} now.` : ""} Three short sentences at most.`,
+        `Vocês liberaram: ${info.name}! ${info.about}.${info.words.length ? ` Digita ${info.words.join(" ou ")}!` : ""}`,
+        `The room unlocked the event "${info.name}", thanks to ${happened.by}.`,
+        { stillTrue: () => room.busy() },
+      );
+    } else if (happened.type === "start") {
+      this.sound("start");
+      this.stormAt = now;
+      this.stormStep = 0;
+    } else if (happened.type === "end") {
+      this.sound("reveal");
+      this.tossed = null;
+      const verdict = happened.event === "tribunal" ? tribunalVerdict(happened.counts) : "";
+      const total = happened.counts.reduce((sum, n) => sum + n, 0);
+      if (verdict) {
+        say(`The trial is over. The verdict from chat: ${verdict}. React to your sentence in one theatrical line.`, `A sentença saiu: ${verdict.startsWith("CULPADA") ? "culpada" : "inocente"}!`, `The trial ended: ${verdict}.`);
+      } else this.remember({ at: now, kind: "show", text: `The event "${info.name}" is over${total ? `; chat typed its word ${total} times` : ""}.` });
+    } else this.remember({ at: now, kind: "show", text: `Chat chose the next room event${happened.votes ? `, with ${happened.votes} votes` : ""}: "${info.name}".` });
+  }
+
+  /** What happens to the robot during its event: one hit after another, from the whole room. A hit between two runs waits for the next. */
+  private runStorm(event: RoomEvent, now: number): void {
+    const storm = ROBOT_STORMS[event];
+    if (!storm || now < this.stormAt) return;
+    const [side, tier] = storm.hits[this.stormStep % storm.hits.length] as (typeof storm.hits)[number];
+    if (!this.arcade.roomHit(side, tier)) return;
+    this.stormStep += 1;
+    this.stormAt = now + storm.everyMs;
+  }
+
+  /** On the way to the goal: a small piece of what's coming, at once. */
+  private passMark(by: string): void {
+    const { event } = this.room().view(this.now());
+    this.sound("levelup");
+    this.options.stage.fx?.("stars", 1.5);
+    const storm = ROBOT_STORMS[event];
+    if (storm) this.arcade.roomHit(storm.hits[0]?.[0] ?? "hurt", 1);
+    else this.options.stage.toss?.(event, 0, MARK_TOSS, by);
+  }
+
+  /** Votes and the event's words are the room's, not messages for the host. */
+  private roomChat(event: Extract<LiveEvent, { kind: "chat" | "question" }>): boolean {
+    if (!this.goalsOn()) return false;
+    const room = this.room();
+    const { id } = event.viewer;
+    if (room.vote(id, event.text, this.voteWeight(id))) return true;
+    const now = this.now();
+    const word = room.shout(id, event.text, now);
+    if (word === undefined) return false;
+    if (word === null) return true;
+    this.stirred(now);
+    this.tossed ??= { counts: [], by: "" };
+    this.tossed.counts[word] = (this.tossed.counts[word] ?? 0) + 1;
+    this.tossed.by = this.boardName(event.viewer);
+    this.flushToss(now);
+    return true;
+  }
+
+  private flushToss(now: number): void {
+    const { tossed } = this;
+    const event = this.room().on();
+    if (!tossed || !event || now - this.tossedAt < TOSS_EVERY_MS) return;
+    this.tossed = null;
+    this.tossedAt = now;
+    tossed.counts.forEach((n, word) => {
+      if (n) this.options.stage.toss?.(event, word, Math.min(TOSS_MAX, n), tossed.by);
+    });
+  }
+
+  /** Sends the stage what the room is unlocking, when that changed. */
+  private publishRoom(now: number): void {
+    const key = this.goalsOn() ? `${this.arcade.active()}|${this.room().key()}` : "";
+    if (key === this.roomKey) return;
+    this.roomKey = key;
+    this.options.stage.room?.(this.roomView(now));
+  }
+
+  roomView(now = this.now()): RoomView | null {
+    return this.goalsOn() ? this.room().view(now) : null;
   }
 
   private publishGoals(): void {
@@ -2434,8 +2590,8 @@ export class Director {
   /** The stream's goals as the stage shows them; none when they're turned off. */
   goalsView(): GoalView[] {
     if (!this.goalsOn()) return [];
-    // While the robot plays, likes have one job on screen: the room's goal against it (ADR-0053).
-    return this.arcade.active() ? this.goals.view().filter((goal) => goal.kind !== "likes") : this.goals.view();
+    // While the robot plays, likes have one job on screen: the room's race against it (ADR-0053).
+    return this.arcade.active() ? this.robotRoom.bars().filter((bar) => bar.kind !== "likes") : this.showRoom.bars();
   }
 
   /** Moves to the next segment in the rotation; the last one ends the loop, and its podium goes first. */
@@ -2513,6 +2669,8 @@ export class Director {
     if (this.options.ranking?.isRevealing()) return "The loop's podium is on screen. Celebrate the top players by name in a line or two and invite everyone to play in the next loop.";
     const playing = this.arcade.fillerNote();
     if (playing && !(this.now() >= this.supportTalkAt)) return playing;
+    const event = this.goalsOn() && !this.arcade.active() ? this.room().on() : null;
+    if (event) return `"${ROOM_EVENT_INFO[event].name}" is on, unlocked by the room. Stay in it, one or two short sentences, something new: ${ROOM_NOTES[event]}`;
     const segment = this.segment();
     // The support explanation is rarer, so it goes first when both are due; the call to passers-by takes the next quiet moment.
     if (this.takeSupportTalk()) return `Keep the show alive for "${segment.title}". This time, ${this.supportTalk()}`;
@@ -2548,7 +2706,7 @@ export class Director {
 
   /** How the host explains supporting the show and what gifts get; with gift powers on, it names a couple of them too. */
   private supportTalk(): string {
-    const benefits = this.goalsOn() ? [...GIFT_BENEFITS, "every gift moves the gift goal on screen"] : GIFT_BENEFITS;
+    const benefits = this.goalsOn() ? [...GIFT_BENEFITS, `every diamond brings the whole room closer to "${ROOM_EVENT_INFO[this.room().view(this.now()).event].name}" (${ROOM_EVENT_INFO[this.room().view(this.now()).event].about})`] : GIFT_BENEFITS;
     const talk = `${SUPPORT_TALK[this.giftAsks()]} The benefits of gifting here (name two or three, in your own words): ${benefits.join("; ")}.`;
     if (!this.perksOn()) return talk;
     return `${talk} Then say the show has gift powers, the show's own rules (${perksSummary()}), and name one or two${this.giftAsks() === "active" ? " with energy" : ", to the whole room, without asking anyone by name"}.`;
@@ -2821,6 +2979,7 @@ export class Director {
   private maybeStartSegmentGame(now: number): void {
     const games = this.options.games;
     const picked = this.pickedGame;
+    if (this.roomOn() || (this.eventBusy() && this.eventTurn(now))) return;
     const announced = picked !== null && !this.eventCues.includes(picked.cue);
     if (games && picked && announced && this.opened && !games.isActive() && !this.options.ranking?.isRevealing() && now - games.lastEndedAt() >= PICK_BREAK_MS) {
       const started = games.start(picked.config, "pick", this.chatSample());
@@ -2831,7 +2990,7 @@ export class Director {
       }
       return;
     }
-    if (this.arcade.active() || this.visits.coming()) return;
+    if (this.arcade.active() || this.visits.coming() || this.eventBusy()) return;
     const config = this.segmentGame(this.segmentIndex);
     // Not gated on a quiet room: on a busy stream it never is, and the game's cue gets its own turn.
     if (this.controls.holding(now)) return;
@@ -2919,14 +3078,8 @@ function goalSteps(persona: Persona): { likes?: number; gifts?: number } {
   return { ...(goals?.likes ? { likes: goals.likes } : {}), ...(goals?.gifts ? { gifts: goals.gifts } : {}) };
 }
 
-/** What the host celebrates for a goal reached: a note for the model (English numbers), a line for the offline host. */
-function goalMoment(goal: GoalReached): { note: string; line: string } {
-  const en = (n: number) => n.toLocaleString("en-US");
-  const pt = (n: number) => n.toLocaleString("pt-BR");
-  return goal.kind === "likes"
-    ? { note: `the stream just reached its like goal of ${en(goal.target)} likes (thank chat; the next goal is ${en(goal.next)})`, line: `Batemos a meta de ${pt(goal.target)} curtidas! Próxima meta: ${pt(goal.next)}` }
-    : {
-        note: `the stream just reached its gift goal of ${en(goal.target)} diamonds (thank the gifters; the next goal is ${en(goal.next)} diamonds)`,
-        line: `Batemos a meta de ${pt(goal.target)} diamantes! Próxima meta: ${pt(goal.next)}`,
-      };
+/** "CULPADA, 80 to 41", or nothing when nobody voted. */
+function tribunalVerdict([guilty = 0, innocent = 0]: readonly number[]): string {
+  if (!guilty && !innocent) return "";
+  return guilty >= innocent ? `CULPADA, ${guilty} to ${innocent}` : `INOCENTE, ${innocent} to ${guilty}`;
 }

@@ -1,4 +1,4 @@
-import { ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, djOn, GAME_KINDS, GAME_LABELS, type ArcadeKind, type GameKind, type GameStatus, type DjMood, type DjStatus, type LoopRankingStatus, type RuntimeSnapshot, SHOW_MODES, type ShowMode, type StudioCommand } from "@tik-live/shared";
+import { ROOM_EVENT_INFO, ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, djOn, GAME_KINDS, GAME_LABELS, type ArcadeKind, type GameKind, type GameStatus, type DjMood, type DjStatus, type LoopRankingStatus, type RuntimeSnapshot, SHOW_MODES, type ShowMode, type StudioCommand } from "@tik-live/shared";
 import { Bot, Disc3, Gamepad2, Gift, Heart, Pause, Play, RotateCcw, Send, SkipForward, Square, Target, Trophy, Vote } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -455,8 +455,10 @@ function UpNext({ items }: { items: RuntimeSnapshot["upNext"] }) {
   );
 }
 
-/** The stream's like and gift goals, as the stage shows them (ADR-0036). */
-function Goals({ goals }: { goals: RuntimeSnapshot["goals"] }) {
+const ROOM_PHASES = { fill: "A sala está enchendo", land: "Acabou de liberar", on: "No ar agora", vote: "O chat escolhe o próximo" } as const;
+
+/** What the room is unlocking and its two bars, as the stage shows them (ADR-0058). */
+function Goals({ goals, event }: { goals: RuntimeSnapshot["goals"]; event: RuntimeSnapshot["roomEvent"] }) {
   const looks = {
     likes: { title: "Curtidas", icon: <Heart aria-hidden /> },
     gifts: { title: "Diamantes", icon: <Gift aria-hidden /> },
@@ -465,9 +467,9 @@ function Goals({ goals }: { goals: RuntimeSnapshot["goals"] }) {
     <div className={s.goals}>
       <div className={s.paneHead}>
         <h2 id="goals-heading">
-          <Target aria-hidden /> Metas da live
+          <Target aria-hidden /> {event ? ROOM_EVENT_INFO[event.event].name : "Metas da live"}
         </h2>
-        <span className={s.paneHint}>Também aparece no palco</span>
+        <span className={s.paneHint}>{event ? ROOM_PHASES[event.phase] : "Também aparece no palco"}</span>
       </div>
       <ul role="list" aria-labelledby="goals-heading" className={s.goalList}>
         {goals.map((goal) => (
@@ -662,7 +664,7 @@ export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean 
 
       {snapshot && <Games store={store} game={snapshot.game ?? null} ranking={snapshot.ranking ?? { rows: [], games: 0, revealing: false }} disabled={!usable} />}
 
-      {snapshot && onAir && (snapshot.goals ?? []).length > 0 && <Goals goals={snapshot.goals} />}
+      {snapshot && onAir && (snapshot.goals ?? []).length > 0 && <Goals goals={snapshot.goals} event={snapshot.roomEvent} />}
       {snapshot && onAir && <Rankings leaders={snapshot.leaders ?? { likes: [], gifts: [] }} />}
 
       {snapshot && <DjPane store={store} dj={snapshot.dj ?? null} disabled={!usable} onAir={onAir} />}

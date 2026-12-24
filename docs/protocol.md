@@ -411,16 +411,43 @@ wrote it.
 { "v": 1, "t": "goals", "goals": [{ "kind": "likes", "value": 3240, "target": 5000, "level": 2 }, { "kind": "gifts", "value": 120, "target": 500, "level": 1 }] }
 ```
 
-The stream's like and gift goals ([ADR-0036](adr/0036-like-and-gift-goals.md)):
-for each, the count so far (`gifts` counts diamonds), the target and which
-goal it is (`level` 1, 2...). The stage shows them right of the character
-as two bars that say what's left, and "QUASE LÁ!" on the moment stage when
-one is close.
-Progress is coalesced to a few messages a second; a goal reached goes out
-at once, with `level` one higher and the next `target`, and the stage
-shows "META BATIDA!" on that bar for a few seconds. An empty list hides the
-panel (the creator turned the goals off). Sent right after `hello` to a
-stage that connects while they're shown.
+How full the room's two bars are ([ADR-0058](adr/0058-what-the-room-unlocks.md)):
+diamonds (`gifts`) open the event that `room` names, likes open a taste of
+it. Each bar fills from zero to `target`; `level` goes up each time one is
+reached, and the next starts with a target of its own. Progress is coalesced
+to a few messages a second; a goal reached goes out at once. During the
+robot's games only `gifts` is sent. An empty list hides the card (the creator
+turned the goals off). Sent right after `hello` to a stage that connects
+later.
+
+#### `room`
+
+```json
+{ "v": 1, "t": "room", "room": { "phase": "on", "event": "tomatada", "leftMs": 161000, "lastsMs": 180000, "taste": false, "waiting": false, "counts": [37], "thanks": ["mari.souza", "caio", "duda"], "others": 14, "options": [] } }
+```
+
+What the room is unlocking and where that stands, whole each time it changes
+([ADR-0058](adr/0058-what-the-room-unlocks.md)). `phase` is `fill` (the bars
+are filling), `land` (just reached: a poster with who took it there in
+`thanks` and how many more in `others`), `on` (the event itself: the stage
+wears its colors, clothes and voice wherever a gift hasn't bought them) or
+`vote` (chat chooses the next between the two `options`, by typing a word).
+`leftMs` is what's left of the phase and `lastsMs` how long the event is.
+`taste` says likes opened it, for less time; `waiting`, that it's reached and
+waits for the game on screen; `counts` is how many times each of the event's
+words was typed. `null` hides it all. Sent right after `hello`, before
+`goals`, with what's left recounted.
+
+#### `throw`
+
+```json
+{ "v": 1, "t": "throw", "event": "tomatada", "word": 0, "n": 3, "by": "duda" }
+```
+
+Chat typed the event's word: `n` of its things fly at the host, or the host
+does what it was told. `word` is which of the event's words, `by` whoever
+typed last. At most four a second, twelve things each. A mark on the way to a
+goal sends one too.
 
 #### `schedule`
 

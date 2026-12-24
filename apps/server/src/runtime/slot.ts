@@ -44,12 +44,6 @@ export class Slot<T> {
     return holder;
   }
 
-  /** Gets it when it's free: now if nobody has it, otherwise in its turn. */
-  queue(next: Holding<T>, ms: number, now: number): void {
-    if (this.at(now)) this.wait(next, ms);
-    else this.current = { ...next, until: now + ms };
-  }
-
   /** Who has it now. When a holder's time is up, the dearest one waiting gets it back. */
   at(now: number): Holder<T> | null {
     while (this.current && this.current.until <= now) {

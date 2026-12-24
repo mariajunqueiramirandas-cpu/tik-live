@@ -263,6 +263,6 @@ export const PLAQUE_LEFT = HUD.right - PLAQUE.width - BLEED;
 
 /** What the title says while gifts have it: a party goes over a takeover. */
 export function poweredTitle(powers: GiftPowers | null): string | null {
-  if (powers?.party) return powers.party.room ? "BAILE DA GALERA" : `BAILE DE ${powers.party.by.toUpperCase()}`;
+  if (powers?.party) return `BAILE DE ${powers.party.by.toUpperCase()}`;
   return powers?.title ? `LIVE DE ${powers.title.by.toUpperCase()}` : null;
 }

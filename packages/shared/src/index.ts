@@ -15,3 +15,4 @@ export * from "./presets";
 export * from "./pricing";
 export * from "./protocol";
 export * from "./text";
+export * from "./room";

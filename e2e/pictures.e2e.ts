@@ -91,11 +91,6 @@ test("pictures of each step of the gift ladder, once its sticker is on the wall"
   await shoot(page, "king-in-a-game");
   await open(page);
   await page.evaluate(() => {
-    (window as any).__lab.roomParty();
-    (window as any).__lab.frame(8);
-  });
-  await shoot(page, "ladder-room-party");
-  await page.evaluate(() => {
     const lab = (window as any).__lab;
     lab.powers(null);
     lab.scene(lab.scenes[0]);

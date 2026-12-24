@@ -11,6 +11,7 @@ import {
   type LiveEventSummary,
   type DjMood,
   type Plan,
+  type RoomView,
   type RuntimeSnapshot,
   type RuntimeStatus,
   type StudioCommand,
@@ -585,6 +586,7 @@ export class ChannelRuntime {
       leaders: this.director?.leaders() ?? { likes: [], gifts: [] },
       ranking: this.ranking?.status() ?? { rows: [], games: 0, revealing: false },
       goals: this.director?.goalsView() ?? [],
+      roomEvent: roomEvent(this.director?.roomView() ?? null),
       vote: this.director?.voteStatus() ?? null,
       dj: this.dj?.status() ?? null,
       stats: {
@@ -865,4 +867,8 @@ function toRow(channelId: string, record: ViewerRecord): ViewerRow {
     recentLines: record.recentLines,
     notes: record.notes,
   };
+}
+
+function roomEvent(room: RoomView | null): RuntimeSnapshot["roomEvent"] {
+  return room && { event: room.event, phase: room.phase };
 }

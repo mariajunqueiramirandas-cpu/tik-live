@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { GameScene, GoalView, Persona, UpNextItem } from "@tik-live/shared";
+import { type GameScene, type GoalView, type Persona, ROBOT_EVENTS, ROOM_EVENT_INFO, type RoomEvent, type RoomView, type UpNextItem } from "@tik-live/shared";
 import { deadAirFor, Director, nextLikeMilestone, type StageNotifier } from "../../src/runtime/brain/director";
 import type { HostBrain } from "../../src/runtime/brain/host";
 import { ViewerMemory } from "../../src/runtime/brain/memory";
@@ -911,67 +911,91 @@ describe("Director support card", () => {
   });
 });
 
-describe("Director: like and gift goals (ADR-0036)", () => {
-  function goalSetup(goals?: Persona["goals"]) {
-    const published: GoalView[][] = [];
-    const effects: string[] = [];
-    const sounds: string[] = [];
-    const goalStage: StageNotifier = {
+describe("Director: what the room unlocks (ADR-0058)", () => {
+  function roomSetup(goals: Persona["goals"] = { show: true, likes: 100, gifts: 50 }) {
+    const got = { goals: [] as GoalView[][], rooms: [] as Array<RoomView | null>, tossed: [] as Array<[string, number, number]>, fx: [] as string[], sounds: [] as string[] };
+    const roomStage: StageNotifier = {
       ...stage,
-      goals: (views) => published.push(views),
-      fx: (fx) => effects.push(fx),
-      sfx: (sound) => sounds.push(sound),
+      goals: (views) => got.goals.push(views),
+      room: (room) => got.rooms.push(room),
+      toss: (event, word, n) => got.tossed.push([event, word, n]),
+      fx: (fx) => got.fx.push(fx),
+      sfx: (sound) => got.sounds.push(sound),
     };
-    const run = setup({ persona: { ...persona, ...(goals ? { goals } : {}) }, stage: goalStage });
-    const like = (count: number, total?: number) =>
-      run.director.handleEvent({ kind: "like", at: 0, viewer: { id: "1", handle: "a", nickname: "a" }, count, ...(total === undefined ? {} : { total }) });
-    return { ...run, like, published, effects, sounds };
+    const run = setup({ persona: { ...persona, goals }, stage: roomStage });
+    const like = (count: number) => run.director.handleEvent({ kind: "like", at: 0, viewer: { id: "1", handle: "a", nickname: "a" }, count });
+    return { ...run, like, got };
   }
 
-  it("shows both goals, celebrates the like goal once instead of a milestone, and moves on to the next", async () => {
-    const { director, step, kinds, host, like, published, effects, sounds } = goalSetup();
-    expect(director.goalsView()).toEqual([
-      { kind: "likes", value: 0, target: 500, level: 1 },
-      { kind: "gifts", value: 0, target: 100, level: 1 },
-    ]);
+  it("opens the event the bar promised when the diamonds are in, thanks who helped, and tells the host what it is", async () => {
+    const { director, step, host, got } = roomSetup();
     await step();
-    like(15, 120); // joined mid-stream: a baseline, not a party
-    await step(2_000);
-    expect(kinds()).toEqual(["opening"]);
-    like(400, 1_200); // past 500 and 1,000 at once: one goal to celebrate, the highest
-    expect(published.at(-1)?.[0]).toEqual({ kind: "likes", value: 1_200, target: 2_500, level: 2 });
-    expect(effects).toContain("confetti");
-    expect(sounds).toContain("fanfare");
+    const promised = got.rooms.at(-1)?.event as RoomEvent;
+    const info = ROOM_EVENT_INFO[promised];
+    expect(host.turns[0]?.context.brief).toContain(`unlocking the event "${info.name}"`);
+    director.handleEvent(gift("ana", "Perfume", 20)); // past a third: a taste of it at once
+    expect(got.tossed).toEqual([[promised, 0, 6]]);
+    director.handleEvent(gift("bia", "Rosquinha", 30));
+    await step(200);
+    expect(got.rooms.at(-1)).toMatchObject({ phase: "land", event: promised, thanks: ["bia", "ana"], taste: false });
+    expect(got.sounds).toContain("fanfare");
+    expect(got.goals.at(-1)?.[1]).toMatchObject({ kind: "gifts", value: 0, level: 2 });
+    for (let i = 0; i < 5; i++) await step(2_000);
+    expect(got.rooms.at(-1)).toMatchObject({ phase: "on", event: promised });
+    expect(host.turns.some((turn) => turn.note?.includes(`just unlocked "${info.name}"`) && turn.note.includes("bia, ana"))).toBe(true);
+  });
+
+  it("throws what chat types at the host, without a turn for any of it, then lets chat vote on the next", async () => {
+    const { director, step, host, got } = roomSetup();
+    await step();
+    director.handleEvent(gift("ana", "Galáxia", 50));
+    for (let i = 0; i < 5; i++) await step(2_000);
+    const event = got.rooms.at(-1)?.event as RoomEvent;
+    const word = ROOM_EVENT_INFO[event].words[0] as string;
+    got.tossed.length = 0;
+    const turns = host.turns.length;
+    for (const name of ["bia", "caio", "duda"]) director.handleEvent(chat(name, word.toLowerCase()));
+    await step(300);
+    expect(got.tossed.reduce((sum, [, , n]) => sum + n, 0)).toBe(3);
+    expect(host.turns.slice(turns).flatMap((turn) => turn.items)).toEqual([]);
+    for (let i = 0; i < 100 && got.rooms.at(-1)?.phase !== "vote"; i++) await step(2_000);
+    const options = got.rooms.at(-1)?.options as RoomView["options"];
+    expect(options).toHaveLength(2);
+    expect(options.map((option) => option.event)).not.toContain(event);
+    const second = options[1]?.event as RoomEvent;
+    director.handleEvent(chat("bia", ROOM_EVENT_INFO[second].vote));
+    await step(200);
+    expect(got.rooms.at(-1)?.options[1]?.votes).toBe(1);
+    for (let i = 0; i < 20 && got.rooms.at(-1)?.phase === "vote"; i++) await step(2_000);
+    expect(got.rooms.at(-1)).toMatchObject({ phase: "fill", event: second });
+  });
+
+  it("hits the robot's game with the room's event while it plays, and keeps the show's bar for later", async () => {
+    const { director, step, got } = roomSetup();
+    await step();
+    director.handleEvent(gift("ana", "Perfume", 20));
+    director.startArcade("garcom");
+    expect(got.goals.at(-1)).toEqual([{ kind: "gifts", value: 0, target: 50, level: 1 }]);
+    expect(ROBOT_EVENTS as readonly string[]).toContain(got.rooms.at(-1)?.event as string);
+    director.handleEvent(gift("bia", "Rosa", 50));
+    for (let i = 0; i < 8; i++) await step(1_000);
+    expect(got.rooms.at(-1)).toMatchObject({ phase: "on" });
+    expect(director.arcadeStatus()).not.toBeNull();
+    director.stopArcade();
+    expect(got.goals.at(-1)?.[1]).toMatchObject({ kind: "gifts", value: 20 });
+    expect(got.rooms.at(-1)?.phase).toBe("fill");
+  });
+
+  it("hides it all when goals are off, and brings the like milestones back", async () => {
+    const { director, step, kinds, like, got } = roomSetup();
+    await step();
+    like(50);
+    director.reconfigure({ ...persona, goals: { show: false } });
+    expect(got.goals.at(-1)).toEqual([]);
+    expect(got.rooms.at(-1)).toBeNull();
+    like(100);
     await step(2_000);
     expect(kinds()).toEqual(["opening", "milestone"]);
-    expect(host.turns[1]?.note).toBe("the stream just reached its like goal of 1,000 likes (thank chat; the next goal is 2,500)");
-    expect(host.turns[1]?.context.brief).toContain("Goals: likes 1,200 of 2,500 (goal 2); gifts 0 of 100 diamonds (goal 1).");
-  });
-
-  it("counts diamonds toward the gift goal and folds it into the thank-you", async () => {
-    const { director, step, kinds, host, published } = goalSetup({ show: true, gifts: 50 });
-    await step();
-    director.handleEvent(gift("maria", "Galaxy", 60));
-    expect(published.at(-1)?.[1]).toEqual({ kind: "gifts", value: 60, target: 100, level: 2 });
-    await step(2_000);
-    expect(kinds()).toEqual(["opening", "thanks"]);
-    expect(host.turns[1]?.also).toContain("the stream just reached its gift goal of 50 diamonds (thank the gifters; the next goal is 100 diamonds)");
-  });
-
-  it("follows a new target from the studio, and hides the goals when they're turned off", async () => {
-    const { director, step, kinds, like, published } = goalSetup();
-    await step();
-    like(300);
-    director.reconfigure({ ...persona, goals: { show: true, likes: 250 } });
-    // 300 likes are already past 250: the goal moves on to 500 without a party for likes already in.
-    expect(published.at(-1)?.[0]).toEqual({ kind: "likes", value: 300, target: 500, level: 1 });
-    director.reconfigure({ ...persona, goals: { show: false } });
-    expect(published.at(-1)).toEqual([]);
-    like(300);
-    await step(2_000);
-    expect(kinds()).toEqual(["opening", "milestone"]); // the milestones are back: 500 likes
-    director.reconfigure({ ...persona, goals: { show: true, likes: 250 } });
-    expect(published.at(-1)?.[0]).toEqual({ kind: "likes", value: 600, target: 750, level: 1 });
   });
 });
 

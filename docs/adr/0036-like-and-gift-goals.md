@@ -1,6 +1,6 @@
 # ADR-0036: Like and gift goals on stage
 
-**Status:** Proposed
+**Status:** Superseded by [ADR-0058](0058-what-the-room-unlocks.md)
 **Date:** 2026-10-18
 **Deciders:** Project owner
 **Amends:** ADR-0028 (like milestones), ADR-0032 (talking about gifts)

@@ -586,10 +586,10 @@ export default function Character() {
             />
             {goals.show && (
               <div className={s.gameRow}>
-                <Field label="Meta de curtidas" optional hint="Vazio: metas automáticas que vão subindo. Com um número, as próximas são os múltiplos dele." error={errors["goals.likes"] ? "Pelo menos 10" : null} className={s.goal}>
+                <Field label="Meta de curtidas" optional hint="Quantas curtidas liberam uma palinha do próximo evento. Vazio: segue o ritmo da sala." error={errors["goals.likes"] ? "Pelo menos 10" : null} className={s.goal}>
                   {(props) => <Input {...props} type="number" min={10} step={100} placeholder="Automática" value={goals.likes ?? ""} onChange={(e) => setGoal("likes", e.target.valueAsNumber)} />}
                 </Field>
-                <Field label="Meta de diamantes" optional hint="Cada presente vale diamantes: uma rosa vale 1, um leão vale 29.999." error={errors["goals.gifts"] ? "Pelo menos 10" : null} className={s.goal}>
+                <Field label="Meta de diamantes" optional hint="Quantos diamantes, somando a sala toda, abrem o evento. Vazio: segue o ritmo da sala." error={errors["goals.gifts"] ? "Pelo menos 10" : null} className={s.goal}>
                   {(props) => <Input {...props} type="number" min={10} step={10} placeholder="Automática" value={goals.gifts ?? ""} onChange={(e) => setGoal("gifts", e.target.valueAsNumber)} />}
                 </Field>
               </div>

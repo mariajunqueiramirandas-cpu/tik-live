@@ -78,14 +78,6 @@ describe("a slot one viewer holds at a time", () => {
     expect(slot.at(60_000)?.id).toBe("rei");
     expect(slot.at(110_000)?.id).toBe("ana");
   });
-
-  it("queues what must not cut in", () => {
-    const slot = new Slot<string>();
-    slot.take(hold("ana", 1_000), 60_000, 0);
-    slot.queue(hold("room", 0), 45_000, 10_000);
-    expect(slot.at(59_999)?.id).toBe("ana");
-    expect(slot.at(60_000)).toMatchObject({ id: "room", until: 105_000 });
-  });
 });
 
 describe("names for the host", () => {
@@ -139,7 +131,7 @@ describe("what gifts change", () => {
     powers.give(PERKS.at(-1)!.gives, "ana", "ana", 29_999, 0);
     const view = powers.view(0) as GiftPowers;
     expect(giftPowersSchema.parse(view)).toEqual(view);
-    expect(view).toMatchObject({ party: { by: "ana", room: false }, title: { by: "ana" }, legends: ["ana"], nick: { text: "Fã de ana" } });
+    expect(view).toMatchObject({ party: { by: "ana" }, title: { by: "ana" }, legends: ["ana"], nick: { text: "Fã de ana" } });
     expect(powers.describe(0)?.split("\n")).toHaveLength(1);
     expect(powers.view(61 * MIN)).toEqual({ legends: ["ana"] }); // the plaque stays
     powers.clear();
@@ -241,14 +233,6 @@ describe("the ladder on a live", () => {
     director.handleEvent(chat("ana", "nome Zé da Manga"));
     await step();
     expect(got.powers.at(-1)?.nick?.text).toBe("Zé da Manga");
-  });
-
-  it("throws the whole room a party at the gift goal, with the names of who took it there", async () => {
-    const { director, got, step } = setup({ persona: { goals: { show: true, gifts: 10 } } });
-    await step();
-    for (const name of ["ana", "bia", "caio"]) director.handleEvent(gift(name, "Rosa", 1));
-    director.handleEvent(gift("duda", "Rosa", 7));
-    expect(got.powers.at(-1)?.party).toMatchObject({ room: true, by: "duda, caio e +2" });
   });
 
   it("announces people who gifted on an earlier stream, once, bigger for the biggest", async () => {

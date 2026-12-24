@@ -311,6 +311,14 @@ export class FxLayer {
     this.queueBanner(big, small, true, 2, now);
   }
 
+  /** The room's poster hit the wall (ADR-0058). */
+  boom(now: number): void {
+    this.now = now;
+    this.thump(1.4);
+    this.flash = Math.min(1.4, this.flash + 0.8);
+    this.character.move("jump", now, 1.4);
+  }
+
   /** A gift changed the show (ADR-0054): the giver's name across the stage, on gold. */
   announce(big: string, small: string, now: number): void {
     this.now = now;

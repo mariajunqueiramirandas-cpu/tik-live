@@ -10,6 +10,8 @@ import {
   type GiftSumView,
   type KingView,
   type GoalView,
+  type RoomEvent,
+  type RoomView,
   type LiveEvent,
   type Look,
   type Segment,
@@ -142,6 +144,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private lastBoss: { boss: KingView; at: number } | null = null;
   /** The challenge as last sent and when, so a stage that connects gets its clock from now. */
   private lastChallenge: { challenge: Challenge; at: number } | null = null;
+  /** What the room is unlocking and when it was sent, so a stage that connects gets what's left of it (ADR-0058). */
+  private lastRoom: { room: RoomView; at: number } | null = null;
   /** The goals as last sent, and as last given (sent with the next tick of the coalescer). */
   private sentGoals: GoalView[] = [];
   private lastGoals: GoalView[] = [];
@@ -195,6 +199,10 @@ export class StageHub implements SpeechOutput, StageNotifier {
     if (this.lastSum && sumLeft > 0) this.sendTo(peer, { t: "sum", sum: { ...this.lastSum.sum, leftMs: sumLeft } });
     const challenge = this.replayedChallenge();
     if (challenge) this.sendTo(peer, { t: "challenge", challenge });
+    if (this.lastRoom) {
+      const { room, at } = this.lastRoom;
+      this.sendTo(peer, { t: "room", room: { ...room, leftMs: Math.max(0, room.leftMs - (this.now() - at)) } });
+    }
     if (this.lastGoals.length) this.sendTo(peer, { t: "goals", goals: this.lastGoals });
     if (this.lastDj) {
       const offsetMs = this.now() - this.lastDj.startedAt;
@@ -584,6 +592,15 @@ export class StageHub implements SpeechOutput, StageNotifier {
     const wait = this.statsSentAt + STATS_INTERVAL_MS - this.now();
     if (wait <= 0) send();
     else this.statsTimer = setTimeout(send, wait);
+  }
+
+  room(room: RoomView | null): void {
+    this.lastRoom = room ? { room, at: this.now() } : null;
+    this.broadcast({ t: "room", room });
+  }
+
+  toss(event: RoomEvent, word: number, n: number, by?: string): void {
+    this.broadcast({ t: "throw", event, word, n, ...(by ? { by } : {}) });
   }
 
   /**

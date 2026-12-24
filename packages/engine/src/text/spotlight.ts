@@ -1,4 +1,4 @@
-import { type Challenge, clip, type GoalKind, type GoalView, type LeaderBoard, type LeaderRow, type PerksCard, type SupportCard } from "@tik-live/shared";
+import { type Challenge, clip, type GoalKind, type GoalView, type LeaderBoard, type LeaderRow, type PerksCard, type RoomView, type SupportCard } from "@tik-live/shared";
 import { Spring, SPRINGS } from "../anim/spring";
 import type { Gl } from "../gl/gl";
 import {
@@ -42,6 +42,7 @@ import {
   YELLOW,
   type Canvas2D,
 } from "./kit";
+import { paintComing } from "./room";
 import { measureWith, TextSprite } from "./sprites";
 
 /**
@@ -587,33 +588,35 @@ export class ChallengeBanner {
 // ---- the stage's own moments -----------------------------------------------------------
 
 /** What the stage brings up on its own: a goal almost reached, or a ranking's top three. */
-export type MomentKind = "near-likes" | "near-gifts" | "rank-gifts" | "rank-likes";
+export type MomentKind = "goal" | "rank-gifts" | "rank-likes";
 
 /** How long a moment stays up. */
 const MOMENT_S = 6;
 /** A moment doesn't come back sooner than this after it was last up. */
-const MOMENT_COOLDOWN_S: Record<MomentKind, number> = { "near-likes": 30, "near-gifts": 30, "rank-gifts": 12, "rank-likes": 40 };
+const MOMENT_COOLDOWN_S: Record<MomentKind, number> = { goal: 30, "rank-gifts": 12, "rank-likes": 40 };
 /** Which moment goes first when several wait: lower first. */
-const MOMENT_RANK: Record<MomentKind, number> = { "near-likes": 0, "near-gifts": 0, "rank-gifts": 1, "rank-likes": 2 };
+const MOMENT_RANK: Record<MomentKind, number> = { goal: 0, "rank-gifts": 1, "rank-likes": 2 };
 /** A moment waiting longer than this (the stage was busy) is old news. */
 const MOMENT_STALE_S = 20;
-/** With the stage free and quiet this long, a ranking comes back as a reminder. */
-const MOMENT_REMIND_S = 45;
+/** With the stage free and quiet this long, something comes back as a reminder. */
+const MOMENT_REMIND_S = 30;
+const REMINDERS: readonly MomentKind[] = ["goal", "rank-gifts", "goal", "rank-likes"];
 
 /**
  * Decides what the stage's own moments show, one at a time, in the order
  * they came up: each stays `MOMENT_S`, waits out its cooldown before it can
  * come back, and is dropped if the stage stayed busy too long. When the
- * stage has been free and quiet for a while, the rankings take turns coming
- * back as a reminder. No allocation per frame once warmed up.
+ * stage has been free and quiet for a while, the room's goal and the rankings take turns
+ * coming back. No allocation per frame once warmed up.
  */
 export class MomentQueue {
   private readonly queue: Array<{ kind: MomentKind; at: number }> = [];
   private current: MomentKind | null = null;
   private endsAt = 0;
-  private readonly lastAt: Record<MomentKind, number> = { "near-likes": -Infinity, "near-gifts": -Infinity, "rank-gifts": -Infinity, "rank-likes": -Infinity };
+  private readonly lastAt: Record<MomentKind, number> = { goal: -Infinity, "rank-gifts": -Infinity, "rank-likes": -Infinity };
   private idleSince = 0;
-  private remind: "rank-gifts" | "rank-likes" = "rank-gifts";
+  /** What comes back when it's quiet: what the room is unlocking every other time, the rankings in between. */
+  private remind = 0;
 
   /** Asks for a moment (ignored while it's up, waiting, or cooling down). */
   push(kind: MomentKind, now: number): void {
@@ -646,10 +649,13 @@ export class MomentQueue {
       return this.current;
     }
     if (now - this.idleSince >= MOMENT_REMIND_S) {
-      const first = this.remind;
-      const other = first === "rank-gifts" ? "rank-likes" : "rank-gifts";
-      const kind = has(first) ? first : has(other) ? other : null;
-      this.remind = kind === "rank-gifts" ? "rank-likes" : "rank-gifts";
+      let kind: MomentKind | null = null;
+      for (let i = 0; i < REMINDERS.length && !kind; i++) {
+        const next = REMINDERS[(this.remind + i) % REMINDERS.length] as MomentKind;
+        if (!has(next)) continue;
+        kind = next;
+        this.remind += i + 1;
+      }
       if (kind) this.start(kind, now);
       else this.idleSince = now;
     }
@@ -667,28 +673,23 @@ export class MomentQueue {
 export interface MomentSource {
   rows(board: LeaderBoard): readonly LeaderRow[];
   windowMin(board: LeaderBoard): number;
+  /** What the room is unlocking, while it is. */
+  room(): RoomView | null;
   goal(kind: GoalKind): GoalView | undefined;
   near(kind: GoalKind): boolean;
 }
 
-/** "FALTAM 37 CURTIDAS PRA BATER A META!", "FALTA 1 DIAMANTE PRA BATER A META!". */
-export function nearLine(goal: Pick<GoalView, "kind" | "value" | "target">): string {
-  const left = Math.max(0, goal.target - goal.value);
-  const unit = goal.kind === "likes" ? (left === 1 ? "CURTIDA" : "CURTIDAS") : left === 1 ? "DIAMANTE" : "DIAMANTES";
-  return `${goalLeft(goal)} ${unit} PRA BATER A META!`;
-}
-
 const MOMENT_H = 184;
-/** While a goal's moment is up, the light along its bar repaints this often. */
-const NEAR_FRAME_S = 1 / 15;
+/** While a goal that's nearly there is up, what's left blinks this often. */
+const NEAR_FRAME_S = 0.35;
 const RANK_LOOK: Record<LeaderBoard, { title: string; mark: Mark }> = {
   gifts: { title: "TOP DOADORES", mark: diamond },
   likes: { title: "TOP CURTIDAS", mark: heart },
 };
 
 /**
- * The stage's own moments, on one card: "QUASE LÁ!" with what's left and
- * the bar when a goal is close, or a ranking's top three side by side when
+ * The stage's own moments, on one card: what the room is unlocking and
+ * what's left ("QUASE!" when it's close), or a ranking's top three side by side when
  * it changes (or now and then as a reminder), with what takes the crown or
  * how to climb. Names at the center, where people look: being seen there
  * is the reason to tap and to gift.
@@ -702,10 +703,8 @@ export class MomentStage {
   private paintedAt = 0;
   private readonly has = (kind: MomentKind): boolean => {
     switch (kind) {
-      case "near-likes":
-        return this.source.near("likes");
-      case "near-gifts":
-        return this.source.near("gifts");
+      case "goal":
+        return this.source.room()?.phase === "fill" && !this.source.room()?.waiting;
       case "rank-gifts":
         return this.source.rows("gifts").length > 0;
       default:
@@ -742,7 +741,7 @@ export class MomentStage {
         if (was === null) dropIn(this.sprite);
         this.sprite.pop(was === null ? 0.92 : 1.05);
       } else this.sprite.opacity.target = 0;
-    } else if (kind && ((this.dirty && now - this.paintedAt >= 0.25) || (this.near(kind) && now - this.paintedAt >= NEAR_FRAME_S))) this.paint(kind, scale, false, now);
+    } else if (kind && ((this.dirty && now - this.paintedAt >= 0.25) || (kind === "goal" && this.nearest() && now - this.paintedAt >= NEAR_FRAME_S))) this.paint(kind, scale, false, now);
     if (kind) bob(this.sprite, now, this.shownAt);
     this.sprite.update(dt, now);
   }
@@ -751,44 +750,24 @@ export class MomentStage {
     if (this.showing) this.paint(this.showing, scale, false, this.paintedAt);
   }
 
-  /** A goal's moment: the light runs along its bar while it's up. */
-  private near(kind: MomentKind): boolean {
-    return kind === "near-likes" || kind === "near-gifts";
+  private nearest(): GoalKind | null {
+    return this.source.near("gifts") ? "gifts" : this.source.near("likes") ? "likes" : null;
   }
 
   private paint(kind: MomentKind, scale: number, crossfade: boolean, now: number): void {
     this.dirty = false;
     this.paintedAt = now;
-    if (kind === "near-likes" || kind === "near-gifts") this.paintNear(kind === "near-likes" ? "likes" : "gifts", scale, crossfade, now);
+    if (kind === "goal") this.paintGoal(scale, crossfade, now);
     else this.paintRank(kind === "rank-gifts" ? "gifts" : "likes", scale, crossfade, now);
   }
 
-  /** A goal almost reached: what's left filling the sheet, over the meter. */
-  private paintNear(kind: GoalKind, scale: number, crossfade: boolean, now: number): void {
-    const goal = this.source.goal(kind);
-    if (!goal) return;
-    const width = WIDE;
-    const height = MOMENT_H;
-    placeOnStage(this.sprite, width, height);
-    paintPanel(
-      this.sprite,
-      width,
-      height,
-      scale,
-      (ctx) => {
-        paper(ctx, 0, 0, width, height, kind === "likes" ? PINK : goldLeaf(ctx, 0, 0, width, height), { seed: 131, flat: true });
-        (kind === "likes" ? heart : diamond)(ctx, 50, 54, 58, BLACK);
-        setLine(ctx, nearLine(goal), 94, 24, width - 94 - 20, 58, BLACK, "slim");
-        ctx.fillStyle = BLACK;
-        ctx.fillRect(14, 104, width - 28, 64);
-        // The lamp about to light blinks.
-        const lamps = 28;
-        const blink = (now - this.shownAt) % 0.7 < 0.35 ? 1.6 / lamps : 0;
-        meter(ctx, 22, 112, width - 44, 48, Math.min(1, goalFraction(goal) + blink), kind === "likes" ? PINK : "#FFC52E", lamps, WHITE);
-      },
-      crossfade,
-      now,
-    );
+  /** What the room is unlocking: its picture, what happens, and what's left. */
+  private paintGoal(scale: number, crossfade: boolean, now: number): void {
+    const room = this.source.room();
+    if (!room) return;
+    placeOnStage(this.sprite, WIDE, MOMENT_H);
+    const blink = Math.floor((now - this.shownAt) / NEAR_FRAME_S) % 2 === 1;
+    paintPanel(this.sprite, WIDE, MOMENT_H, scale, (ctx) => paintComing(ctx, room, this.source.goal("gifts"), this.source.goal("likes"), this.nearest(), blink), crossfade, now);
   }
 
   /** A ranking's top three side by side, with what takes the paredão (gifts) or how to climb (likes). */

@@ -41,7 +41,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0033](0033-host-memory.md) | Host memory that's cheap, fast and accurate | Proposed (the chronicler also returns ideas since 0051) |
 | [0034](0034-names-that-sound-rude.md) | Names that sound rude out loud | Proposed |
 | [0035](0035-automatic-run-of-show.md) | A run of show the host plans by itself | Proposed (segment draw amended by 0044) |
-| [0036](0036-like-and-gift-goals.md) | Like and gift goals on stage | Proposed (the goal panel amended by 0049) |
+| [0036](0036-like-and-gift-goals.md) | Like and gift goals on stage | Superseded by 0058 |
 | [0037](0037-fan-levels-and-passers-by.md) | Fan levels, and catching people scrolling past | Proposed (the call's banner amended by 0049) |
 | [0038](0038-games-of-chance-and-party-games.md) | Games of chance and party games | Proposed (the race and the wheel taken out by 0043) |
 | [0039](0039-gift-powers.md) | Gift powers | Proposed (steps, reigns and adding up amended by 0054, the powers card by 0041, the badge and alerts by 0049) |
@@ -63,6 +63,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0055](0055-recorded-music-that-cannot-go-silent.md) | Recorded music that cannot go silent | Proposed |
 | [0056](0056-christmas-on-stage.md) | Christmas on stage: the show dresses up by itself on the day | Accepted |
 | [0057](0057-the-sum-and-the-king.md) | What gifts add up to over five minutes, and the king of the live | Proposed |
+| [0058](0058-what-the-room-unlocks.md) | What the room unlocks together: goals as events, with a free vote on the next | Proposed |
 | [0059](0059-the-host-runs-its-own-show.md) | The host has a hand on its own show: openings, votes, games, pace and ideas | Proposed |
 | [0060](0060-the-robot-visits-the-show.md) | The normal show with visits from the robot, called by the host | Proposed |
 

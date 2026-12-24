@@ -274,6 +274,44 @@ describe("gifts around a switch", () => {
   });
 });
 
+describe("the room's event around a visit (ADR-0058)", () => {
+  const goals = { show: true, gifts: 50 };
+
+  it("keeps the bar for when the robot goes, and gives the robot's games one of their own", async () => {
+    const { director, gives, comes, leaves } = await show({ goals });
+    gives("ana", 10);
+    const promised = director.roomView()?.event;
+    await comes();
+    expect(director.goalsView()).toMatchObject([{ kind: "gifts", value: 0 }]);
+    expect(director.roomView()?.event).not.toBe(promised);
+    await leaves();
+    expect(director.roomView()?.event).toBe(promised);
+    expect(director.goalsView()[1]).toMatchObject({ kind: "gifts", value: 10 });
+  }, 20_000);
+
+  it("is never cut by the robot coming: the owner is told, and it finishes", async () => {
+    const { director, gives, step, until, here } = await show({ goals });
+    gives("ana", 50);
+    await until(() => director.roomView()?.phase === "on", 3 * MIN);
+    expect(director.startArcade()).toBe(false);
+    await until(() => director.roomView()?.phase === "fill", 5 * MIN);
+    expect(here()).toBe(false);
+    expect(director.startArcade()).toBe(true);
+    await step(COMING_MS + 1_000);
+    expect(here()).toBe(true);
+  }, 20_000);
+
+  it("waits for the robot when it was reached as it came in, and opens when it goes", async () => {
+    const { director, gives, step, comes, leaves, until } = await show({ goals });
+    expect(director.startArcade()).toBe(true);
+    await step(1_000);
+    for (const who of ["ana", "bia", "caio", "duda", "leo"]) gives(who, 10);
+    await comes();
+    await leaves();
+    await until(() => director.roomView()?.phase === "on", 2 * MIN);
+  }, 20_000);
+});
+
 describe("a simulated LIVE with visits", () => {
   it("has both, answers as many people and costs about the same", async () => {
     const options = { scene: "medium", seed: 1, minutes: 45, mix: "roses" } as const;
