@@ -270,14 +270,13 @@ export class ArcadeLayer implements Layer {
     for (const hit of s.log) {
       if (hit.at <= this.loggedAt) continue;
       this.loggedAt = hit.at;
-      // The top spot covers the game's own name, so the robot stays in view; a busy moment stacks down from there.
-      const free = this.slips.findIndex((slip) => slip.until < 0);
-      const spot = free >= 0 ? free : this.nextSlip;
-      this.nextSlip = (spot + 1) % SLIPS;
-      const slip = this.slips[spot] as (typeof this.slips)[number];
+      // One spot, over the game's own name, so the robot stays in view: a new slip sends the last one off.
+      (this.slips[this.nextSlip] as (typeof this.slips)[number]).until = 0.001;
+      this.nextSlip = (this.nextSlip + 1) % SLIPS;
+      const slip = this.slips[this.nextSlip] as (typeof this.slips)[number];
       const { sprite } = slip;
       paintPanel(sprite, SLIP.w, SLIP.h, this.scale, (ctx) => paintSlip(ctx, s.kind, hit.side, hit.tier, hit.by, hit.likes));
-      place(sprite, 24, WORLD.top + 2 + (this.race ? RACE.h : 0) + spot * 118);
+      place(sprite, 24, WORLD.top + 2 + (this.race ? RACE.h : 0));
       sprite.opacity.snap(1);
       sprite.offsetX.snap(-SLIP.w - 60);
       sprite.offsetX.target = 0;
