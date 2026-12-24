@@ -37,7 +37,7 @@ describe("running a channel end to end", () => {
     const channel = await newChannel();
     const stage = await programStage(channel);
     const hello = await stage.next((m) => m.t === "hello");
-    expect(hello).toMatchObject({ v: 1, name: "Blip", disclosure: "Blip é uma IA" });
+    expect(hello).toMatchObject({ v: 1, name: "Blip", disclosure: "Isso é uma IA" });
 
     const studio = await server.socket(`/ws/studio/${channel.id}`, "streamer");
     const snapshot = await studio.next<{ state: RuntimeSnapshot }>((m) => m.t === "snapshot");
@@ -122,7 +122,7 @@ describe("running a channel end to end", () => {
     // Before the run starts, the gift waits for it.
     server.sources.get(channel.id)!.push({ kind: "gift", at: Date.now(), viewer: { id: "v9", handle: "ana", nickname: "Ana" }, giftName: "Rose", count: 1, diamonds: 1 });
     const hit = await stage.next<{ state: { log: unknown[] } }>((m) => m.t === "arcade" && m.state?.log.length > 0);
-    expect(hit.state.log).toEqual([expect.objectContaining({ side: "hurt", tier: 0, by: "Ana" })]);
+    expect(hit.state.log).toEqual([expect.objectContaining({ side: "help", tier: 0, by: "Ana" })]);
 
     studio.send({ v: 1, t: "command", id: "r2", command: { kind: "arcade_stop" } });
     expect(await studio.next((m) => m.t === "ack" && m.id === "r2")).toMatchObject({ ok: true });

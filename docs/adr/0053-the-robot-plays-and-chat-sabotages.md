@@ -48,22 +48,48 @@ in one run it tires and starts to slip, so no run lasts forever.
 A game stays for at least three runs and four minutes, at most nine minutes,
 then the next one comes off a shuffled deck.
 
-### One rule for gifts
+### The gift ladder: the price picks the side
 
-**A gift with a heart helps. Any other gift wrecks.** TikTok has hundreds of
-gifts, changes them every month and sends their names in English or
-Portuguese, so a table of names would be wrong within weeks. The rule reads
-the name (`giftSide`), covers gifts nobody has listed, and fits in a menu a
-viewer reads once.
+The price of a gift says whether it helps or wrecks, and the sides take
+turns on the way up (`GIFT_LADDER` in `packages/shared/src/arcade/gifts.ts`):
 
-How much it changes comes from the diamonds: five tiers from 1, 5, 30, 99 and
-199, and a strength that keeps growing inside each and past the last. The
-menu under the game shows all ten effects with their prices all the time.
+| Price (coins) | Gift on the menu | Side |
+|---|---|---|
+| 1 | Rosa | helps |
+| 2 | Pulseira (Team Bracelet) | wrecks |
+| 5 | Coração (Finger Heart) | helps |
+| 10 | Banana (Banana Peel) | wrecks |
+| 20 | Perfume | helps |
+| 30 | Rosquinha (Doughnut) | wrecks |
+| 99 | Coroinha (Little Crown) | helps |
+| 199 | Óculos (Sunglasses) | wrecks |
+| 500 | Dinheiro (Money Gun) | helps |
+| 1,000 and up | Galáxia (Galaxy) | wrecks |
+
+- **The steps sit where gifts are.** TikTok publishes no list, so the prices
+  come from third-party ones read on 2026-12-24 (beetgames.com's list for
+  Brazil, updated the day before, up to 499; cointoks.com, October 2026,
+  for 500 and 1,000). TikTok has hundreds of gifts, but they cluster on few
+  prices: 57 cost 1, 28 cost 10, 57 cost 99 or 100. Only one costs 2.
+- **A price between two steps goes to the nearest one**, and to the dearer
+  one when it's exactly halfway (15, 149 and 750), so nobody gets less than
+  what they paid for and the same price always does the same thing.
+- **A combo keeps its gift's side.** One gift's price picks it; the total
+  climbs that side's steps. Ten roses help as much as one gift of 5, and
+  never wreck.
+- **The dearest gifts wreck.** Watching the robot suffer is the point.
+
+Each side has five effects per game, and a strength that keeps growing
+between steps and past the last one. The menu under the game shows five steps
+at a time, with the price, the gift's picture and name, and what it does, red
+with a warning sign or green with a heart. The two pages take turns, and the
+step somebody just sent lights up.
 
 - The sender's name goes on what they sent (the ball, the truck, the
   meteor), and on the card at the end when it's their fault.
 - Its sticker (ADR-0052) lands on the host's face, so the game stays in view
-  while the gift hits it. Only a takeover (5,000 or more) takes the stage.
+  while the gift hits it. Only a takeover (5,000 or more) takes the stage,
+  and it moves to the host too while the bill about a run is up.
 - A gift that lands between two runs waits for the next one. None is lost.
 - Typing FERRA or AJUDA is free. Two bars fill as the room types (it takes
   about a fifth of the people watching), and the first to fill does
@@ -78,8 +104,9 @@ thousand and out of reach in a room of ten.
 **The room's** is the bar across the top of the game: how many likes are left
 and what falls when it fills. Each goal is what the last three minutes' pace
 would take 2.5 minutes to do, half a minute more for each one after, up to
-five, plus a fifth on top. The effects go up with it: tiers 30, 30, 99, 99,
-199. From 80% on the bar beats and shakes and the host begs people to stop.
+five, plus a fifth on top. The effects go up with it, as gifts of 30, 30, 199,
+199 and 1,000 coins. From 80% on the bar beats and shakes and the host begs
+people to stop.
 
 **Everyone has their own**, the same number for all: about two minutes at the
 pace of the keenest fifth of who's tapping, higher when people get there too
@@ -146,19 +173,31 @@ gifts, median seconds a run lasts):
 | Capivara na Marginal | 178 | 60 | 31 |
 | Goleiro contra o chat | 230 | 85 | 49 |
 
-Chance that one gift that hurts ends an Esperto run within eight seconds, by
-tier:
+Chance that one gift that wrecks ends an Esperto run within eight seconds,
+by the step it's on:
 
-| Game | 1 | 5 | 30 | 99 | 199 |
+| Game | 2 | 10 | 30 | 199 | 1,000 |
 |---|---|---|---|---|---|
-| Não derruba a louça | 0% | 23% | 35% | 85% | 85% |
-| Pinguins no gelo fino | 13% | 7% | 30% | 30% | 70% |
-| O chão é lava | 3% | 0% | 15% | 20% | 73% |
-| Capivara na Marginal | 13% | 13% | 13% | 50% | 63% |
-| Goleiro contra o chat | 13% | 15% | 10% | 83% | 100% |
+| Não derruba a louça | 0% | 50% | 75% | 85% | 98% |
+| Pinguins no gelo fino | 13% | 10% | 60% | 53% | 97% |
+| O chão é lava | 3% | 3% | 15% | 95% | 85% |
+| Capivara na Marginal | 13% | 16% | 28% | 50% | 63% |
+| Goleiro contra o chat | 13% | 8% | 48% | 83% | 100% |
 
-An hour of show has about 24 runs with no gifts, 34 with two gifts a minute,
-47 with eight and 99 with twenty-five.
+Now that the rose helps, about one gift in five wrecks instead of three in
+four (assuming people keep sending what they send), so each one that wrecks
+was made to hit harder. An hour of show, gifts only (likes and FERRA come on
+top):
+
+| Gifts a minute | Runs an hour | Ended by a viewer | With hearts against the rest |
+|---|---|---|---|
+| none | 26 | 0 | 0 |
+| 2 | 33 | 7 | 12 |
+| 8 | 43 | 22 | 39 |
+| 20 | 51 | 41 | 79 |
+
+If the robot has it too easy on a real LIVE, the first thing to change is
+which side the ladder starts on, or how hard its steps hit.
 
 **Cost** (`bun apps/server/test/sim/live-sim.ts --arcade off,on`, an hour,
 estimates): playing costs nothing. What the host says costs about the same as
@@ -200,5 +239,8 @@ minigames and filler.
   every hiccup of the network would show as a stutter.
 - **A table of gift names per game.** More flavor for the gifts in it,
   nothing for the rest, and stale within a month.
+- **Hearts help, the rest wrecks**, by the gift's name. The first version. But
+  a viewer sees a drawing and a price, not a name, and a gift with a heart
+  only in its drawing would have wrecked.
 - **Let viewers pick a side first** (as in the tug of war). Better for a
   short round; over hours, nobody remembers which side they're on.

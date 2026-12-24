@@ -44,24 +44,27 @@ async function play(page: Page, kind: string, t: number): Promise<void> {
 }
 
 const error = (page: Page) => page.evaluate(() => (window as any).__lab.telemetry().error);
-/** Where a gift's slip lands, the menu's two rows, and the field. */
+/** Where a gift's slip lands, and what the first two steps on the menu do. */
 const SLIP = [40, 470, 520, 500] as const;
-const RED_ROW = [900, 1120, 1075, 1158] as const;
-const GREEN_ROW = [4, 1166, 60, 1200] as const;
+const FIRST = [4, 1156, 24, 1202] as const;
+const SECOND = [220, 1156, 240, 1202] as const;
+/** Whichever page of the menu is up, its first step is all red or all green. */
+const menu = async (page: Page) => Math.max(await count(page, FIRST, "red"), await count(page, FIRST, "green"));
 
 for (const kind of ["garcom", "pinguim", "lava", "capivara", "goleiro"]) {
   test(`the robot plays ${kind}, with what every gift does on screen, and a gift shows its sender at once`, async ({ page }) => {
     await open(page);
-    await play(page, kind, 6);
-    expect(await count(page, RED_ROW, "red"), "the dearest gift that hurts").toBeGreaterThan(0.4);
-    expect(await count(page, GREEN_ROW, "green"), "the row of hearts").toBeGreaterThan(0.4);
+    await play(page, kind, 4.5);
+    expect(await count(page, FIRST, "green"), "1 helps").toBeGreaterThan(0.6);
+    expect(await count(page, SECOND, "red"), "2 wrecks").toBeGreaterThan(0.6);
     const before = await count(page, SLIP, "red");
     await page.evaluate(() => {
       const lab = (window as any).__lab;
-      lab.throwGift("Doughnut", 30, "caio");
-      for (let at = 6.05; at < 7; at += 0.05) lab.frame(at);
+      lab.throwGift(30, "caio");
+      for (let at = 4.55; at < 5.5; at += 0.05) lab.frame(at);
     });
     expect(await page.evaluate(() => (window as any).__lab.robotState().log.at(-1))).toMatchObject({ side: "hurt", tier: 2, by: "caio" });
+    expect(await count(page, FIRST, "red"), "the menu turns to 30, which wrecks").toBeGreaterThan(0.6);
     expect(await count(page, SLIP, "red"), "caio's slip").toBeGreaterThan(before + 0.3);
     expect(await error(page)).toBeNull();
   });
@@ -94,12 +97,12 @@ test("the robot's game waits under a chat minigame, and leaves when it stops", a
   const at = (t: number) => page.evaluate((time) => (window as any).__lab.frame(time), t);
   await page.evaluate(() => (window as any).__lab.scene("trivia"));
   for (const t of [5.5, 6, 7]) await at(t);
-  expect(await count(page, RED_ROW, "red"), "covered").toBeLessThan(0.2);
+  expect(await menu(page), "covered").toBeLessThan(0.2);
   await page.evaluate(() => (window as any).__lab.scene(null));
   for (const t of [7.5, 8, 9]) await at(t);
-  expect(await count(page, RED_ROW, "red"), "back").toBeGreaterThan(0.4);
+  expect(await menu(page), "back").toBeGreaterThan(0.6);
   await page.evaluate(() => (window as any).__lab.robot(false));
   for (const t of [9.5, 10, 12]) await at(t);
-  expect(await count(page, RED_ROW, "red"), "gone").toBeLessThan(0.2);
+  expect(await menu(page), "gone").toBeLessThan(0.2);
   expect(await error(page)).toBeNull();
 });

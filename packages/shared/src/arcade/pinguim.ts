@@ -219,7 +219,10 @@ export const pinguim: ArcadeGame<Pinguim> = {
           break;
         case 2: {
           // Right where the line is going, with half a second to see it coming.
-          g.orca = { c: near(run, head, 1), at: t + seconds(0.45) };
+          let c = head;
+          const way = [0, 1, 2, 3].find((d) => neighbor(g.from, d) === head) ?? 0;
+          for (let i = Math.round(seconds(0.45) / g.every); i > 0; i--) c = neighbor(c, way) < 0 ? c : neighbor(c, way);
+          g.orca = { c: run.random() < 0.35 ? c : near(run, c, 1), at: t + seconds(0.45) };
           break;
         }
         case 3:
@@ -227,7 +230,7 @@ export const pinguim: ArcadeGame<Pinguim> = {
           for (let i = 0; i < Math.round(30 * p); i++) crack(g, Math.floor(run.random() * CELLS), t);
           break;
         case 4: {
-          const share = Math.min(0.6, 0.27 * p);
+          const share = Math.min(0.6, 0.36 * p);
           for (let c = 0; c < CELLS; c++) if (run.random() < share && !g.body.includes(c) && !next(head, c)) melt(g, c, t);
           run.addScore(-Math.round(4 * p));
           break;

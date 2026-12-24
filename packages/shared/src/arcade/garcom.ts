@@ -130,7 +130,7 @@ export const garcom: ArcadeGame<Garcom> = {
     }
 
     // The stack: gravity tips it, the cart's push swings it, tall stacks bend.
-    const cat = t < g.cat ? g.catSide * 0.8 : 0;
+    const cat = t < g.cat ? g.catSide * 0.74 : 0;
     g.lv += ((G / length) * g.lean - a / length + cat - (steady ? 4 : 0.5) * g.lv) * DT;
     g.lean += g.lv * DT;
     const soft = 210 / (1 + h / 330) * (t < g.glue ? 2.5 : 1);

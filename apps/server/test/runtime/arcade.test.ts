@@ -44,7 +44,7 @@ describe("the robot's session (ADR-0053)", () => {
     expect(sent.length).toBe(1);
     run(4_800);
     expect(sent.length).toBe(1);
-    expect(arcade.gift("Doughnut", 30, "caio")).toContain("meteoro");
+    expect(arcade.gift(30, 1, "caio")).toContain("meteoro");
     expect(sent.length).toBe(2);
     expect(last()).toMatchObject({ tick: 4.8 * ARCADE_HZ, log: [{ side: "hurt", tier: 2, by: "caio" }] });
     run(5_000);
@@ -55,9 +55,9 @@ describe("the robot's session (ADR-0053)", () => {
     const { arcade, run, last } = session();
     run(400);
     expect(last()?.phase).toBe("ready");
-    expect(arcade.gift("Rose", 1, "duda")).toContain("next run");
+    expect(arcade.gift(1, 1, "duda")).toContain("next run");
     run(3_000);
-    expect(last()).toMatchObject({ phase: "play", log: [{ side: "hurt", tier: 0, by: "duda" }] });
+    expect(last()).toMatchObject({ phase: "play", log: [{ side: "help", tier: 0, by: "duda" }] });
   });
 
   it("waits under a minigame and goes on from the same moment", () => {
@@ -65,7 +65,7 @@ describe("the robot's session (ADR-0053)", () => {
     run(6_000);
     run(200, true);
     expect(sent.at(-1)).toBeNull();
-    expect(arcade.gift("Rose", 1, "duda")).toBeUndefined();
+    expect(arcade.gift(1, 1, "duda")).toBeUndefined();
     expect(arcade.hostContext()).toBeUndefined();
     clock.advance(90_000);
     run(200);
@@ -86,7 +86,7 @@ describe("the robot's session (ADR-0053)", () => {
     expect(arcade.takeCue()?.worth).toBe(580);
     run(3_000);
     for (let i = 0; i < 60 && !arcade.peekCue(); i++) {
-      arcade.gift("Galaxy", 5_000, "rafa");
+      arcade.gift(5_000, 1, "rafa");
       run(1_000);
     }
     const cue = arcade.takeCue();
@@ -94,7 +94,7 @@ describe("the robot's session (ADR-0053)", () => {
     expect(cue?.line).toContain("rafa");
     // The next losses are too soon to talk about.
     for (let i = 0; i < 8; i++) {
-      arcade.gift("Galaxy", 5_000, "rafa");
+      arcade.gift(5_000, 1, "rafa");
       run(1_000);
     }
     expect(arcade.peekCue()).toBeNull();

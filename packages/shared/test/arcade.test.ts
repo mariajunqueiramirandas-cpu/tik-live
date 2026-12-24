@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ARCADE_HZ, ARCADE_INFO, ARCADE_KINDS, arcadeStateSchema, type ArcadeState, BOT_MODES, giftHit, giftPower, giftSide, type Hit, hitArcade, newArcade, stepArcade, type Tier } from "../src";
+import { ARCADE_HZ, ARCADE_INFO, ARCADE_KINDS, arcadeStateSchema, type ArcadeState, BOT_MODES, GIFT_LADDER, giftHit, giftStep, type Hit, hitArcade, newArcade, stepArcade, type Tier } from "../src";
 import { deadliness, playRun, quantile } from "./arcade-sim";
 
 const RUNS = 14;
@@ -13,23 +13,46 @@ function play(s: ArcadeState, ticks: number, every = 7 * ARCADE_HZ): void {
   }
 }
 
-describe("which side a gift is on, and how much it does (ADR-0053)", () => {
-  it("hearts help and everything else hurts, in English and in Portuguese", () => {
-    for (const name of ["Heart Me", "Finger Heart", "Hand Hearts", "Coração com os dedos", "Corações", "I Love You", "Amor"]) expect(giftSide(name), name).toBe("help");
-    for (const name of ["Rose", "Rosa", "Doughnut", "Boné", "Galaxy", "Glove", "Clover", ""]) expect(giftSide(name), name).toBe("hurt");
+describe("the gift ladder (ADR-0053)", () => {
+  const at = (price: number) => giftStep(price).price;
+
+  it("takes turns: the cheapest helps, the next one wrecks, and so on to the dearest, which wreck", () => {
+    GIFT_LADDER.forEach((step, i) => {
+      expect(step.side).toBe(i % 2 ? "hurt" : "help");
+      expect(step.tier).toBe(Math.floor(i / 2) as Tier);
+      if (i) expect(step.price).toBeGreaterThan((GIFT_LADDER[i - 1] as (typeof GIFT_LADDER)[number]).price);
+    });
+    expect([1, 2, 5, 10, 20, 30, 99, 199, 500, 1_000].map((price) => giftStep(price).price)).toEqual(GIFT_LADDER.map((step) => step.price));
+    expect(giftStep(44_999)).toMatchObject({ side: "hurt", tier: 4 });
   });
 
-  it("dearer always changes more", () => {
-    let last = 0;
-    for (const diamonds of [1, 4, 5, 10, 29, 30, 60, 99, 150, 199, 500, 1_000, 5_000, 40_000]) {
-      const { tier, power } = giftPower(diamonds);
-      expect(power).toBeLessThanOrEqual(2.5);
-      expect(tier * 10 + power, String(diamonds)).toBeGreaterThanOrEqual(last);
-      last = tier * 10 + power;
+  it("puts a price between two steps on the nearest one, and on the dearer one when it's halfway", () => {
+    // What TikTok sells in Brazil between the steps (December 2026).
+    expect([6, 9, 39, 70, 100, 150, 153, 200, 249, 299, 349, 399, 400, 450, 499, 699].map(at)).toEqual([5, 10, 30, 99, 99, 199, 199, 199, 199, 199, 199, 500, 500, 500, 500, 500]);
+    expect([15, 149, 750].map(at)).toEqual([20, 199, 1_000]);
+    expect(at(0)).toBe(1);
+  });
+
+  it("a combo stays on its gift's side, and climbs that side's steps with the total", () => {
+    for (const count of [1, 2, 5, 10, 100, 1_000]) expect(giftHit(count, count, "ana").side, String(count)).toBe("help");
+    expect([1, 4, 5, 20, 99, 500].map((count) => giftHit(count, count, "ana").tier)).toEqual([0, 0, 1, 2, 3, 4]);
+    expect(giftHit(30 * 7, 7, "ana")).toMatchObject({ side: "hurt", tier: 3 });
+    // On the step its price is nearest to, though it costs less.
+    expect(giftHit(149, 1, "ana")).toEqual({ side: "hurt", tier: 3, power: 1, by: "ana" });
+    expect(giftHit(0, 1, "ana")).toEqual({ side: "help", tier: 0, power: 1, by: "ana" });
+  });
+
+  it("dearer always changes more, on both sides", () => {
+    for (const side of ["help", "hurt"] as const) {
+      let last = 0;
+      for (let price = 1; price < 45_000; price += price < 2_000 ? 1 : 500) {
+        const hit = giftHit(price, 1, "ana");
+        if (hit.side !== side) continue;
+        expect(hit.power).toBeLessThanOrEqual(2.5);
+        expect(hit.tier * 10 + hit.power, String(price)).toBeGreaterThanOrEqual(last);
+        last = hit.tier * 10 + hit.power;
+      }
     }
-    expect([1, 5, 30, 99, 199].map((d) => giftPower(d).tier)).toEqual([0, 1, 2, 3, 4]);
-    expect(giftPower(0)).toEqual({ tier: 0, power: 1 });
-    expect(giftHit("Rose", 1, "ana")).toEqual({ side: "hurt", tier: 0, power: 1, by: "ana" });
   });
 });
 

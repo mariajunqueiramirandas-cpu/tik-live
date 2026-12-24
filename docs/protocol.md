@@ -71,7 +71,7 @@ ago.
 #### `hello`
 
 ```json
-{ "v": 1, "t": "hello", "serverTime": 1760616000000, "name": "Blip", "look": { "character": "orb", "primary": "#7CF5FF", "secondary": "#FF5FD2", "background": "#0B0420" }, "disclosure": "Blip é uma IA" }
+{ "v": 1, "t": "hello", "serverTime": 1760616000000, "name": "Blip", "look": { "character": "orb", "primary": "#7CF5FF", "secondary": "#FF5FD2", "background": "#0B0420" }, "disclosure": "Isso é uma IA" }
 ```
 
 First message on every connection. `look` is the persona's look

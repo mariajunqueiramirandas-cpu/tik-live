@@ -92,8 +92,8 @@ export function paintMenu(ctx: Canvas2D, kind: ArcadeKind, page: number, lit: nu
     ctx.fillRect(x + 2, top, w, MENU.h - top);
     drawIcon(ctx, giftIcon(step.gift), x + 40, top / 2, 58);
     ctx.textAlign = "left";
-    const price = `${formatCount(step.price)}${n === GIFT_LADDER.length - 1 ? "+" : ""}`;
-    ctx.font = fat(34);
+    const price = `${step.price}${n === GIFT_LADDER.length - 1 ? "+" : ""}`;
+    ctx.font = shrinkToFit(price, fat, 34, 24, w - 104).font;
     ctx.fillStyle = hot ? BLACK : YELLOW;
     ctx.fillText(price, x + 76, 36);
     diamond(ctx, x + 76 + ctx.measureText(price).width + 16, 24, 20, hot ? BLACK : DIAMOND);

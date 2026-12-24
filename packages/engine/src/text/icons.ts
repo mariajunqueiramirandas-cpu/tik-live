@@ -15,8 +15,8 @@ export function giftIcon(name: string): GiftIcon {
   if (/lion|le[aã]o|tiger|tigre|leop/i.test(name)) return "lion";
   if (/crown|coroa|coroinha|king|queen|rei\b|rainha/i.test(name)) return "crown";
   if (/rocket|foguet|jet|plane|avi[aã]o|interstellar|shuttle/i.test(name)) return "rocket";
-  if (/galax|univers|planet|star|estrel|cosm|moon|lua|meteor|comet/i.test(name)) return "galaxy";
-  if (/donut|doughnut|cake|bolo|ice cream|sorvete|candy|doce|chocolate/i.test(name)) return "donut";
+  if (/gal[aá]x|univers|planet|star|estrel|cosm|moon|lua|meteor|comet/i.test(name)) return "galaxy";
+  if (/donut|doughnut|rosquinha|cake|bolo|ice cream|sorvete|candy|doce|chocolate/i.test(name)) return "donut";
   if (/perfum|cologne/i.test(name)) return "perfume";
   if (/money|dinheiro|gold|ouro|coin|moeda|diamond|diamante|bill/i.test(name)) return "money";
   if (/heart|cora[cç]|love|kiss|beij|amor|hand/i.test(name)) return "heart";
@@ -342,7 +342,7 @@ const DRAW: Record<GiftIcon, (ctx: Canvas2D) => void> = {
     ctx.stroke();
     ctx.lineWidth = 11;
     for (const s of [1, -1]) {
-      shape(ctx, "#1C2A6B", () => ctx.roundRect(s > 0 ? 8 : -92, -34, 84, 68, [8, 8, 34, 34]));
+      shape(ctx, SKY, () => ctx.roundRect(s > 0 ? 8 : -92, -34, 84, 68, [8, 8, 34, 34]));
       ctx.save();
       ctx.strokeStyle = WHITE;
       ctx.lineWidth = 11;

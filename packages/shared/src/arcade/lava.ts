@@ -268,10 +268,10 @@ export const lava: ArcadeGame<Lava> = {
           break;
         }
         case 3:
-          g.surge += (g.y - g.lava) * 1.05 * p + 80;
+          g.surge += (g.y - g.lava) * 1.05 * p + 150;
           break;
         case 4: {
-          g.surge += (g.y - g.lava) * Math.min(1.5, 0.95 * p) + 80;
+          g.surge += (g.y - g.lava) * Math.min(1.7, 1.15 * p) + 170;
           g.eruption = t + seconds(3);
           let i = 0;
           for (const ledge of g.ledges) if (ledge.y > g.y + 20 && i++ % 2 === 1) ledge.breakAt = t + seconds(0.5 + i * 0.12);

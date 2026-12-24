@@ -1,4 +1,4 @@
-import { disclosureText, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
+import { DISCLOSURE, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
 import { QualityGovernor } from "./anim/governor";
 import { createRandom } from "./anim/random";
 import { Spring, SpringVector, SPRINGS } from "./anim/spring";
@@ -289,8 +289,6 @@ export class Engine implements StageEngine {
   /** The automatic DJ (ADR-0045); steps aside while a piece of music plays. Loads with the extras. */
   private dj: DjDeck | null = null;
 
-  // Until the server says who's hosting: "O apresentador é uma IA".
-  private name = "O apresentador";
   private look: Look = DEFAULT_LOOK;
   private readonly colors = new SpringVector(
     [...hexToRgb(DEFAULT_LOOK.primary), ...hexToRgb(DEFAULT_LOOK.secondary), ...hexToRgb(wallPaint(DEFAULT_LOOK.background))],
@@ -375,7 +373,7 @@ export class Engine implements StageEngine {
     });
     this.listen();
     this.resize();
-    this.text.chrome.setBadge(disclosureText(this.name), this.scale);
+    this.text.chrome.setBadge(DISCLOSURE, this.scale);
     void this.loadFonts();
     if (!options.manualClock) {
       this.start();
@@ -537,14 +535,12 @@ export class Engine implements StageEngine {
     return this.arcadeLoad;
   }
 
-  setLook(name: string, look: Look): void {
-    const nameChanged = name !== this.name;
-    this.name = name;
+  /** The name isn't drawn: the AI notice says "Isso é uma IA" whoever hosts. */
+  setLook(_name: string, look: Look): void {
     this.look = look;
     this.colors.setTarget([...hexToRgb(look.primary), ...hexToRgb(look.secondary), ...hexToRgb(wallPaint(look.background))]);
     this.character.style.target = look.character === "orb" ? 1 : 0;
     this.text.setGlow(look.primary);
-    if (nameChanged) this.text.chrome.setBadge(disclosureText(name), this.scale);
   }
 
   /** The current look (for editors that need to diff). */

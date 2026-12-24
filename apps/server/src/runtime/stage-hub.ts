@@ -1,6 +1,6 @@
 import {
   djCredit,
-  disclosureText,
+  DISCLOSURE,
   parseMessage,
   PROTOCOL_VERSION,
   stageClientMessageSchema,
@@ -151,7 +151,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
       serverTime: this.now(),
       name: this.options.name,
       look: this.options.look,
-      disclosure: disclosureText(this.options.name),
+      disclosure: DISCLOSURE,
     });
     if (this.lastSegment) this.sendTo(peer, { t: "segment", title: this.lastSegment.title });
     if (this.lastStats) this.sendTo(peer, { t: "stats", ...this.lastStats });
