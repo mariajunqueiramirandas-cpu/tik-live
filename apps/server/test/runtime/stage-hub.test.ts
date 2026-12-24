@@ -38,7 +38,7 @@ function setup() {
     return state;
   };
   const after = () => audio.close();
-  return { hub, clock, attach, tracked, after };
+  return { hub, clock, audio, attach, tracked, after };
 }
 
 describe("StageHub pacing", () => {
@@ -262,6 +262,97 @@ describe("StageHub reload", () => {
     expect(obs2.sent.at(-1)).toEqual({ v: 1, t: "reload" });
     expect(cloud.sent.some((m) => m.t === "reload")).toBe(false);
     expect(studio.sent.some((m) => m.t === "reload")).toBe(false);
+    after();
+  });
+});
+
+describe("StageHub streaming audio", () => {
+  const streamingCue = (id: string, chunks: Buffer[], actualMs: number): SpeechCue => {
+    let resolveDone!: (ms: number) => void;
+    const done = new Promise<number>((resolve) => {
+      resolveDone = resolve;
+    });
+    const cue: SpeechCue = {
+      id,
+      text: `line ${id}`,
+      emotion: "neutral",
+      durationMs: 2_000,
+      audio: {
+        mime: "audio/pcm",
+        data: chunks[0]!,
+        durationMs: 2_000,
+        stream: {
+          sampleRate: 24_000,
+          done,
+          chunks: (async function* () {
+            for (const chunk of chunks) {
+              yield chunk;
+            }
+            resolveDone(actualMs);
+          })(),
+        },
+      },
+    };
+    return cue;
+  };
+
+  it("sends the speak message right away with a stream URL and pumps chunks into the store", async () => {
+    const { hub, attach, audio, after } = setup();
+    const obs = attach("obs", "program");
+    const line = streamingCue("s1", [Buffer.from([1, 2]), Buffer.from([3, 4])], 1_234);
+    const playing = hub.play(line, new AbortController().signal);
+
+    const speak = obs.sent.find((m) => m.t === "speak");
+    expect(speak).toMatchObject({ id: "s1", audioUrl: "/api/stage/k/audio/s1?stream=1" });
+
+    // The pump delivers every chunk to the store, then closes the stream.
+    await wait(0);
+    const reader = audio.createStreamReader("c1", "s1")!;
+    expect(await reader.read()).toEqual(Buffer.from([1, 2]));
+    expect(await reader.read()).toEqual(Buffer.from([3, 4]));
+    expect(await reader.read()).toBeNull();
+
+    // The real duration corrects the cue once synthesis finishes.
+    await wait(0);
+    expect(line.durationMs).toBe(1_234);
+
+    hub.handleMessage("obs", { v: 1, t: "spoken", id: "s1" });
+    await playing;
+    after();
+  });
+
+  it("reuses one store stream when prefetch and play both ask for the URL", async () => {
+    const { hub, attach, audio, after } = setup();
+    attach("obs", "program");
+    const line = streamingCue("s2", [Buffer.from([5])], 500);
+    hub.prefetch(line);
+    const playing = hub.play(line, new AbortController().signal);
+    await wait(0);
+    // One logical stream: both chunks read in order, no duplication.
+    const reader = audio.createStreamReader("c1", "s2")!;
+    expect(await reader.read()).toEqual(Buffer.from([5]));
+    expect(await reader.read()).toBeNull();
+    hub.handleMessage("obs", { v: 1, t: "spoken", id: "s2" });
+    await playing;
+    after();
+  });
+
+  it("closes the store stream when synthesis breaks mid-line", async () => {
+    const { hub, attach, audio, after } = setup();
+    attach("obs", "program");
+    const line = streamingCue("s3", [Buffer.from([7])], 500);
+    line.audio!.stream!.chunks = (async function* () {
+      yield Buffer.from([7]);
+      throw new Error("reset");
+    })();
+    const playing = hub.play(line, new AbortController().signal);
+    await wait(0);
+    const reader = audio.createStreamReader("c1", "s3")!;
+    expect(await reader.read()).toEqual(Buffer.from([7]));
+    expect(await reader.read()).toBeNull();
+    expect(reader.failed()).toBe(true);
+    hub.handleMessage("obs", { v: 1, t: "spoken", id: "s3" });
+    await playing;
     after();
   });
 });

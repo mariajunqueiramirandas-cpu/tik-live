@@ -48,6 +48,8 @@ export class AudioEngine {
   private readonly samples = new Float32Array(1024);
   private readonly spectrum = new Uint8Array(512);
   private source: AudioBufferSourceNode | null = null;
+  /** Scheduled chunk sources of a progressive (streaming) line, if any. */
+  private streamSources: AudioBufferSourceNode[] | null = null;
   private envelope: { fn: Envelope; start: number } | null = null;
   private resolveCurrent: (() => void) | null = null;
   /** Bumped by every play and stop, so a clip that finishes loading late can't start over a newer line. */
@@ -124,6 +126,9 @@ export class AudioEngine {
 
   /** Starts fetching and decoding a clip so `play` can start it without delay. */
   prefetch(url: string): void {
+    // Progressive clips are fetched fresh in play(): a prefetch would consume
+    // the stream into a decode that can only finish once synthesis ends.
+    if (url.includes("stream=1")) return;
     void this.load(url);
   }
 
@@ -137,6 +142,7 @@ export class AudioEngine {
     const token = this.token;
     const ctx = audioUrl ? this.ensure() : null;
     if (ctx && audioUrl) {
+      if (audioUrl.includes("stream=1")) return this.playStreamed(ctx, text, audioUrl, fallbackMs, token);
       const buffer = await this.loadWithin(audioUrl, LOAD_TIMEOUT_MS);
       this.cache.delete(audioUrl);
       // Stopped (or replaced) while loading: start nothing.
@@ -144,6 +150,144 @@ export class AudioEngine {
       if (buffer && ctx.state === "running") return this.playBuffer(ctx, buffer, token);
     }
     return this.playEnvelope(text, fallbackMs, token);
+  }
+
+  /**
+   * Progressive playback: the server streams PCM16LE mono chunks as synthesis
+   * delivers them. Each chunk becomes a small AudioBuffer scheduled back to
+   * back on the audio clock, so sound starts with the first chunk instead of
+   * waiting for the whole line. Any failure falls back to the silent envelope.
+   */
+  private async playStreamed(ctx: AudioContext, text: string, url: string, fallbackMs: number, token: number): Promise<PlaybackHandle> {
+    // Same rule as batch clips: no audio within LOAD_TIMEOUT_MS means captions.
+    const response = await Promise.race([this.fetcher(url).catch(() => null), nullAfter(LOAD_TIMEOUT_MS)]);
+    if (token !== this.token) return inertHandle(fallbackMs / 1000);
+    if (!response) return this.playEnvelope(text, fallbackMs, token);
+    const type = response.headers.get("content-type") ?? "";
+    if (response.ok && response.body && type.startsWith("audio/pcm")) {
+      const sampleRate = Number(response.headers.get("x-audio-sample-rate")) || 24_000;
+      const reader = response.body.getReader();
+      const first = await Promise.race([reader.read().catch(() => null), nullAfter(LOAD_TIMEOUT_MS)]);
+      if (token !== this.token) {
+        await reader.cancel().catch(() => {});
+        return inertHandle(fallbackMs / 1000);
+      }
+      if (!first || first.done) {
+        await reader.cancel().catch(() => {});
+        return this.playEnvelope(text, fallbackMs, token);
+      }
+      return this.pumpPcm(ctx, reader, first.value, sampleRate, fallbackMs, token);
+    }
+    // Not a stream after all (expired or evicted): decode whatever came, else captions.
+    try {
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (token !== this.token) return inertHandle(buffer.duration);
+      if (ctx.state === "running") return this.playBuffer(ctx, buffer, token);
+    } catch {
+      // falls through to the envelope
+    }
+    return this.playEnvelope(text, fallbackMs, token);
+  }
+
+  private pumpPcm(
+    ctx: AudioContext,
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    first: Uint8Array,
+    sampleRate: number,
+    fallbackMs: number,
+    token: number,
+  ): PlaybackHandle {
+    const { effect } = this;
+    const rate = effect ? VOICE_RATE[effect] : 1;
+    const chain = effect ? voiceChain(ctx, effect, this.analyser!) : null;
+    const sources: AudioBufferSourceNode[] = [];
+    let nextTime = ctx.currentTime + 0.06;
+    let totalSeconds = 0;
+    let leftover = new Uint8Array(0);
+    let settled = false;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+
+    const handle: PlaybackHandle = {
+      done: Promise.resolve(),
+      duration: fallbackMs / 1000,
+      stop: () => this.stopIf(token),
+    };
+
+    handle.done = new Promise<void>((resolve) => {
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(watchdog);
+        // An echo rings out after the line.
+        if (chain) setTimeout(() => chain.dispose(), chain.tail * 1000);
+        for (const source of sources) {
+          try {
+            source.onended = null;
+            source.stop();
+          } catch {
+            // already stopped
+          }
+          source.disconnect();
+        }
+        if (this.streamSources === sources) this.streamSources = null;
+        if (this.resolveCurrent === finish) this.resolveCurrent = null;
+        resolve();
+      };
+      this.resolveCurrent = finish;
+      // Hard cap so a stalled stream can never hang the show on this line.
+      watchdog = setTimeout(finish, fallbackMs + 20_000);
+
+      void (async () => {
+        const scheduleEnd = () => {
+          clearTimeout(watchdog);
+          const remainingMs = Math.max(0, (nextTime - ctx.currentTime) * 1000);
+          watchdog = setTimeout(finish, remainingMs + END_SLACK_MS);
+        };
+        const incoming = (async function* (): AsyncGenerator<Uint8Array> {
+          yield first;
+          for (;;) {
+            const { done: readDone, value } = await reader.read();
+            if (readDone) return;
+            yield value;
+          }
+        })();
+        try {
+          for await (const value of incoming) {
+            if (token !== this.token) {
+              await reader.cancel().catch(() => {});
+              return;
+            }
+            const combined = new Uint8Array(leftover.length + value.length);
+            combined.set(leftover);
+            combined.set(value, leftover.length);
+            const usable = combined.length - (combined.length % 2);
+            leftover = combined.slice(usable);
+            if (usable === 0) continue;
+            const view = new DataView(combined.buffer, combined.byteOffset, usable);
+            const samples = new Float32Array(usable / 2);
+            for (let i = 0; i < samples.length; i++) samples[i] = (view.getInt16(i * 2, true) as number) / 32768;
+            const buffer = ctx.createBuffer(1, samples.length, sampleRate);
+            buffer.copyToChannel(samples, 0);
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
+            source.playbackRate.value = rate;
+            source.connect(chain?.input ?? this.analyser!);
+            // Never schedule in the past: a slow network must not glitch.
+            nextTime = Math.max(nextTime, ctx.currentTime + 0.02);
+            source.start(nextTime);
+            nextTime += buffer.duration / rate;
+            totalSeconds += buffer.duration / rate;
+            sources.push(source);
+            handle.duration = totalSeconds;
+          }
+        } catch {
+          // Stream broke mid-line: play out what was scheduled, then finish.
+        }
+        scheduleEnd();
+      })();
+    });
+    this.streamSources = sources;
+    return handle;
   }
 
   stop(): void {
@@ -158,6 +302,18 @@ export class AudioEngine {
       this.source.disconnect();
       this.source = null;
     }
+    if (this.streamSources) {
+      for (const source of this.streamSources) {
+        try {
+          source.onended = null;
+          source.stop();
+        } catch {
+          // already stopped
+        }
+        source.disconnect();
+      }
+      this.streamSources = null;
+    }
     this.envelope = null;
     // Also takes the line's effect down.
     this.resolveCurrent?.();
@@ -166,7 +322,7 @@ export class AudioEngine {
 
   /** 0..1 loudness right now, for the mouth and glow. */
   amplitude(): number {
-    if (this.source && this.analyser) {
+    if ((this.source || this.streamSources) && this.analyser) {
       this.analyser.getFloatTimeDomainData(this.samples);
       let sum = 0;
       for (let i = 0; i < this.samples.length; i++) {
@@ -185,7 +341,7 @@ export class AudioEngine {
    * envelope: the vowel of the current syllable.
    */
   mouthShape(out: MouthShape): MouthShape {
-    if (this.source && this.analyser && this.ctx) {
+    if ((this.source || this.streamSources) && this.analyser && this.ctx) {
       this.analyser.getByteFrequencyData(this.spectrum);
       const binHz = this.ctx.sampleRate / 2 / this.spectrum.length;
       const low = this.band(250, 700, binHz);
@@ -208,7 +364,7 @@ export class AudioEngine {
   }
 
   get speaking(): boolean {
-    return this.source !== null || this.envelope !== null;
+    return this.source !== null || this.streamSources !== null || this.envelope !== null;
   }
 
   destroy(): void {
@@ -217,6 +373,7 @@ export class AudioEngine {
     this.stateListeners.clear();
     void this.ctx?.close();
     this.ctx = null;
+    this.streamSources = null;
   }
 
   private band(fromHz: number, toHz: number, binHz: number): number {
@@ -352,6 +509,11 @@ export class AudioEngine {
 
 function inertHandle(duration: number): PlaybackHandle {
   return { done: Promise.resolve(), duration, stop: () => {} };
+}
+
+/** Resolves null after `ms`: races a fetch or a first chunk against a deadline. */
+function nullAfter(ms: number): Promise<null> {
+  return new Promise((resolve) => setTimeout(() => resolve(null), ms));
 }
 
 function clamp01(v: number): number {

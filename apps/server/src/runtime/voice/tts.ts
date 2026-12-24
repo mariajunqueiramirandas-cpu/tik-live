@@ -1,5 +1,18 @@
 import type { Emotion } from "@tik-live/shared";
 
+/**
+ * Progressive synthesis: PCM16LE mono chunks that still arrive after the
+ * clip is handed out. `chunks` yields every chunk from the first; `done`
+ * resolves with the actual duration in ms once synthesis finishes (or
+ * rejects if the stream fails mid-line).
+ */
+export interface AudioStream {
+  chunks: AsyncIterable<Buffer>;
+  /** PCM sample rate (Voxtral streams 24 kHz mono 16-bit LE). */
+  sampleRate: number;
+  done: Promise<number>;
+}
+
 export interface AudioClip {
   mime: string;
   data: Buffer;
@@ -7,6 +20,8 @@ export interface AudioClip {
   durationMs: number;
   /** Estimated spend for this clip (USD), from providers billed per request; counts toward the daily cap. */
   costUsd?: number;
+  /** Present when the audio is still streaming in; `data` holds the first chunk. */
+  stream?: AudioStream;
 }
 
 /** Why a voice failed: "account" needs the operator (key, credits, spend limit); the rest pass. */
@@ -36,6 +51,12 @@ export interface TtsProvider {
   readonly language?: string;
   /** Returns audio for the text, or null for caption-only mode. */
   synthesize(text: string, emotion: Emotion, signal?: AbortSignal): Promise<AudioClip | null>;
+  /**
+   * Progressive synthesis: resolves once the first audio chunk arrives, with
+   * the rest still streaming. Providers without it are synthesized in batch.
+   * Falls back to `synthesize` when the stream cannot start.
+   */
+  synthesizeStream?(text: string, emotion: Emotion, signal?: AbortSignal): Promise<AudioClip | null>;
 }
 
 /** Roughly how long it takes to say (or read) a line: ~15 characters per second. */
