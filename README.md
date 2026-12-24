@@ -107,6 +107,11 @@ TikTok LIVE ──(chat, gifts, likes, follows, joins)──► Triage
   an opinion about everything, with a "sem filtro" mode that takes on
   politics and religion too
   ([ADR-0040](docs/adr/0040-room-challenges-and-opinions.md)).
+- **A host that runs its own show**: it picks how to open, calls a quick
+  vote on what chat is arguing about, starts a game or a challenge, puts a
+  viewer's message on screen, stays on a good subject or leaves a dead one,
+  and keeps ideas for later; the show's rules decide when it may
+  ([ADR-0059](docs/adr/0059-the-host-runs-its-own-show.md)).
 - **Fan levels and calls to passers-by**: every viewer climbs fan levels by
   coming back, chatting, following, sharing and gifting, across streams;
   level-ups get an alert and a shout-out. Every few minutes, and after a

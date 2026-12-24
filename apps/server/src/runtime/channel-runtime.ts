@@ -287,6 +287,8 @@ export class ChannelRuntime {
       giftAsks: () => this.channel.safety.giftAsks ?? "light",
       giftPerks: () => this.channel.safety.giftPerks !== false,
       reviewNick: (nick) => this.gate.checkNickname(nick),
+      reviewMessage: (text) => this.gate.checkViewerMessage(text),
+      reviewOnScreen: async (text) => (await this.gate.check(text, "Words the host puts on screen: a quick vote, or the word of a challenge.")).safe,
       giftsFirst: () => (this.channel.safety.giftFloor ?? "first") === "first",
       log: this.log,
       now: this.now,

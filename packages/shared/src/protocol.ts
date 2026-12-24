@@ -244,8 +244,12 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("festive"), festive: z.enum(FESTIVE).nullable() }),
   /** A challenge for the whole room or a raffle, with its live count, or null to take it down (ADR-0040). */
   z.object({ v, t: z.literal("challenge"), challenge: challengeSchema.nullable() }),
-  /** A big call to people scrolling past, under the character for a few seconds, or null to take it down (ADR-0037). */
-  z.object({ v, t: z.literal("hook"), text: z.string().max(60).nullable() }),
+  /**
+   * A big call to people scrolling past, under the character for a few
+   * seconds, or null to take it down (ADR-0037). With `by`, it's what that
+   * viewer wrote, put up by the host (ADR-0059).
+   */
+  z.object({ v, t: z.literal("hook"), text: z.string().max(60).nullable(), by: z.string().max(40).optional() }),
   /** What the room's goal unlocks and where that stands, or null when goals are off (ADR-0058). */
   z.object({ v, t: z.literal("room"), room: roomViewSchema.nullable() }),
   /** Chat typed the event's word: `n` of its things fly at the host (ADR-0058). `word` is which one, `by` who typed last. */
@@ -340,8 +344,8 @@ export interface RuntimeSnapshot {
   goals: GoalView[];
   /** What the room is unlocking, and whether it's on right now (ADR-0058). */
   roomEvent: { event: RoomEvent; phase: "fill" | "land" | "on" | "vote" } | null;
-  /** Chat's vote on the last segment's game, while it's open. */
-  vote: { segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null;
+  /** Chat's vote on the last segment's game, while it's open; with `title`, one the host opened itself (ADR-0059). */
+  vote: { title?: string; segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null;
   /** The DJ, when it's on: its track, whether the stage hears it and what's on the server's disk (ADR-0055). */
   dj: DjStatus | null;
   stats: { viewers: number; likes: number; diamonds: number; messages: number; follows: number; uptimeSec: number };

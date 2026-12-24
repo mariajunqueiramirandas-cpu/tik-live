@@ -64,6 +64,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0056](0056-christmas-on-stage.md) | Christmas on stage: the show dresses up by itself on the day | Accepted |
 | [0057](0057-the-sum-and-the-king.md) | What gifts add up to over five minutes, and the king of the live | Proposed |
 | [0058](0058-what-the-room-unlocks.md) | What the room unlocks together: goals as events, with a free vote on the next | Proposed |
+| [0059](0059-the-host-runs-its-own-show.md) | The host has a hand on its own show: openings, votes, games, pace and ideas | Proposed |
 
 ## Evidence used
 

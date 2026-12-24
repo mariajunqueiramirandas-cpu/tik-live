@@ -506,7 +506,7 @@ export class Engine implements StageEngine {
         break;
       }
       case "hook":
-        this.text.hook.set(message.text, this.time, this.scale);
+        this.text.hook.set(message.text, this.time, this.scale, message.by);
         break;
       case "schedule":
         this.text.upNext.set(message.items, this.time, this.scale);

@@ -208,6 +208,9 @@ const lab = {
   toss: (event: RoomEvent = "tomatada", word = 0, n = 5, by = "duda") => engine.apply({ t: "throw", event, word, n, by }),
   /** Shows (or with false, takes down) the call to people scrolling past. */
   hook: (on = true) => engine.apply({ t: "hook", text: on ? "Comenta seu nome e ganha um apelido" : null }),
+  /** A viewer's message, and a vote, both put up by the host (ADR-0059). */
+  message: (text = "pizza doce é crime e eu posso provar", by = "leo.martins") => engine.apply({ t: "hook", text, by }),
+  hostVote: (options = ["Pizza", "Hambúrguer", "Nenhum presta"]) => engine.apply({ t: "vote", vote: { title: "Pizza ou hambúrguer?", options, tally: options.map((_, i) => 14 - i * 5) } }),
   /** Shows (or with false, hides) a page of the gift ladder's menu. */
   perks: (on = true, page = 0) => engine.apply({ t: "perks", card: on ? (PERKS[page] ?? null) : null }),
   steps: Object.keys(LADDER),
@@ -337,10 +340,12 @@ function panel(): void {
   group("Jogos", ["(none)", ...Object.keys(SCENES)], (s) => lab.scene(s === "(none)" ? null : s));
   group("O robô joga", ["(parar)", "todos", ...ARCADE_KINDS], (k) => lab.robot(k === "(parar)" ? false : k === "todos" ? null : (k as ArcadeKind)));
   group("Presente no robô", GIFT_LADDER.map((step) => `${step.gift} ${step.price}`), (k) => lab.throwGift(Number(k.split(" ").pop())));
-  group("Painéis", ["a seguir e curtidas", "apoie a live", "faixa de apoio", "metas", "chamada", "esconder"], (k) => {
+  group("Painéis", ["a seguir e curtidas", "apoie a live", "faixa de apoio", "metas", "chamada", "mensagem na tela", "votação do host", "esconder"], (k) => {
     if (k === "apoie a live") lab.support();
     else if (k === "faixa de apoio") lab.ticker();
     else if (k === "chamada") lab.hook();
+    else if (k === "mensagem na tela") lab.message();
+    else if (k === "votação do host") lab.hostVote();
     else if (k === "metas") lab.goals();
     else {
       if (k === "esconder") {

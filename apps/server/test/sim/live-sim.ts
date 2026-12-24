@@ -5,12 +5,15 @@
  * can't: how old is what the host answers, how many people get an answer, how
  * many lines air after their moment, and what an hour costs.
  *
- *   bun apps/server/test/sim/live-sim.ts [--minutes 120] [--seeds 1,2] [--scene calm,medium,full] [--gifts first,balanced] [--mix plain|ladder] [--arcade off,on] [--briefs] [--json]
+ *   bun apps/server/test/sim/live-sim.ts [--minutes 120] [--seeds 1,2] [--scene calm,medium,full] [--gifts first,balanced] [--mix plain|ladder|roses] [--arcade off,on] [--controls scripted|quiet|off] [--briefs] [--json]
  *
  * The audience is the same for the same scene and seed whatever the host does,
  * so two versions of the code can be compared: copy this file into a checkout
  * of the other one. It measures behavior, not wit: the stand-in model obeys
- * the brief's length and says nothing in particular. Latencies and tokens
+ * the brief's length and says nothing in particular. With `--controls
+ * scripted` it also uses what the brief says is open, at random and sometimes
+ * when it isn't (ADR-0059): that shows what the code lets through and what it
+ * does to the show, not when a real model would ask. Latencies and tokens
  * per character are assumptions (see ASSUMED), so read its costs as estimates.
  */
 import { estimateCostUsd, estimateTtsCostUsd, type LiveEvent, PRESETS, seededRandom, type Viewer } from "@tik-live/shared";
@@ -20,7 +23,8 @@ import type { HostActions, HostBrain } from "../../src/runtime/brain/host";
 import { ViewerMemory } from "../../src/runtime/brain/memory";
 import { PLAY_MUSIC_TOOL } from "../../src/runtime/brain/music-tool";
 import { buildSystemPrompt, type TurnRequest } from "../../src/runtime/brain/prompt";
-import type { Utterance } from "../../src/runtime/brain/sentences";
+import { ANNOUNCED } from "../../src/runtime/brain/control-tags";
+import { toUtterance, type Utterance } from "../../src/runtime/brain/sentences";
 import { Triage } from "../../src/runtime/brain/triage";
 import { PERKS, type PerkGives } from "../../src/runtime/perks";
 import { GameMaster } from "../../src/runtime/games/master";
@@ -50,6 +54,9 @@ const ASSUMED = {
   charsPerToken: 3.3,
   /** How often the host leaves a thought open when the brief lets it. */
   keepsThread: 0.35,
+  /** How often the scripted host uses a control that's open, and asks for one whatever the brief says. */
+  usesControl: 0.25,
+  misusesControl: 0.05,
   model: "mistral-5-nano",
   voice: "voxtral-mini-tts-3-1",
 } as const;
@@ -62,7 +69,9 @@ const QUESTIONS = ["qual seu time", "você sonha?", "o que acha de pizza doce", 
 const REMARKS = ["cheguei agora", "essa live é boa", "to comendo miojo", "bora galera animar", "que calor hoje", "A", "B", "42", "kkkk"];
 /** Name, diamonds, and the share of gifts up to this one: mostly roses, now and then something big. */
 type GiftMix = ReadonlyArray<[string, number, number]>;
-const GIFTS: Record<"plain" | "ladder", GiftMix> = {
+const GIFTS: Record<"plain" | "ladder" | "roses", GiftMix> = {
+  /** Only small ones: nobody buys a game pick, so the show has room for its own ideas. */
+  roses: [["Rosa", 1, 0.8], ["Coração", 5, 1]],
   plain: [["Rosa", 1, 0.55], ["Coração", 5, 0.75], ["Rosquinha", 30, 0.9], ["Chapéu", 99, 0.985], ["Galáxia", 1_000, 1]],
   /** One of every step of the ladder (ADR-0054), the dear ones far more often than any real live sees: the worst case for piling up. */
   ladder: [
@@ -82,11 +91,19 @@ export interface SimOptions {
   mix?: keyof typeof GIFTS;
   /** The robot plays its games the whole time (ADR-0053). */
   arcade?: boolean;
+  /**
+   * The host's hand on its show (ADR-0059): "scripted" uses it at random,
+   * "quiet" may and never does (the default), "off" is the creator turning it off.
+   */
+  controls?: "scripted" | "quiet" | "off";
+  /** Sees every line as it airs, with the control it carried. */
+  onLine?: (at: number, kind: string, text: string) => void;
   /** Sees every turn's brief as it's written. */
   onBrief?: (kind: string, brief: string) => void;
 }
 
 export interface SimResult {
+  events: { fullPerHour: number; tastesPerHour: number; minutesBetween: number };
   /** Messages viewers sent, and the share the host answered out loud. */
   messages: number;
   answeredPct: number;
@@ -114,6 +131,10 @@ export interface SimResult {
    * once, and the share of the show with a giver's change on it.
    */
   rewards: { unlockedPerHour: number; deliveredPct: Record<string, number>; atOnce: { p50: number; p90: number }; onStagePct: number };
+  /** What the host asked for and got, and what the code turned down (ADR-0059). */
+  controls: Record<string, { used: number; refused: number }>;
+  /** Lines that announced something and aired though it never happened. Must be 0. */
+  brokenPromises: number;
   perHour: { turns: number; linesWritten: number; linesAired: number; tokensIn: number; tokensCached: number; tokensOut: number; costUsd: number; hostUsd: number; voiceUsd: number; moderationUsd: number; chroniclerUsd: number };
 }
 
@@ -134,6 +155,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
   const audience = seededRandom(seed);
   const hostRandom = seededRandom(seed + 1_000);
   const showRandom = seededRandom(seed + 2_000);
+  const controlRandom = seededRandom(seed + 3_000);
   const pick = <T>(items: readonly T[], random: () => number): T => items[Math.floor(random() * items.length)] as T;
 
   const start = 1_800_000_000_000;
@@ -161,7 +183,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     tokens.out += usage.outputTokens;
   };
 
-  const persona = { ...(PRESETS[0] as (typeof PRESETS)[number]).persona, autoShow: true, ...(options.arcade ? { arcade: true } : {}) };
+  const persona = { ...(PRESETS[0] as (typeof PRESETS)[number]).persona, autoShow: true, ...(options.arcade ? { arcade: true } : {}), ...(options.controls === "off" ? { hostControls: false } : {}) };
   const prefix = buildSystemPrompt(persona, SAFETY).length + JSON.stringify(PLAY_MUSIC_TOOL).length;
   const policy = moderationPolicy(SAFETY).length;
 
@@ -175,6 +197,29 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     let text = `Fala ${++line}`;
     while (text.length < chars) text += ` ${pick(WORDS, hostRandom)}${hostRandom() < 0.3 ? line : ""}`;
     return `${text}.`;
+  };
+  /** What a line promised viewers, by the line; and what the stage then did. */
+  const promised = new Map<string, string>();
+  let brokenPromises = 0;
+  /** Uses what's open now and then; now and then, something that isn't. */
+  const writeControl = (request: TurnRequest, brief: string): string => {
+    const open = [...(/^Yours now.*$/m.exec(brief)?.[0] ?? "").matchAll(/\[([a-z]+)/g)].map((match) => match[1] as string);
+    const starts = [...brief.matchAll(/\[start: \d\]/g)].map((match) => match[0]);
+    if (starts.length) return controlRandom() < 0.5 ? pick(starts, controlRandom) : "";
+    const roll = controlRandom();
+    if (roll >= ASSUMED.usesControl + ASSUMED.misusesControl) return "";
+    const name = roll < ASSUMED.misusesControl ? pick(["vote", "game", "challenge", "show", "stay", "next", "later"], controlRandom) : open.length ? pick(open, controlRandom) : "";
+    const seen = /<(?:chat|question) id="(e\d+)"/.exec(request.context.room)?.[1] ?? "e1";
+    const tags: Record<string, string> = {
+      vote: "[vote: Pizza ou hambúrguer? | Pizza | Hambúrguer]",
+      game: "[game]",
+      challenge: controlRandom() < 0.5 ? "[challenge: likes]" : "[challenge: chat GOL]",
+      show: `[show: ${seen}]`,
+      stay: "[stay]",
+      next: "[next]",
+      later: "[later: cobrar a história do miojo]",
+    };
+    return tags[name] ?? "";
   };
   /** Conversations already in the prompt cache, newest last. */
   let cached: string[] = [];
@@ -203,10 +248,14 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
         for (let i = 0; i < count; i++) {
           await sleep(ASSUMED.sentenceMs, signal);
           if (signal.aborted) return;
+          const last = i === count - 1;
+          const tag = last && options.controls === "scripted" ? writeControl(request, context.brief) : "";
           const text = sentence(i ? 60 : 45);
           linesWritten += 1;
-          written += text.length + 8;
-          yield { text, emotion: "neutral" };
+          written += text.length + 8 + tag.length;
+          const line = toUtterance(`${text} ${tag}`) as Utterance;
+          if (line.control && ANNOUNCED.has(line.control.name) && !support.some((item) => item.event.kind === "gift")) promised.set(line.text, line.control.name);
+          yield line;
         }
         // On versions of the host without [more], nothing reads this.
         const more = (actions as { keepThread?: () => void }).keepThread;
@@ -286,6 +335,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     segment: () => {},
     stats: () => {},
     challenge: (challenge) => (challengeUp = challenge !== null && challenge.result === null),
+    vote: () => {},
+    hook: () => {},
   };
   const speech = new SpeechPipeline(
     {
@@ -313,6 +364,12 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
             if (!challengeUp) announcedLate += 1;
           }
         }
+        options.onLine?.(t - start, cue.meta?.turnKind ?? "", cue.text);
+        // Announced on air: the stage must have it already.
+        const promise = promised.get(cue.text);
+        if (promise === "vote" && !director.voteStatus()?.title) brokenPromises += 1;
+        if (promise === "challenge" && !challengeUp && !director.challengeRunning()) brokenPromises += 1;
+        if (promise === "game" && games.source() !== "host") brokenPromises += 1;
         await sleep(cue.durationMs + ASSUMED.breathMs, signal);
       },
       interrupt: () => {},
@@ -364,6 +421,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     now,
     actions: { playMusic: () => {} },
     giftsFirst: () => options.giftsFirst ?? true,
+    reviewMessage: (text: string) => gate.checkViewerMessage(text),
     hooks: { onTurn: (turn: { id: string }) => (turnId = turn.id) },
   };
   const director: Director = new Director(settings);
@@ -411,6 +469,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
       await settle();
     }
   }
+  const controls = director.controlUsage();
   director.stop();
 
   const hours = totalMs / 3_600_000;
@@ -443,6 +502,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
       atOnce: { p50: quantile(atOnce.map((n) => n * 1_000), 0.5), p90: quantile(atOnce.map((n) => n * 1_000), 0.9) },
       onStagePct: pct(atOnce.filter(Boolean).length, atOnce.length),
     },
+    controls,
+    brokenPromises,
     perHour: {
       turns: perHour(turns.size),
       linesWritten: perHour(linesWritten),
@@ -480,7 +541,7 @@ if (import.meta.main) {
   for (const scene of arg("scene", "calm,medium,full").split(",") as Scene[]) {
     for (const gifts of arg("gifts", "first").split(",")) {
       for (const [seed, arcade] of arg("seeds", "1,2").split(",").flatMap((n) => arg("arcade", "off").split(",").map((mode) => [Number(n), mode === "on"] as const))) {
-        const result = await simulate({ scene, seed, minutes, arcade, giftsFirst: gifts === "first", mix: arg("mix", "plain") as keyof typeof GIFTS, ...(process.argv.includes("--briefs") ? { onBrief: (kind, brief) => console.log(`--- ${kind}\n${brief}`) } : {}) });
+        const result = await simulate({ scene, seed, minutes, arcade, giftsFirst: gifts === "first", mix: arg("mix", "plain") as keyof typeof GIFTS, controls: arg("controls", "quiet") as NonNullable<SimOptions["controls"]>, ...(process.argv.includes("--briefs") ? { onBrief: (kind, brief) => console.log(`--- ${kind}\n${brief}`) } : {}) });
         if (process.argv.includes("--json")) {
           console.log(JSON.stringify({ scene, floor: gifts, seed, arcade, minutes, ...result }));
           continue;
@@ -494,6 +555,8 @@ if (import.meta.main) {
         console.log(`  the room unlocked ${result.events.fullPerHour} events and ${result.events.tastesPerHour} tastes an hour, ${result.events.minutesBetween} min after the last (median)`);
         const { rewards } = result;
         console.log(`  rewards: ${rewards.unlockedPerHour} an hour, a change on stage ${rewards.onStagePct}% of the time, ${rewards.atOnce.p50} at once (p90 ${rewards.atOnce.p90}); of the time bought, shown: ${Object.entries(rewards.deliveredPct).map(([key, share]) => `${key} ${share}%`).join(", ")}`);
+        const used = Object.entries(result.controls);
+        if (used.length) console.log(`  the host's own calls: ${used.map(([name, n]) => `${name} ${n.used} (${n.refused} refused)`).join(", ")}; ${result.brokenPromises} announced for nothing`);
         console.log(`  an hour: ${perHour.turns} turns, ${perHour.linesAired} of ${perHour.linesWritten} lines aired, US$ ${perHour.costUsd} (host ${perHour.hostUsd}, voice ${perHour.voiceUsd}, moderation ${perHour.moderationUsd}, chronicler ${perHour.chroniclerUsd}), tokens ${perHour.tokensIn} in, ${perHour.tokensCached} cached, ${perHour.tokensOut} out`);
       }
     }

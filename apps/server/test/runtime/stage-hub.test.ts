@@ -174,6 +174,8 @@ describe("StageHub pacing", () => {
     hub.hook("COMENTA SEU NOME E GANHA UM APELIDO");
     expect(obs.sent.find((m) => m.t === "alert")).toMatchObject({ kind: "level", name: "duda", level: 7 });
     expect(attach("late", "program").sent.find((m) => m.t === "hook")).toMatchObject({ text: "COMENTA SEU NOME E GANHA UM APELIDO" });
+    hub.hook("pizza doce é crime", "leo");
+    expect(attach("message", "program").sent.find((m) => m.t === "hook")).toMatchObject({ text: "pizza doce é crime", by: "leo" });
     hub.hook(null);
     expect(attach("later", "program").sent.some((m) => m.t === "hook")).toBe(false);
     after();

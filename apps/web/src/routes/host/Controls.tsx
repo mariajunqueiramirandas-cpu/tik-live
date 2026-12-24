@@ -182,6 +182,7 @@ function GameRunning({ game, store, disabled }: { game: GameStatus; store: Studi
         </Button>
         {game.source === "segment" && <span className={s.paneHint}>Iniciado pelo quadro</span>}
         {game.source === "pick" && <span className={s.paneHint}>Escolhido por um espectador</span>}
+        {game.source === "host" && <span className={s.paneHint}>Puxado pelo apresentador</span>}
       </div>
     </div>
   );
@@ -380,15 +381,15 @@ function UpNextRow({ item }: { item: RuntimeSnapshot["upNext"][number] }) {
   );
 }
 
-/** Chat's vote on the last segment's game (ADR-0029). */
+/** Chat's vote on the last segment's game (ADR-0029), or one the host opened itself (ADR-0059). */
 function FinalVote({ vote }: { vote: NonNullable<RuntimeSnapshot["vote"]> }) {
-  const left = useCountdown(vote.closesInSec, vote.segment, true);
+  const left = useCountdown(vote.closesInSec, vote.title ?? vote.segment, true);
   const total = vote.options.reduce((sum, option) => sum + option.votes, 0);
   return (
     <div className={s.upNext}>
       <div className={s.paneHead}>
         <h2 id="vote-heading">
-          <Vote aria-hidden /> Votação do último quadro
+          <Vote aria-hidden /> {vote.title ? "Votação do apresentador" : "Votação do último quadro"}
         </h2>
         <span className={s.paneHint} role="timer">
           {left <= 0 ? "fecha já já" : `fecha em ${clock(Math.ceil(left))}`}
@@ -406,7 +407,7 @@ function FinalVote({ vote }: { vote: NonNullable<RuntimeSnapshot["vote"]> }) {
           </li>
         ))}
       </ol>
-      <p className={s.paneHint}>O chat digita o número. O mais votado vira o jogo de “{vote.segment}”.</p>
+      <p className={s.paneHint}>{vote.title ? `“${vote.title}” O chat digita o número.` : `O chat digita o número. O mais votado vira o jogo de “${vote.segment}”.`}</p>
     </div>
   );
 }
