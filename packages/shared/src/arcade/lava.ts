@@ -34,6 +34,8 @@ export interface Lava {
   rain: number;
   /** A jetpack or a rocket carries it until then. */
   fly: number;
+  /** And then it glides down to a ledge, until then. */
+  glide: number;
   rocket: boolean;
   meteors: Array<{ x: number; y: number; vx: number; by: string; id: number }>;
   eruption: number;
@@ -112,6 +114,7 @@ export const lava: ArcadeGame<Lava> = {
       surge: 0,
       rain: 0,
       fly: 0,
+      glide: 0,
       rocket: false,
       meteors: [],
       eruption: 0,
@@ -188,10 +191,17 @@ export const lava: ArcadeGame<Lava> = {
           g.on = -1;
         }
       }
+    } else if (t < g.glide) {
+      // Off the jetpack: down to the closest ledge under it, slowly.
+      let goal: Ledge | undefined;
+      for (const ledge of g.ledges) if (ledge.y < g.y && ledge.y > g.lava && !ledge.breakAt && (!goal || ledge.y > goal.y)) goal = ledge;
+      g.to = goal?.id ?? -1;
+      g.vx = clamp(((goal?.x ?? g.x) - g.x) * 7, -VX, VX);
+      g.vy = Math.max(Math.min(g.vy, 160), goal && Math.abs(goal.x - g.x) > goal.w / 2 ? -90 : -320);
     } else {
       // In the air it can steer a little toward where it's going.
       const goal = g.ledges.find((l) => l.id === g.to) ?? g.ledges.find((l) => l.y < g.y && l.y > g.lava);
-      if (goal && g.vy < 200) g.vx = clamp(g.vx + clamp((goal.x - g.x) * 4 - g.vx, -1, 1) * (t < g.fly + seconds(1.6) ? 3_600 : s.mode === "safe" ? 900 : 620) * DT, -VX, VX);
+      if (goal && g.vy < 200) g.vx = clamp(g.vx + clamp((goal.x - g.x) * 4 - g.vx, -1, 1) * (s.mode === "safe" ? 900 : 620) * DT, -VX, VX);
     }
 
     if (g.on < 0) {
@@ -210,6 +220,7 @@ export const lava: ArcadeGame<Lava> = {
           if (Math.abs(g.x - ledge.x) > ledge.w / 2 - 12) run.close();
           g.y = ledge.y;
           g.on = ledge.id;
+          g.glide = 0;
           g.vx = 0;
           g.vy = 0;
           g.jumpAt = t + seconds(skill.wait * (0.75 + run.random() * 0.5) * (1 - 0.4 * s.panic));
@@ -271,7 +282,8 @@ export const lava: ArcadeGame<Lava> = {
         break;
       case 1:
         // A spring: up and over the next ledge or two.
-        g.fly = Math.max(g.fly, t + seconds(0.45 * p));
+        g.fly = Math.max(g.fly, t + seconds(0.5 * p));
+        g.glide = g.fly + seconds(2.5);
         g.rocket = false;
         break;
       case 2:
@@ -281,11 +293,14 @@ export const lava: ArcadeGame<Lava> = {
         run.addScore(3);
         break;
       case 3:
-        g.fly = Math.max(t, g.fly) + seconds(2.6 * p);
+        g.fly = Math.min(Math.max(t, g.fly) + seconds(3.4 * p), t + seconds(8));
+        g.glide = g.fly + seconds(2.5);
         g.rocket = false;
+        g.surge = 0;
         break;
       case 4:
         g.fly = Math.min(Math.max(t, g.fly) + seconds(3 * Math.min(1.7, p)), t + seconds(8));
+        g.glide = g.fly + seconds(2.5);
         g.rocket = true;
         g.rain = t + seconds(10);
         g.surge = 0;

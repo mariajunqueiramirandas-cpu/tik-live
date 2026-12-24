@@ -29,6 +29,8 @@ export interface Capivara {
   best: number;
   waited: number;
   helmet: number;
+  /** Helmets fall off. */
+  helmetTill: number;
   /** After a bump the helmet took: nothing hits it for a moment. */
   safe: number;
   stop: number;
@@ -95,7 +97,7 @@ function clear(g: Capivara, lane: Lane | undefined, x: number, from: number, to:
 
 export const capivara: ArcadeGame<Capivara> = {
   setup(run) {
-    const g: Capivara = { x: FIELD_W / 2, lane: 0, from: 0, landAt: 0, thinkAt: seconds(0.6), lanes: [], best: 0, waited: 0, helmet: 0, safe: 0, stop: 0, bridge: 0, holiday: 0 };
+    const g: Capivara = { x: FIELD_W / 2, lane: 0, from: 0, landAt: 0, thinkAt: seconds(0.6), lanes: [], best: 0, waited: 0, helmet: 0, helmetTill: 0, safe: 0, stop: 0, bridge: 0, holiday: 0 };
     grow(run, g);
     return g;
   },
@@ -105,6 +107,7 @@ export const capivara: ArcadeGame<Capivara> = {
     const skill = SKILL[s.mode];
     grow(run, g);
     const still = t < g.stop;
+    if (g.helmet && t >= g.helmetTill) g.helmet = 0;
     for (const lane of g.lanes) {
       if (!lane.v) continue;
       for (const car of lane.cars) {
@@ -220,21 +223,33 @@ export const capivara: ArcadeGame<Capivara> = {
         run.addScore(1);
         break;
       case 1:
-        g.stop = Math.min(Math.max(t, g.stop) + seconds(3 * p), t + seconds(15));
+        g.stop = Math.min(Math.max(t, g.stop) + seconds(4 * p), t + seconds(15));
+        // Nobody's run over by a car that's only just pulling away.
+        g.safe = g.stop + seconds(1);
+        // They brake short of the crossing it's standing at.
+        for (const lane of g.lanes) {
+          if (lane.i < g.lane - 1 || lane.i > g.lane + 8) continue;
+          for (const car of lane.cars) {
+            const room = car.h + BODY + 24;
+            if (!car.by && Math.abs(car.x - g.x) < room) car.x = g.x + (lane.v > 0 ? -room : room);
+          }
+        }
         break;
       case 2:
-        g.helmet = Math.min(2, g.helmet + 1);
+        g.helmet = 1;
+        g.helmetTill = t + seconds(12 * p);
         run.addScore(Math.round(2 * p));
         break;
       case 3:
-        g.bridge = Math.min(Math.max(t, g.bridge) + seconds(1.7 * p), t + seconds(5));
+        g.bridge = Math.min(Math.max(t, g.bridge) + seconds(2.4 * p), t + seconds(6));
         g.safe = g.bridge + seconds(1.2);
         break;
       case 4:
-        g.holiday = t + seconds(9 * Math.min(1.6, p));
+        g.holiday = t + seconds(7 * Math.min(1.7, p));
         g.stop = g.holiday;
         for (const lane of g.lanes) lane.cars = [];
-        g.helmet = Math.min(2, g.helmet + 1);
+        g.helmet = 1;
+        g.helmetTill = g.holiday + seconds(4);
         run.addScore(Math.round(5 * p));
         break;
     }

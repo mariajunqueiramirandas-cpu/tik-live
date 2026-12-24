@@ -55,7 +55,12 @@ const SKILL: Record<BotMode, { blur: number; look: number; speed: number; every:
 
 /** How wide the goal is right now, half of it. */
 export function goalHalf(g: Goleiro, t: number): number {
-  return ((GOAL.right - GOAL.left) / 2) * (t < g.small ? 0.62 : 1);
+  return ((GOAL.right - GOAL.left) / 2) * (t < g.small ? 0.55 : 1);
+}
+
+/** And how high. */
+export function goalTop(g: Goleiro, t: number): number {
+  return t < g.small ? GOAL.ground + (GOAL.top - GOAL.ground) * 0.6 : GOAL.top;
 }
 
 function shoot(run: Run, g: Goleiro, tier: number, by: string, flight: number, corner: number, delay = 0): void {
@@ -67,7 +72,7 @@ function shoot(run: Run, g: Goleiro, tier: number, by: string, flight: number, c
     id: g.nextId++,
     x0: FIELD_W / 2 + spread(run, 330),
     x: FIELD_W / 2 + way * wide * half,
-    y: GOAL.ground + 30 + run.random() * (GOAL.top - GOAL.ground - 80),
+    y: GOAL.ground + 30 + run.random() * (goalTop(g, t) - GOAL.ground - 80),
     curl: run.s.scene === 2 ? spread(run, 150) : spread(run, 60),
     at: t + delay,
     lands: t + delay + Math.round(flight),
@@ -84,8 +89,8 @@ export const goleiro: ArcadeGame<Goleiro> = {
     const { s, t } = run;
     const skill = SKILL[s.mode];
     if (t >= g.nextAt) {
-      // The machine shoots harder and sooner as the saves add up.
-      const hard = Math.min(1, s.score / 60);
+      // The machine shoots harder and sooner as time goes by.
+      const hard = Math.min(1, t / seconds(95));
       shoot(run, g, -1, "", 74 - 26 * hard - run.random() * 10, 0.1 + 0.45 * hard);
       g.nextAt = t + seconds(skill.every * (1 - 0.35 * hard) * (0.75 + run.random() * 0.5));
     }
@@ -125,7 +130,8 @@ export const goleiro: ArcadeGame<Goleiro> = {
       if (g.y <= GOAL.ground && ball && eta < 20 && g.gy - g.y > reach.y + 60) g.vy = Math.min(640, Math.sqrt(2 * 1_500 * (g.gy - g.y - 90)));
     } else g.vx *= 0.8;
     if (g.y > GOAL.ground || g.vy > 0) g.vy -= 1_500 * DT;
-    g.x = clamp(g.x + g.vx * DT, GOAL.left, GOAL.right);
+    const half = goalHalf(g, t);
+    g.x = clamp(g.x + g.vx * DT, FIELD_W / 2 - half, FIELD_W / 2 + half);
     g.y = Math.max(GOAL.ground, g.y + g.vy * DT);
     if (g.y === GOAL.ground && g.vy < 0) g.vy = 0;
 
@@ -190,11 +196,11 @@ export const goleiro: ArcadeGame<Goleiro> = {
         g.gloves = Math.min(Math.max(t, g.gloves) + seconds(8 * p), t + seconds(30));
         break;
       case 2:
-        g.back = Math.min(4, g.back + Math.round(2 * p));
+        g.back = Math.min(4, g.back + Math.round(1.2 * p));
         run.addScore(Math.round(2 * p));
         break;
       case 3:
-        g.small = Math.min(Math.max(t, g.small) + seconds(12 * p), t + seconds(30));
+        g.small = Math.min(Math.max(t, g.small) + seconds(14 * p), t + seconds(30));
         run.addScore(Math.round(4 * p));
         break;
       case 4:

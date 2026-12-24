@@ -17,6 +17,7 @@ import {
   type BoostKind,
   type DjStageTrack,
   type DjTrack,
+  type ArcadeState,
   type Challenge,
   type LeaderBoard,
   type LeaderRow,
@@ -120,6 +121,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private lastHook: string | null = null;
   private lastPerks: PerksCard | null = null;
   private lastTicker: Ticker | null = null;
+  /** The robot's game: the live object, not a copy, so a stage that connects gets it as it is now. */
+  private lastArcade: { state: ArcadeState; sounds: boolean } | null = null;
   /** The "dono da live" and when the reign ends (server clock), so a stage that connects counts down from now. */
   private lastBoss: { name: string; endsAt: number } | null = null;
   /** The challenge as last sent and when, so a stage that connects gets its clock from now. */
@@ -151,6 +154,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
     if (this.lastSegment) this.sendTo(peer, { t: "segment", title: this.lastSegment.title });
     if (this.lastStats) this.sendTo(peer, { t: "stats", ...this.lastStats });
     if (this.lastGame) this.sendTo(peer, { t: "game", scene: this.lastGame });
+    if (this.lastArcade) this.sendTo(peer, { t: "arcade", ...this.lastArcade });
     if (this.lastSchedule?.items.length) {
       const elapsed = this.now() - this.lastSchedule.at;
       this.sendTo(peer, { t: "schedule", items: this.lastSchedule.items.map((item) => ({ ...item, inMs: Math.max(0, item.inMs - elapsed) })) });
@@ -460,6 +464,11 @@ export class StageHub implements SpeechOutput, StageNotifier {
   ticker(ticker: Ticker | null): void {
     this.lastTicker = ticker;
     this.broadcast({ t: "ticker", ticker });
+  }
+
+  arcade(state: ArcadeState | null, sounds: boolean): void {
+    this.lastArcade = state ? { state, sounds } : null;
+    this.broadcast({ t: "arcade", state, ...(state ? { sounds } : {}) });
   }
 
   boss(boss: { name: string; leftMs: number } | null): void {

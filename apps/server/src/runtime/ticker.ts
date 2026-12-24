@@ -1,4 +1,5 @@
 import type { GiftAsks, Ticker } from "@tik-live/shared";
+import { PUSH_WORDS } from "./arcade/push";
 import { PERKS } from "./perks";
 
 type TickerLine = Ticker["lines"][number];
@@ -31,4 +32,17 @@ export function supportTicker(options: { perks: boolean; asks: GiftAsks }): Tick
   });
   while (nextFree < free.length) lines.push(free[nextFree++] as TickerLine);
   return { title: "APOIE A LIVE", lines };
+}
+
+/** While the robot plays (ADR-0053): how to push its game for free, how full each bar is, and what gifts do to it. */
+export function arcadeTicker(push: { hurt: number; help: number; target: number }): Ticker {
+  return {
+    title: "DE GRAÇA NO CHAT",
+    lines: [
+      { way: "share", text: `Digita ${PUSH_WORDS.hurt}: ${push.hurt} de ${push.target}` },
+      { way: "share", text: `Digita ${PUSH_WORDS.help}: ${push.help} de ${push.target}` },
+      { way: "gift", text: "Coração ajuda, o resto ferra" },
+      { way: "follow", text: "Siga pra ver o próximo recorde" },
+    ],
+  };
 }

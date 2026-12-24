@@ -265,6 +265,22 @@ seconds every few minutes; it steps aside for a game, a `challenge` or a
 `hook`. `"card": null` takes it down. Sent right after `hello` to a stage
 that connects while it's up.
 
+#### `arcade`
+
+```json
+{ "v": 1, "t": "arcade", "sounds": true, "state": { "tick": 1830, "r": 912837465, "kind": "lava", "phase": "play", "mode": "wild", "run": 4, "score": 38, "best": { "lava": 61 }, "g": {} } }
+```
+
+The game the show's robot is playing by itself
+([ADR-0053](adr/0053-the-robot-plays-and-chat-sabotages.md)), whole
+(`arcadeStateSchema` in `packages/shared/src/arcade/types.ts`; the example
+leaves fields out), or `"state": null` when there's none. The stage runs the
+same code as the server from this state, a quarter of a second behind, so
+it's only sent when the robot starts, when a gift (or chat) hits the game,
+and every five seconds to correct drift. A state takes over when its own
+`tick` comes up. `g` belongs to the game in `kind`. `sounds: false` keeps the
+game quiet. Sent right after `hello` to a stage that connects.
+
 #### `ticker`
 
 ```json
@@ -638,6 +654,20 @@ Its state shows up in the snapshot's `game` field.
 End the running game now; the stage returns to the normal show. While the
 loop's podium is being revealed, this ends the podium instead (and the
 ranking starts over).
+
+##### `arcade_start`
+
+`{ "kind": "arcade_start", "game": "lava" }`: the robot starts playing by
+itself and gifts start hitting its game (`ARCADE_KINDS`; without `game`, all
+of them in turn). The run of show and the gift powers wait until it stops.
+Sent again while it plays, it starts over. Its state shows up in the
+snapshot's `arcade` field.
+
+##### `arcade_stop`
+
+The robot stops and the run of show goes on from where it was. On a channel
+that starts it by itself (`persona.arcade`), it stays off until the next
+stream. Rejected when it isn't playing.
 
 ##### `music_play`
 

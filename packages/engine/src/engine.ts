@@ -483,10 +483,13 @@ export class Engine implements StageEngine {
         this.arcadeOn = state !== null;
         this.board();
         if (!state && !this.arcade) break;
-        void this.loadArcade().then((arcade) => {
+        const show = (arcade: ArcadeLayer | null) => {
           if (sounds !== undefined) arcade?.setSounds(sounds);
           arcade?.set(state, this.time, this.scale);
-        });
+        };
+        // Once it's there, a gift lands on this very frame.
+        if (this.arcade) show(this.arcade);
+        else void this.loadArcade().then(show);
         break;
       }
       case "hold":
@@ -498,6 +501,7 @@ export class Engine implements StageEngine {
   private board(): void {
     this.gameMix.target = this.gameOn || this.arcadeOn ? 1 : 0;
     this.arcade?.cover(this.gameOn);
+    if (this.fx) this.fx.stickers.beside = this.arcadeOn && !this.gameOn;
   }
 
   private arcadeLoad: Promise<ArcadeLayer | null> | null = null;
@@ -514,7 +518,7 @@ export class Engine implements StageEngine {
           },
           effect: (effect, intensity) => this.fx?.play(effect, intensity, this.time),
         });
-        this.arcade.cover(this.gameOn);
+        this.board();
         this.stack();
         return this.arcade;
       },
