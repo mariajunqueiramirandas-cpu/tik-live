@@ -13,6 +13,7 @@ import { Gl, ShaderError, type Program, type QuadGeometry, type RenderTarget } f
 import { FULLSCREEN_VERTEX, RECT_VERTEX, SPRITE_FRAGMENT, SPRITE_SINGLE_FRAGMENT, YUV_CHROMA_FRAGMENT, YUV_LUMA_FRAGMENT } from "./gl/shaders";
 import { AtmosphereLayer, STAGE_HEIGHT, STAGE_WIDTH } from "./stage/atmosphere";
 import { CharacterLayer } from "./stage/character";
+import type { FestiveLayer } from "./stage/festive";
 import type { FxLayer } from "./stage/fx";
 import type { PowersLayer } from "./stage/powers";
 import { Frame, type Layer, type StageContext } from "./stage/layer";
@@ -285,6 +286,11 @@ export class Engine implements StageEngine {
   private voiceUntil = -1;
   /** When the server last said hello: what comes right after it was already on. */
   private helloAt = -Infinity;
+  /** The Christmas dress-up (ADR-0056). Loads the first time it's on. */
+  private festive: FestiveLayer | null = null;
+  private festiveOn = false;
+  /** Until when a gift dresses the host: its outfit goes over the festive one. */
+  private outfitUntil = -1;
   /** The robot's games (ADR-0053). Loads the first time one comes up; a chat minigame goes over it. */
   private arcade: ArcadeLayer | null = null;
   private arcadeOn = false;
@@ -467,6 +473,11 @@ export class Engine implements StageEngine {
       case "powers":
         this.setPowers(message.powers);
         break;
+      case "festive":
+        this.festiveOn = message.festive !== null;
+        if (this.festive) this.festive.set(this.festiveOn);
+        else if (this.festiveOn) void this.loadFestive();
+        break;
       case "boss":
         this.text.boss.set(message.boss, this.time, this.scale);
         break;
@@ -524,6 +535,27 @@ export class Engine implements StageEngine {
     if (this.fx) this.fx.stickers.beside = this.arcadeOn && !this.gameOn;
   }
 
+  private festiveLoad: Promise<void> | null = null;
+
+  private loadFestive(): Promise<void> {
+    this.festiveLoad ??= import("./stage/festive").then(
+      ({ FestiveLayer }) => {
+        if (this.destroyed) return;
+        const festive = new FestiveLayer(this.ctx, this.random);
+        festive.repaint(this.scale);
+        festive.wear(this.outfitUntil);
+        festive.set(this.festiveOn);
+        this.festive = festive;
+        this.stack();
+      },
+      (err: unknown) => {
+        this.error ??= `festive: ${String(err)}`.slice(0, 480);
+        this.events.emit("telemetry", this.telemetry());
+      },
+    );
+    return this.festiveLoad;
+  }
+
   private arcadeLoad: Promise<ArcadeLayer | null> | null = null;
 
   private loadArcade(): Promise<ArcadeLayer | null> {
@@ -567,7 +599,9 @@ export class Engine implements StageEngine {
 
   /** What gifts are changing on the show (ADR-0054), whole each time. */
   private setPowers(powers: GiftPowers | null): void {
-    const { paint, voice } = powers ?? {};
+    const { paint, voice, outfit } = powers ?? {};
+    this.outfitUntil = outfit ? this.time + outfit.leftMs / 1000 : -1;
+    this.festive?.wear(this.outfitUntil);
     this.wallInk = paint ? PAINT_INKS[paint.kind] : null;
     this.wallUntil = paint ? this.time + paint.leftMs / 1000 : -1;
     this.paintWall();
@@ -719,16 +753,20 @@ export class Engine implements StageEngine {
   // ---- layers -----------------------------------------------------------------
 
   private stack(): void {
-    const { atmosphere, character, text, fx, game, arcade } = this;
+    const { atmosphere, character, text, fx, game, arcade, festive } = this;
     this.updates = [character];
+    if (festive) this.updates.push(festive);
     if (fx) this.updates.push(fx.behind, fx.ahead);
     if (this.powers) this.updates.push(this.powers);
     if (arcade) this.updates.push(arcade);
     if (game) this.updates.push(game);
     this.updates.push(atmosphere, text);
     this.layers = [atmosphere];
+    // On the wall, behind everything that has something to say.
+    if (festive) this.layers.push(festive);
     if (fx) this.layers.push(fx.behind);
     this.layers.push(character);
+    if (festive) this.layers.push(festive.hat);
     if (this.powers) this.layers.push(this.powers);
     if (arcade) this.layers.push(arcade);
     if (game) this.layers.push(game);

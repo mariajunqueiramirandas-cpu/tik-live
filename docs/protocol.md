@@ -333,6 +333,18 @@ giver can type to change what they gave. Sent when something changes, never
 for the clocks. Sent right after `hello`, with the time left from then, to a
 stage that connects.
 
+#### `festive`
+
+```json
+{ "v": 1, "t": "festive", "festive": "natal" }
+```
+
+What the show is dressed up for ([ADR-0056](adr/0056-christmas-on-stage.md)):
+`natal` puts a Santa hat on the host, lights on the wall and light snow
+behind everything. `"festive": null` goes back to the everyday look. Sent
+when the day comes and when it ends, or when the owner turns it off, and
+right after `hello` to a stage that connects while it's on.
+
 #### `boss`
 
 ```json
