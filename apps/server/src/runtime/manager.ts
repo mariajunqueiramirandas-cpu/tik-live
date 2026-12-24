@@ -568,6 +568,7 @@ export function stoppedSnapshot(
     leaders: { likes: [], gifts: [] },
     ranking: { rows: [], games: 0, revealing: false },
     goals: [],
+    roomEvent: null,
     vote: null,
     music: null,
     dj: null,

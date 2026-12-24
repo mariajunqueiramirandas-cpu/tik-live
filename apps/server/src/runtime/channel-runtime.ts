@@ -600,6 +600,7 @@ export class ChannelRuntime {
       leaders: this.director?.leaders() ?? { likes: [], gifts: [] },
       ranking: this.ranking?.status() ?? { rows: [], games: 0, revealing: false },
       goals: this.director?.goalsView() ?? [],
+      roomEvent: roomEvent(this.director?.roomView() ?? null),
       vote: this.director?.voteStatus() ?? null,
       music: this.music && this.music.endsAt > this.now()
         ? { title: this.music.title, endsInSec: Math.ceil((this.music.endsAt - this.now()) / 1000), byHost: this.music.byHost }
@@ -888,4 +889,8 @@ function toRow(channelId: string, record: ViewerRecord): ViewerRow {
     recentLines: record.recentLines,
     notes: record.notes,
   };
+}
+
+function roomEvent(room: RoomView | null): RuntimeSnapshot["roomEvent"] {
+  return room && { event: room.event, phase: room.phase };
 }

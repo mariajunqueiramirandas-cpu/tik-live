@@ -144,9 +144,9 @@ export const personaSchema = z.object({
   support: z.boolean().optional(),
   /**
    * The stream's like and gift goals, shown on stage and celebrated when
-   * reached (ADR-0036). Shown when unset. A target the creator sets is the
-   * first goal and the step to the next ones; unset, the targets climb on
-   * their own.
+   * reached (ADR-0036, ADR-0056). Shown when unset. A target the creator
+   * sets is how much every event takes; unset, the targets follow the size
+   * and the pace of the room.
    */
   goals: z
     .object({

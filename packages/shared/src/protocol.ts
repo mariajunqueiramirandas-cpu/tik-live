@@ -7,6 +7,7 @@ import { BOOST_KINDS, gameConfigSchema, gameSceneSchema, type GameStatus, type L
 import { djStageTrackSchema } from "./dj";
 import { MUSIC_LIBRARY, musicTrackSchema, SOUNDS } from "./music";
 import { giftPowersSchema } from "./powers";
+import { ROOM_EVENTS, roomViewSchema, type RoomEvent } from "./room";
 import { effectSchema, emotionSchema, lookSchema } from "./persona";
 
 /**
@@ -112,7 +113,7 @@ export type Challenge = z.infer<typeof challengeSchema>;
 export const GOAL_KINDS = ["likes", "gifts"] as const;
 export type GoalKind = (typeof GOAL_KINDS)[number];
 
-/** One of the stream's goals: likes, or diamonds in gifts. `level` counts up each time one is reached (goal 1, goal 2...). */
+/** How full one of the room's bars is (ADR-0056): diamonds open the event, likes a taste of it. Each fills from zero; `level` counts up each time one is reached. */
 export const goalViewSchema = z.object({
   kind: z.enum(GOAL_KINDS),
   value: z.number().int().min(0),
@@ -242,6 +243,10 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("challenge"), challenge: challengeSchema.nullable() }),
   /** A big call to people scrolling past, under the character for a few seconds, or null to take it down (ADR-0037). */
   z.object({ v, t: z.literal("hook"), text: z.string().max(60).nullable() }),
+  /** What the room's goal unlocks and where that stands, or null when goals are off (ADR-0056). */
+  z.object({ v, t: z.literal("room"), room: roomViewSchema.nullable() }),
+  /** Chat typed the event's word: `n` of its things fly at the host (ADR-0056). `word` is which one, `by` who typed last. */
+  z.object({ v, t: z.literal("throw"), event: z.enum(ROOM_EVENTS), word: z.number().int().min(0).max(2), n: z.number().int().min(1).max(12), by: z.string().max(40).optional() }),
   /** The stream's like and gift goals and how far along they are; an empty list hides them (ADR-0036). */
   z.object({ v, t: z.literal("goals"), goals: z.array(goalViewSchema).max(GOAL_KINDS.length) }),
   /** What's coming up on the show, soonest first, with times relative to receipt (ADR-0028). */
@@ -328,6 +333,8 @@ export interface RuntimeSnapshot {
   ranking: LoopRankingStatus;
   /** The stream's like and gift goals, when the stage shows them (ADR-0036). */
   goals: GoalView[];
+  /** What the room is unlocking, and whether it's on right now (ADR-0056). */
+  roomEvent: { event: RoomEvent; phase: "fill" | "land" | "on" | "vote" } | null;
   /** Chat's vote on the last segment's game, while it's open. */
   vote: { segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null;
   /** The piece of music playing on stage, if any. */

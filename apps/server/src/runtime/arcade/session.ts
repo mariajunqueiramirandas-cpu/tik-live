@@ -13,6 +13,7 @@ import {
   type RuntimeSnapshot,
   type Side,
   stepArcade,
+  type Tier,
 } from "@tik-live/shared";
 import { LikeRace, type LikeStrike } from "./likes";
 import { ChatPush, PUSH_WORDS } from "./push";
@@ -180,6 +181,12 @@ export class ArcadeSession {
   gift(diamonds: number, count: number, by: string): string | undefined {
     if (!this.state || this.covered) return undefined;
     return this.hit(giftHit(diamonds, count, by), false);
+  }
+
+  /** The room's event hits the game (ADR-0056). False when there's no run to hit: whoever asks tries again. */
+  roomHit(side: Side, tier: Tier): boolean {
+    if (!this.state || this.covered) return false;
+    return this.hit({ side, tier, power: 1, by: "a sala" }, true) !== undefined;
   }
 
   /** Likes add up to this person's goal and to the room's (`room`: how much the stream's own count moved). */
