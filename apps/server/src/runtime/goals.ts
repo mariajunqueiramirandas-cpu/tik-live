@@ -34,7 +34,7 @@ interface Pace {
 }
 const PACES: Record<GoalKind, Pace> = {
   likes: { minutes: 6, perViewer: 25, min: 100, max: 1_000_000, spike: Infinity, windowMs: 5 * MIN, easeMs: 9 * MIN },
-  gifts: { minutes: 10, perViewer: 1.5, min: 30, max: 50_000, spike: 500, windowMs: 20 * MIN, easeMs: 14 * MIN },
+  gifts: { minutes: 10, perViewer: 1.5, min: 30, max: 10_000, spike: 500, windowMs: 20 * MIN, easeMs: 14 * MIN },
 };
 /** Asked on top of the pace: a goal in sight makes people push. */
 const STRETCH = 1.2;
@@ -128,7 +128,7 @@ export type RoomHappening =
 type Phase = RoomView["phase"];
 
 /**
- * The room's goal (ADR-0056): one event at a time that everyone watching
+ * The room's goal (ADR-0058): one event at a time that everyone watching
  * unlocks together. Diamonds open it, likes open a taste of it, and while
  * it's on, likes make it last. Then chat votes, for free, on the next.
  * It all runs on the clock: no model and no chance.
@@ -144,7 +144,7 @@ export class RoomGoals {
   private counts: number[] = [];
   private deck: RoomEvent[];
   private options: RoomEvent[] = [];
-  private votes = new Map<string, RoomEvent>();
+  private votes = new Map<string, { event: RoomEvent; weight: number }>();
   private readonly helpers: Record<GoalKind, Map<string, { name: string; n: number }>> = { likes: new Map(), gifts: new Map() };
   private thanks: string[] = [];
   private others = 0;
@@ -187,13 +187,13 @@ export class RoomGoals {
     this.credit("likes", id, name, likes);
   }
 
-  /** A vote for the next event, by its word. One each, and they can change their mind. */
-  vote(id: string, text: string): boolean {
+  /** A vote for the next event, by its word. One each, worth more when they gave (ADR-0057), and they can change their mind. */
+  vote(id: string, text: string, weight = 1): boolean {
     if (this.phase !== "vote") return false;
     const word = normalize(text);
     const pick = this.options.find((event) => normalize(ROOM_EVENT_INFO[event].vote) === word);
     if (!pick) return false;
-    this.votes.set(id, pick);
+    this.votes.set(id, { event: pick, weight });
     return true;
   }
 
@@ -344,7 +344,7 @@ export class RoomGoals {
 
   /** Changes when the stage needs to hear about it: not with the seconds going by, or the bars. */
   key(): string {
-    return [this.phase, this.event, this.phase === "fill" ? "" : this.until, this.taste, this.waiting, this.counts.join("/"), this.votes.size, [...this.votes.values()].join("/")].join("|");
+    return [this.phase, this.event, this.phase === "fill" ? "" : this.until, this.taste, this.waiting, this.counts.join("/"), this.votes.size, this.tally().map((option) => option.votes).join("/")].join("|");
   }
 
   /** For the host's brief: what's being filled, with what, and for what. */
@@ -392,7 +392,7 @@ export class RoomGoals {
   }
 
   private tally(): Tally[] {
-    return this.options.map((event) => ({ event, votes: [...this.votes.values()].filter((vote) => vote === event).length }));
+    return this.options.map((event) => ({ event, votes: [...this.votes.values()].reduce((sum, vote) => sum + (vote.event === event ? vote.weight : 0), 0) }));
   }
 
   private draw(): RoomEvent {

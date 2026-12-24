@@ -5,6 +5,7 @@ export * from "./broadcast";
 export * from "./channel";
 export * from "./dj";
 export * from "./events";
+export * from "./festive";
 export * from "./game";
 export * from "./music";
 export * from "./persona";

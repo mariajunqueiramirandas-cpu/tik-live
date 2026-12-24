@@ -1,4 +1,4 @@
-import type { GiftSumView, KingView, AlertKind, GoalKind, GoalView, LeaderBoard, LeaderRow, Ticker, UpNextItem } from "@tik-live/shared";
+import type { GiftSumView, KingView, AlertKind, LeaderBoard, LeaderRow, Ticker, UpNextItem } from "@tik-live/shared";
 import { Spring, SPRINGS } from "../anim/spring";
 import type { Gl } from "../gl/gl";
 import {
@@ -13,9 +13,6 @@ import {
   formatClock,
   formatCount,
   formatCountdown,
-  goalFraction,
-  goalLeft,
-  goalNear,
   goldLeaf,
   GREEN,
   heart,
@@ -62,7 +59,7 @@ import { PLAQUE_LEFT } from "./powers";
  * - Left of the character, the kings: who gives the most and who taps the
  *   most, both at once (or a vote, or one viewer's pick), with the "dono da
  *   live" under them.
- * - Right of the character, the goals as two bars that say what's left,
+ * - Right of the character, what the room is unlocking (`room.ts`),
  *   the always-on support line, and alerts as name cards.
  * - Up next rests in the moment stage under the character (`spotlight.ts`)
  *   and moves to the top of the left column during a game.
@@ -452,7 +449,7 @@ export function giftCameIn(before: readonly LeaderRow[], after: readonly LeaderR
   return total(after) > total(before);
 }
 
-/** On every vote, so nobody wonders how it was decided (ADR-0056). */
+/** On every vote, so nobody wonders how it was decided (ADR-0057). */
 export const VOTE_RULE = "Presente vale 2, 99+ vale 3, rei 5";
 
 /** The vote's tab: what to type. */
@@ -773,196 +770,6 @@ export class LeaderCard {
         shown.forEach((index, row) => {
           const portion = total ? (vote.tally[index] ?? 0) / total : 0;
           this.option(ctx, index, all[index] ?? "", head + row * rowH, width, rowH, total && roomy ? `${Math.round(portion * 100)}%` : "", portion, index === lead);
-        });
-      },
-      crossfade,
-      now,
-    );
-  }
-}
-
-// ---- the stream's goals ----------------------------------------------------------
-
-/** How long a goal just reached shows "META BATIDA!" before the next goal. */
-const CELEBRATE_S = 4;
-/** Near a goal, a light runs along its bar this often, lasting this long. */
-const NEAR_SWEEP_EVERY_S = 1.8;
-const NEAR_SWEEP_S = 0.7;
-/**
- * The goal panel repaints at most this often while a bar fills or a light
- * runs along it. Likes arrive a few times a second in a storm, so small
- * steps jump instead of animating: the cloud broadcaster paints in software.
- */
-const GOAL_FRAME_S = 1 / 20;
-const GOAL_STEP = 0.02;
-const GOAL_LOOK: Record<GoalKind, { color: string; mark: Mark }> = {
-  likes: { color: PINK, mark: heart },
-  gifts: { color: "#FFC52E", mark: diamond },
-};
-const GOAL_ROW = { rest: 80, game: 92 };
-/** In a game there's room for one goal at a readable size: they take turns this long. */
-const GOAL_TURN_S = 6;
-
-/**
- * The like and gift goals (ADR-0036), right of the character: the
- * paredão's level meters. A row of lamps each, lit as they come in, under
- * what's left ("FALTAM 1.760"). Near the goal the last lamps blink (and
- * the moment stage says "QUASE LÁ!" big); reaching it lights the whole
- * panel yellow with a pop.
- */
-export class GoalPanel {
-  readonly sprite: TextSprite;
-  private goals: GoalView[] = [];
-  /** Until when (stage clock, seconds) each goal just reached shows its celebration. */
-  private readonly celebrating = new Map<GoalKind, number>();
-  private readonly fill: Record<GoalKind, Spring> = { likes: new Spring(0, SPRINGS.gentle), gifts: new Spring(0, SPRINGS.gentle) };
-  private readonly painted: Record<GoalKind, number> = { likes: -1, gifts: -1 };
-  private paintedAt = 0;
-  private sweepPainted = false;
-  private compact = false;
-  private turn = 0;
-  private body = 0;
-
-  constructor(gl: Gl) {
-    this.sprite = new TextSprite(gl);
-  }
-
-  /** A goal as last sent, for the moment stage. */
-  goal(kind: GoalKind): GoalView | undefined {
-    for (let i = 0; i < this.goals.length; i++) if ((this.goals[i] as GoalView).kind === kind) return this.goals[i];
-    return undefined;
-  }
-
-  /** The goal is close (80% and up) and not celebrating. Runs every frame: no closures. */
-  near(kind: GoalKind): boolean {
-    const goal = this.goal(kind);
-    return goal !== undefined && goalNear(goal) && !this.celebrating.has(kind);
-  }
-
-  set(goals: readonly GoalView[], now: number, scale: number): void {
-    const wasHidden = this.goals.length === 0;
-    let reached = false;
-    for (const goal of goals) {
-      const before = this.goals.find((old) => old.kind === goal.kind);
-      if (before && goal.level > before.level) {
-        this.celebrating.set(goal.kind, now + CELEBRATE_S);
-        reached = true;
-      }
-      const spring = this.fill[goal.kind];
-      const fraction = goalFraction(goal);
-      if (!before || Math.abs(fraction - spring.value) < GOAL_STEP) spring.snap(fraction);
-      else if (!this.celebrating.has(goal.kind)) spring.target = fraction;
-    }
-    this.goals = goals.slice(0, 2);
-    if (this.goals.length === 0) {
-      this.celebrating.clear();
-      this.sprite.opacity.target = 0;
-      return;
-    }
-    this.paint(now, scale);
-    if (wasHidden) enter(this.sprite, true);
-    else if (reached) this.sprite.pop(1.12);
-  }
-
-  update(dt: number, now: number, compact: boolean, scale: number): void {
-    let dirty = false;
-    let crossfade = false;
-    if (compact !== this.compact) {
-      this.compact = compact;
-      dirty = crossfade = true;
-    }
-    const turn = compact ? this.turnAt(now) : 0;
-    if (turn !== this.turn) {
-      this.turn = turn;
-      dirty = crossfade = true;
-    }
-    // Only while a goal celebrates (the map is empty otherwise).
-    if (this.celebrating.size)
-      for (const [kind, until] of this.celebrating) {
-        if (until > now) continue;
-        this.celebrating.delete(kind);
-        // The next goal starts where its count already is.
-        const goal = this.goal(kind);
-        if (goal) this.fill[kind].snap(goalFraction(goal));
-        dirty = crossfade = true;
-      }
-    let moving = false;
-    for (let i = 0; i < this.goals.length; i++) {
-      const kind = (this.goals[i] as GoalView).kind;
-      const spring = this.fill[kind];
-      spring.step(dt);
-      if (Math.abs(spring.value - this.painted[kind]) > 0.003) moving = true;
-    }
-    const sweeping = this.sweepAt(now) !== null;
-    if (this.goals.length) {
-      if (dirty) this.paint(now, scale, crossfade);
-      else if ((moving || sweeping || this.sweepPainted) && now - this.paintedAt >= GOAL_FRAME_S) this.paint(now, scale);
-    }
-    this.sprite.update(dt, now);
-  }
-
-  repaint(scale: number): void {
-    if (this.goals.length) this.paint(this.paintedAt, scale);
-  }
-
-  /** Where the panel ends (stage px), or just above where it would start when there are no goals. */
-  bottom(): number {
-    return this.goals.length ? HUD.sideTop + this.body : HUD.sideTop - HUD.gap;
-  }
-
-  /** Which goal a game shows: one just reached, then one nearly there, else they take turns. */
-  private turnAt(now: number): number {
-    for (let i = 0; i < this.goals.length; i++) if (this.celebrating.has((this.goals[i] as GoalView).kind)) return i;
-    for (let i = 0; i < this.goals.length; i++) if (this.near((this.goals[i] as GoalView).kind)) return i;
-    return this.goals.length ? Math.floor(now / GOAL_TURN_S) % this.goals.length : 0;
-  }
-
-  /** The light along a near goal's bar, 0 to 1, or null between sweeps (or when no goal is near). */
-  private sweepAt(now: number): number | null {
-    let any = false;
-    for (let i = 0; i < this.goals.length; i++) if (this.near((this.goals[i] as GoalView).kind)) any = true;
-    if (!any) return null;
-    const p = (now % NEAR_SWEEP_EVERY_S) / NEAR_SWEEP_S;
-    return p <= 1 ? p : null;
-  }
-
-  private paint(now: number, scale: number, crossfade = false): void {
-    const goals = this.compact ? this.goals.slice(this.turn, this.turn + 1) : this.goals;
-    const width = columnWidth(this.compact);
-    const shine = this.sweepAt(now);
-    this.sweepPainted = shine !== null;
-    this.paintedAt = now;
-    for (const goal of this.goals) this.painted[goal.kind] = this.fill[goal.kind].value;
-    const party = goals.some((goal) => this.celebrating.has(goal.kind));
-    const row = this.compact ? GOAL_ROW.game : GOAL_ROW.rest;
-    const pad = 9;
-    const height = pad * 2 + goals.length * row;
-    this.body = height;
-    place(this.sprite, rightX(this.compact), HUD.sideTop);
-    paintPanel(
-      this.sprite,
-      width,
-      height,
-      scale,
-      (ctx) => {
-        paper(ctx, 0, 0, width, height, party ? YELLOW : BLACK, { seed: 51, flat: true });
-        goals.forEach((goal, i) => {
-          const top = pad + i * row;
-          const look = GOAL_LOOK[goal.kind];
-          const done = this.celebrating.has(goal.kind);
-          const near = !done && goalNear(goal);
-          const lamps = 16;
-          const fraction = done ? 1 : this.fill[goal.kind].value;
-          const text = done ? "META BATIDA!" : near ? `${goalLeft(goal)}!` : goalLeft(goal);
-          const size = this.compact ? 46 : 38;
-          look.mark(ctx, 32, top + size * 0.62, size * 0.86, party ? BLACK : look.color);
-          const shown = shrinkToFit(text, slim, size, 32, width - 72);
-          ctx.font = shown.font;
-          ctx.fillStyle = party ? BLACK : WHITE;
-          ctx.fillText(shown.text, 58, top + size * 1.02);
-          // The next lamp blinks when it's nearly there.
-          const blink = near && shine !== null ? 1 / lamps : 0;
-          meter(ctx, 14, top + row - (this.compact ? 30 : 24), width - 28, this.compact ? 22 : 17, fraction + blink, done ? "#FFC52E" : look.color, lamps, near ? WHITE : look.color);
         });
       },
       crossfade,

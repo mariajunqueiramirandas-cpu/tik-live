@@ -210,7 +210,7 @@ export function perksSummary(): string {
   return PERKS.map((perk) => `${perk.diamonds} ${perk.diamonds === 1 ? "diamond" : "diamonds"}: ${perk.label} (${perk.card})`).join("; ");
 }
 
-/** Votes that count for more (ADR-0056), told on the vote itself. Never in a quiz or a score. */
+/** Votes that count for more (ADR-0057), told on the vote itself. Never in a quiz or a score. */
 export const VOTE_WEIGHTS = { gift: 2, big: 3, king: 5 } as const;
 const BIG_VOTE = 99;
 

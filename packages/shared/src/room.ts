@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Outfit, Paint, VoiceEffect } from "./powers";
 
 /**
- * What the whole room unlocks together (ADR-0056): each goal is an event
+ * What the whole room unlocks together (ADR-0058): each goal is an event
  * with a name, something that happens to the show for a few minutes, and a
  * part for chat in it. The first eight are the show's; the last four happen
  * to the robot while it plays (ADR-0053).
@@ -19,6 +19,8 @@ export interface RoomEventInfo {
   about: string;
   /** What chat types while it's on: each one does something on stage. Chosen so no game or gift word is among them. */
   words: readonly string[];
+  /** What typing it does, on the stage while it's on. */
+  act?: string;
   /** What to type to vote for it: the vote never takes numbers, which belong to the games. */
   vote: string;
   /** How the stage changes, wherever a gift hasn't already bought it. */
@@ -29,14 +31,14 @@ export interface RoomEventInfo {
 }
 
 export const ROOM_EVENT_INFO: Record<RoomEvent, RoomEventInfo> = {
-  tomatada: { name: "Tomatada", about: "A IA conta piada ruim e leva tomate", words: ["TOMATE"], vote: "TOMATE", paint: "verde", outfit: "palhaço" },
-  copa: { name: "Final da Copa", about: "Tudo vira narração, e o chat chuta", words: ["GOL"], vote: "COPA", paint: "amarelo", voice: "rádio" },
-  assombrada: { name: "Live assombrada", about: "O chat assusta a IA até ela gritar", words: ["BU"], vote: "SUSTO", paint: "roxo", voice: "eco" },
-  tribunal: { name: "Tribunal da IA", about: "A IA é ré, e o chat dá a sentença", words: ["CULPADA", "INOCENTE"], vote: "TRIBUNAL", paint: "preto" },
-  baile: { name: "Baile da galera", about: "Luz, som, e o chat bate o grave", words: ["GRAVE"], vote: "BAILE", party: true },
-  obedece: { name: "A IA obedece", about: "O chat manda no corpo dela", words: ["PULA", "GIRA", "TREME"], vote: "MANDA", paint: "azul" },
-  pane: { name: "Pane no sistema", about: "A IA pifa, e o chat dá choque", words: ["CHOQUE"], vote: "PANE", paint: "preto", voice: "robô" },
-  novela: { name: "Novela das oito", about: "Só traição, e o chat joga rosa", words: ["DRAMA"], vote: "NOVELA", paint: "rosa" },
+  tomatada: { name: "Tomatada", about: "A IA conta piada ruim e leva tomate", words: ["TOMATE"], act: "Digita no chat e taca nela", vote: "TOMATE", paint: "verde", outfit: "palhaço" },
+  copa: { name: "Final da Copa", about: "Tudo vira narração, e o chat chuta", words: ["GOL"], act: "Digita no chat e faz o gol", vote: "COPA", paint: "amarelo", voice: "rádio" },
+  assombrada: { name: "Live assombrada", about: "O chat assusta a IA até ela gritar", words: ["BU"], act: "Digita no chat e assusta ela", vote: "SUSTO", paint: "roxo", voice: "eco" },
+  tribunal: { name: "Tribunal da IA", about: "A IA é ré, e o chat dá a sentença", words: ["CULPADA", "INOCENTE"], act: "Digita no chat a tua sentença", vote: "TRIBUNAL", paint: "preto" },
+  baile: { name: "Baile da galera", about: "Luz, som, e o chat bate o grave", words: ["GRAVE"], act: "Digita no chat e bate o grave", vote: "BAILE", party: true },
+  obedece: { name: "A IA obedece", about: "O chat manda no corpo dela", words: ["PULA", "GIRA", "TREME"], act: "Digita no chat e manda nela", vote: "MANDA", paint: "azul" },
+  pane: { name: "Pane no sistema", about: "A IA pifa, e o chat dá choque", words: ["CHOQUE"], act: "Digita no chat e dá choque nela", vote: "PANE", paint: "preto", voice: "robô" },
+  novela: { name: "Novela das oito", about: "Só traição, e o chat joga rosa", words: ["DRAMA"], act: "Digita no chat e joga uma rosa", vote: "NOVELA", paint: "rosa" },
   apocalipse: { name: "Apocalipse", about: "O pior do jogo, um atrás do outro", words: [], vote: "FIM" },
   anjo: { name: "Anjo da guarda", about: "Um minuto de ajuda sem parar", words: [], vote: "ANJO" },
   enxame: { name: "Enxame", about: "Miudezas em cima da IA sem descanso", words: [], vote: "ENXAME" },

@@ -1,5 +1,5 @@
 /**
- * The king of the live (ADR-0056): whoever gave the most lately, by the same
+ * The king of the live (ADR-0057): whoever gave the most lately, by the same
  * five-minute sum the prizes use. Anyone who gives more takes the crown, but
  * a new king is safe for a few minutes first, so paying for it is worth it.
  */

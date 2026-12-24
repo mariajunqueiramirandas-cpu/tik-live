@@ -340,10 +340,22 @@ stage that connects.
 { "v": 1, "t": "sum", "sum": { "name": "duda", "diamonds": 99, "target": 149, "prize": "vira ídolo da IA", "leftMs": 200000 } }
 ```
 
-What the last gifter's gifts add up to ([ADR-0056](adr/0056-the-sum-and-the-king.md)):
+What the last gifter's gifts add up to ([ADR-0057](adr/0057-the-sum-and-the-king.md)):
 `diamonds` so far, the `prize` the sum gets at `target`, and how long it
 still runs from receipt. The support line's spot shows it every other turn.
 `"sum": null` when it runs out, or when nothing is above it.
+
+#### `festive`
+
+```json
+{ "v": 1, "t": "festive", "festive": "natal" }
+```
+
+What the show is dressed up for ([ADR-0056](adr/0056-christmas-on-stage.md)):
+`natal` puts a Santa hat on the host, lights on the wall and light snow
+behind everything. `"festive": null` goes back to the everyday look. Sent
+when the day comes and when it ends, or when the owner turns it off, and
+right after `hello` to a stage that connects while it's on.
 
 #### `boss`
 
@@ -351,7 +363,7 @@ still runs from receipt. The support line's spot shows it every other turn.
 { "v": 1, "t": "boss", "boss": { "name": "duda", "leftMs": 600000, "beat": 121, "next": { "name": "caio", "inMs": 80000 } } }
 ```
 
-The king of the live ([ADR-0056](adr/0056-the-sum-and-the-king.md)), in gold
+The king of the live ([ADR-0057](adr/0057-the-sum-and-the-king.md)), in gold
 in the place of the top gifter: the name, a countdown from `leftMs`
 (relative to receipt) and `beat`, the sum that takes the crown. `next` is
 whoever already passed them and when they take over, while a new king is
@@ -392,16 +404,43 @@ a stage that connects while it's up.
 { "v": 1, "t": "goals", "goals": [{ "kind": "likes", "value": 3240, "target": 5000, "level": 2 }, { "kind": "gifts", "value": 120, "target": 500, "level": 1 }] }
 ```
 
-The stream's like and gift goals ([ADR-0036](adr/0036-like-and-gift-goals.md)):
-for each, the count so far (`gifts` counts diamonds), the target and which
-goal it is (`level` 1, 2...). The stage shows them right of the character
-as two bars that say what's left, and "QUASE LÁ!" on the moment stage when
-one is close.
-Progress is coalesced to a few messages a second; a goal reached goes out
-at once, with `level` one higher and the next `target`, and the stage
-shows "META BATIDA!" on that bar for a few seconds. An empty list hides the
-panel (the creator turned the goals off). Sent right after `hello` to a
-stage that connects while they're shown.
+How full the room's two bars are ([ADR-0058](adr/0058-what-the-room-unlocks.md)):
+diamonds (`gifts`) open the event that `room` names, likes open a taste of
+it. Each bar fills from zero to `target`; `level` goes up each time one is
+reached, and the next starts with a target of its own. Progress is coalesced
+to a few messages a second; a goal reached goes out at once. During the
+robot's games only `gifts` is sent. An empty list hides the card (the creator
+turned the goals off). Sent right after `hello` to a stage that connects
+later.
+
+#### `room`
+
+```json
+{ "v": 1, "t": "room", "room": { "phase": "on", "event": "tomatada", "leftMs": 161000, "lastsMs": 180000, "taste": false, "waiting": false, "counts": [37], "thanks": ["mari.souza", "caio", "duda"], "others": 14, "options": [] } }
+```
+
+What the room is unlocking and where that stands, whole each time it changes
+([ADR-0058](adr/0058-what-the-room-unlocks.md)). `phase` is `fill` (the bars
+are filling), `land` (just reached: a poster with who took it there in
+`thanks` and how many more in `others`), `on` (the event itself: the stage
+wears its colors, clothes and voice wherever a gift hasn't bought them) or
+`vote` (chat chooses the next between the two `options`, by typing a word).
+`leftMs` is what's left of the phase and `lastsMs` how long the event is.
+`taste` says likes opened it, for less time; `waiting`, that it's reached and
+waits for the game on screen; `counts` is how many times each of the event's
+words was typed. `null` hides it all. Sent right after `hello`, before
+`goals`, with what's left recounted.
+
+#### `throw`
+
+```json
+{ "v": 1, "t": "throw", "event": "tomatada", "word": 0, "n": 3, "by": "duda" }
+```
+
+Chat typed the event's word: `n` of its things fly at the host, or the host
+does what it was told. `word` is which of the event's words, `by` whoever
+typed last. At most four a second, twelve things each. A mark on the way to a
+goal sends one too.
 
 #### `schedule`
 
@@ -434,21 +473,6 @@ things expire. Each board is sent at most once a second, and right after
 board's first place on the kings card, both at once, and a board's top three
 on the moment stage when they change ([ADR-0049](adr/0049-stage-hud-redesign.md)).
 
-#### `music`
-
-```json
-{ "v": 1, "t": "music", "track": { "title": "Batidão", "bpm": 130, "bars": 2, "repeat": 4, "swing": 0, "parts": [{ "instrument": "kick", "pattern": "x . . x . . x . . . x . . . . .", "volume": 0.9 }] } }
-```
-
-Play a piece of music, synthesized on the stage from its score
-([ADR-0024](adr/0024-music-as-code.md); `musicTrackSchema` and the step
-language in `packages/shared/src/music.ts`), replacing any piece already
-playing; `"track": null` stops it. Music goes through the stage's audio
-output (so OBS and the cloud broadcast carry it), ducks under speech, and
-never moves the character's mouth. The whole piece lasts at most 45 s. A
-stage that connects while a piece still has more than 8 s to go gets it
-after `hello`, from the top.
-
 #### `sfx`
 
 ```json
@@ -468,14 +492,15 @@ turned sound effects off.
 { "v": 1, "t": "dj", "track": { "id": "werq", "title": "Werq", "artist": "Kevin MacLeod", "credit": "Kevin MacLeod (incompetech.com) · CC BY 4.0", "url": "/api/stage/<stageKey>/dj/werq", "seconds": 162 }, "offsetMs": 0, "next": "/api/stage/<stageKey>/dj/realizer" }
 ```
 
-The automatic DJ ([ADR-0045](adr/0045-automatic-dj.md)): play this recorded
-track from `offsetMs` in, crossfading from the one before; `"track": null`
-fades the DJ out. The stage streams `url` (same origin, so it mixes into the
-stage's audio output like music), shows the title and `credit` while it
-plays (the Creative Commons license asks for it), ducks it under speech, and
-fades it out while a [`music`](#music) piece plays. `next` is the track after
-this one, to start loading early. The server sends the next track a few
-seconds before this one ends. A stage that connects mid-track gets it after
+The show's music ([ADR-0055](adr/0055-recorded-music-that-cannot-go-silent.md)):
+play this recorded track from `offsetMs` in, crossfading from the one before;
+`"track": null` fades it out. The stage streams `url` (same origin, so it
+mixes into the stage's audio output), shows the title and `credit` while it
+plays (CC BY asks for it), and ducks it under speech. `next` is the track
+after this one, to start loading early; it can still change. `seconds` is
+measured in the file. The server sends the next track a few seconds before
+this one ends, or right away when a stage says it doesn't sound (`dj` in
+[`telemetry`](#telemetry)). A stage that connects mid-track gets it after
 `hello` with `offsetMs` set to how far in it is.
 
 #### `hold`
@@ -526,8 +551,13 @@ the time described under [`started`](#started)).
 #### `telemetry`
 
 ```json
-{ "v": 1, "t": "telemetry", "fps": 60, "frameP95": 4.2, "quality": 0, "renderer": "ANGLE (…)", "error": null }
+{ "v": 1, "t": "telemetry", "fps": 60, "frameP95": 4.2, "quality": 0, "renderer": "ANGLE (…)", "dj": { "id": "werq", "sound": "playing" } }
 ```
+
+`dj` is what the stage hears of the track it was given: `playing`, `loading`,
+`blocked` (the browser wants a click before it plays sound), `failed` (the
+file didn't load after a few tries) or `ended` (it ran out early). Sent at
+once when it changes; absent with no track, or while muted.
 
 Engine health, sent on connect, every 5 seconds (it doubles as the stage's
 heartbeat, see [lifecycle](#connection-lifecycle)), and at once after an
@@ -719,27 +749,19 @@ The robot stops and the run of show goes on from where it was. On a channel
 that starts it by itself (`persona.arcade`), it stays off until the next
 stream. Rejected when it isn't playing.
 
-##### `music_play`
-
-`{ "kind": "music_play", "library": "lofi-night" }` plays a piece from
-`MUSIC_LIBRARY`; `{ "kind": "music_play", "prompt": "funk carioca, 130 bpm" }`
-asks the host to compose one in that style on its next turn and introduce it.
-Rejected when the creator turned music off. The snapshot's `music` field says
-what's playing.
-
-##### `music_stop`
-
-Stop the music on stage.
-
 ##### `dj_skip`
 
-The automatic DJ moves on to its next track now. Fails when the DJ is off
-(`persona.sound.dj`). The snapshot's `dj` field says what it's playing.
+`{ "kind": "dj_skip" }` moves the DJ on to another track now;
+`{ "kind": "dj_skip", "mood": "calm" }` (or `"groove"`, `"hype"`) to one with
+that energy. Fails when the DJ is off (`persona.sound.dj` is `false`) or no
+other track is on the server yet. The snapshot's `dj` field says what's on,
+what the stage hears of it (`sound`, null until one says) and how much of the
+catalog is on the server's disk (`stock`, with the last error).
 
 ##### `reset`
 
 Clears the stage without ending the stream: cuts the line being said and drops
-the queue, ends any game or podium, stops the music, and restarts the stream's
+the queue, ends any game or podium, and restarts the stream's
 counters and leaderboards. Viewer memory is kept.
 
 ##### `reload_stage`

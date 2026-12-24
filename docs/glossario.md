@@ -51,7 +51,7 @@ fixa os termos para que tudo soe como um produto só. Documentação técnica
 | leaderboard, scores | placar |
 | answer / guess | resposta / palpite |
 | reveal | revelar a resposta |
-| music, beat | música, batida |
+| music, track | música, faixa |
 | sound effects | efeitos sonoros |
 | reaction effects | efeitos, reações |
 | voice | voz |

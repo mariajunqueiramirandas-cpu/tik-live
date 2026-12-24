@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DJ_STYLES } from "./dj";
 import { segmentGameSchema } from "./game";
 // Installs the pt-BR messages wherever schemas are used. A bare import kept here, not in
 // index.ts: bundlers skip the barrel and go straight to the module that defines a symbol.
@@ -144,7 +145,7 @@ export const personaSchema = z.object({
   support: z.boolean().optional(),
   /**
    * The stream's like and gift goals, shown on stage and celebrated when
-   * reached (ADR-0036, ADR-0056). Shown when unset. A target the creator
+   * reached (ADR-0036, ADR-0058). Shown when unset. A target the creator
    * sets is how much every event takes; unset, the targets follow the size
    * and the pace of the room.
    */
@@ -157,15 +158,19 @@ export const personaSchema = z.object({
     })
     .optional(),
   look: lookSchema.default({ ...DEFAULT_LOOK }),
-  /** What the stage may play besides the voice. Music and effects are on when unset; the DJ is off. */
+  /** The show dresses up for Christmas by itself on December 24 and 25, where the host lives (ADR-0056). On when unset. */
+  christmas: z.boolean().optional(),
+  /** What the stage may play besides the voice. All of it is on when unset. */
   sound: z
     .object({
-      /** The host may compose and play short pieces of music (ADR-0024). */
+      /** The host may put on a track itself: a viewer asks, a prize, a gift's anthem (ADR-0055). Needs the DJ. */
       music: z.boolean(),
       /** Short sounds for gifts, follows and games. */
       effects: z.boolean(),
-      /** The automatic DJ plays recorded Creative Commons electronic tracks non-stop under the voice (ADR-0045). Off when unset. */
+      /** The DJ plays recorded tracks non-stop under the voice (ADR-0055). On when unset. */
       dj: z.boolean().optional(),
+      /** The styles the DJ may play; all of them when unset or empty. */
+      styles: z.array(z.enum(DJ_STYLES)).max(DJ_STYLES.length).optional(),
     })
     .optional(),
   /** Where the host "lives" (IANA time zone), so it knows the local time. */
@@ -173,3 +178,13 @@ export const personaSchema = z.object({
 });
 
 export type Persona = z.infer<typeof personaSchema>;
+
+/** The DJ plays on this host's lives. */
+export function djOn(persona: Pick<Persona, "sound">): boolean {
+  return persona.sound?.dj !== false;
+}
+
+/** The host may put on a track itself. */
+export function hostPicksMusic(persona: Pick<Persona, "sound">): boolean {
+  return djOn(persona) && persona.sound?.music !== false;
+}

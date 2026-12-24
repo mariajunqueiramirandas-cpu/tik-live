@@ -1,4 +1,4 @@
-import { EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, type VoiceSettings } from "@tik-live/shared";
+import { djOn, EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, type VoiceSettings } from "@tik-live/shared";
 import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
@@ -13,7 +13,8 @@ import { Button, ButtonLink } from "../../ui/Button";
 import { Banner, Panel, Skeleton } from "../../ui/Display";
 import { Chips, ColorField, Field, Input, Segmented, Select, Slider, Switch, TextArea } from "../../ui/Field";
 import { toast } from "../../ui/toast-store";
-import { useHost } from "./context";
+import { stageKeyOf, useHost } from "./context";
+import { DjTracks } from "./DjTracks";
 import s from "./character.module.css";
 
 const TABS = [
@@ -430,23 +431,32 @@ export default function Character() {
             <div className={s.stack}>
               <p className={s.subhead}>Som no palco</p>
               <Switch
-                label={`Deixar ${persona.name || channel.name} compor e tocar músicas curtas`}
-                hint="Batidas originais criadas na hora, tocando por baixo da voz. Você também pode pedir uma pelo estúdio."
-                checked={persona.sound?.music ?? true}
-                onChange={(music) => set("sound", { ...persona.sound, music, effects: persona.sound?.effects ?? true })}
-              />
-              <Switch
                 label="Efeitos sonoros para presentes, seguidores e jogos"
-                hint="Sininhos e fanfarras curtas, gerados no palco. Sem gravações."
+                hint="Sininhos e fanfarras curtas, gerados no palco."
                 checked={persona.sound?.effects ?? true}
                 onChange={(effects) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects })}
               />
               <Switch
-                label="DJ automático: música eletrônica sem parar"
-                hint="Faixas eletrônicas gravadas, de Kevin MacLeod, com licença Creative Commons (CC BY 4.0): pode tocar em live, com o crédito que aparece no palco. Não são hits famosos: esses têm direitos autorais e o TikTok silencia a live."
-                checked={persona.sound?.dj ?? false}
-                onChange={(dj) => set("sound", { music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, dj })}
+                label="Música na live, sem parar"
+                hint="Faixas gravadas por músicos, com licença que permite tocar em live. O crédito aparece no palco. Hits famosos não entram: têm direitos autorais e o TikTok silencia a live."
+                checked={djOn(persona)}
+                onChange={(dj) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, dj })}
               />
+              {djOn(persona) && (
+                <>
+                  <Switch
+                    label={`Deixar ${persona.name || channel.name} trocar a música`}
+                    hint="Quando o chat pede, num prêmio ou no hino de quem mandou presente. Só escolhe entre as faixas abaixo."
+                    checked={persona.sound?.music ?? true}
+                    onChange={(music) => set("sound", { ...persona.sound, music, effects: persona.sound?.effects ?? true })}
+                  />
+                  <DjTracks
+                    stageKey={stageKeyOf(channel.stageUrl)}
+                    styles={persona.sound?.styles}
+                    onChange={(styles) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, styles })}
+                  />
+                </>
+              )}
             </div>
           </Tabs.Content>
 
@@ -495,6 +505,12 @@ export default function Character() {
                 {(props) => <ColorField id={props.id} label="Água" value={persona.look.background} onChange={(background) => setLook({ background })} />}
               </Field>
             </div>
+            <Switch
+              label="Visual de Natal"
+              hint="Nos dias 24 e 25 de dezembro, o palco ganha pisca-pisca e neve, e o apresentador bota o gorro e entra no clima. Liga e desliga sozinho nessas datas, no fuso horário do apresentador."
+              checked={persona.christmas ?? true}
+              onChange={(christmas) => set("christmas", christmas)}
+            />
             {persona.look.character === "orb" && <ProfilePicture name={persona.name || channel.name} look={persona.look} />}
           </Tabs.Content>
 
@@ -550,10 +566,10 @@ export default function Character() {
             />
             {goals.show && (
               <div className={s.gameRow}>
-                <Field label="Meta de curtidas" optional hint="Vazio: metas automáticas que vão subindo. Com um número, as próximas são os múltiplos dele." error={errors["goals.likes"] ? "Pelo menos 10" : null} className={s.goal}>
+                <Field label="Meta de curtidas" optional hint="Quantas curtidas liberam uma palinha do próximo evento. Vazio: segue o ritmo da sala." error={errors["goals.likes"] ? "Pelo menos 10" : null} className={s.goal}>
                   {(props) => <Input {...props} type="number" min={10} step={100} placeholder="Automática" value={goals.likes ?? ""} onChange={(e) => setGoal("likes", e.target.valueAsNumber)} />}
                 </Field>
-                <Field label="Meta de diamantes" optional hint="Cada presente vale diamantes: uma rosa vale 1, um leão vale 29.999." error={errors["goals.gifts"] ? "Pelo menos 10" : null} className={s.goal}>
+                <Field label="Meta de diamantes" optional hint="Quantos diamantes, somando a sala toda, abrem o evento. Vazio: segue o ritmo da sala." error={errors["goals.gifts"] ? "Pelo menos 10" : null} className={s.goal}>
                   {(props) => <Input {...props} type="number" min={10} step={10} placeholder="Automática" value={goals.gifts ?? ""} onChange={(e) => setGoal("gifts", e.target.valueAsNumber)} />}
                 </Field>
               </div>

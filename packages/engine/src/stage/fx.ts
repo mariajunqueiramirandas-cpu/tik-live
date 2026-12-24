@@ -1,5 +1,5 @@
 import { BOOST_LABELS, type AlertKind, type BoostKind, type Effect } from "@tik-live/shared";
-/** What the "now playing" chip shows: the host's piece or the DJ's track, with its credit (ADR-0045). */
+/** What the "now playing" chip shows: the DJ's track, with its credit (ADR-0055). */
 export interface NowPlayingSource {
   nowPlaying(): { title: string; credit?: string; endsAt: number } | null;
   bands(out: Float32Array): Float32Array;
@@ -311,6 +311,14 @@ export class FxLayer {
     this.queueBanner(big, small, true, 2, now);
   }
 
+  /** The room's poster hit the wall (ADR-0058). */
+  boom(now: number): void {
+    this.now = now;
+    this.thump(1.4);
+    this.flash = Math.min(1.4, this.flash + 0.8);
+    this.character.move("jump", now, 1.4);
+  }
+
   /** A gift changed the show (ADR-0054): the giver's name across the stage, on gold. */
   announce(big: string, small: string, now: number): void {
     this.now = now;
@@ -385,7 +393,7 @@ export class FxLayer {
     this.combo.x = this.originX - this.combo.width / 2;
     this.combo.y = this.originY - this.radius - this.combo.height - 24;
     this.combo.update(dt, t);
-    // "Now playing": the music player knows the track and when it ends.
+    // "Now playing": the deck knows the track and when it ends.
     const playing = this.player.nowPlaying();
     if (playing && (playing.title !== this.chipTitle || (playing.credit ?? "") !== this.chipCredit)) {
       this.chipTitle = playing.title;

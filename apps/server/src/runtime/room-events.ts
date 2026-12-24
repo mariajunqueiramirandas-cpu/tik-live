@@ -1,6 +1,6 @@
 import type { RoomEvent, Side, Tier } from "@tik-live/shared";
 
-/** What the host does in each of the room's events (ADR-0056). What chat and the stage do is code; this is all the model gets. */
+/** What the host does in each of the room's events (ADR-0058). What chat and the stage do is code; this is all the model gets. */
 export const ROOM_NOTES: Record<RoomEvent, string> = {
   tomatada: "you're the worst stand-up comedian alive, on stage in a clown wig. Tell one short, awful joke or pun at a time with total confidence, and take it personally when chat's tomatoes hit you.",
   copa: "it's the World Cup final and you commentate the live like an old radio announcer: every message, name and gift is the play of the century, and chat's goals keep going in.",

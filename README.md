@@ -50,10 +50,10 @@ TikTok LIVE ──(chat, gifts, likes, follows, joins)──► Triage
 - **A HUD built to keep people watching**: calm edges, a busy center, all
   inside the area TikTok's own UI leaves clear, measured on a phone (games
   and captions included, [ADR-0050](docs/adr/0050-safe-frame-measured-on-a-phone.md)). Small and still around the
-  character: who gives and who taps the most, the goals as bars that say
-  what's left ("FALTAM 1.760"), and viewers' names on name cards. Right under
+  character: who gives and who taps the most, what the room is unlocking
+  and what's left, and viewers' names on name cards. Right under
   the character, one card at a time: a challenge, a call to people who just
-  arrived, a goal almost reached ("QUASE LÁ!"), the top three when they
+  arrived, what the room is about to unlock, the top three when they
   change, or what's next on a countdown ring that gets louder as it closes
   in ([ADR-0049](docs/adr/0049-stage-hud-redesign.md)).
 - **Runtime**: one supervised runtime per live host, with audience-aware
@@ -113,20 +113,20 @@ TikTok LIVE ──(chat, gifts, likes, follows, joins)──► Triage
   wave of arrivals, the host calls out to people scrolling past with a
   concrete reason to stay, shown big on stage
   ([ADR-0037](docs/adr/0037-fan-levels-and-passers-by.md)).
-- **Like and gift goals**: two bars on stage fill with the stream's likes
-  and diamonds; when one is reached there's a party on stage, the host
-  celebrates and the next goal starts. The creator sets the targets or lets
-  them climb on their own ([ADR-0036](docs/adr/0036-like-and-gift-goals.md)).
-- **Reactions and music**: confetti, fireworks, hearts and character moves
-  the host can cue, gift effects that scale with the gift, sound effects, and
-  short original music the host writes as a score and the stage synthesizes
-  ([ADR-0024](docs/adr/0024-music-as-code.md)).
-- **Automatic DJ**: one switch and the stage plays recorded electronic
-  music non-stop under the host's voice: 34 Creative Commons tracks by Kevin
-  MacLeod (CC BY 4.0, credited on stage), shuffled and crossfaded, the same
-  on every stage, with skip in the studio. No AI picks them, and no
-  copyrighted hits: those get a TikTok LIVE muted
-  ([ADR-0045](docs/adr/0045-automatic-dj.md)).
+- **Goals the room unlocks**: everyone's diamonds together open an event for
+  a few minutes (chat pelts the host with tomatoes, puts it on trial, makes
+  it jump...), likes open a taste of it, and chat votes for free on the next.
+  While the robot plays, the events hit its game. Targets follow the size
+  and pace of the room, or the creator sets them
+  ([ADR-0058](docs/adr/0058-what-the-room-unlocks.md)).
+- **Reactions**: confetti, fireworks, hearts and character moves
+  the host can cue, gift effects that scale with the gift, and sound effects.
+- **Music**: recorded tracks by real musicians play non-stop under the host's
+  voice, 74 of them in five styles, CC0 or CC BY 4.0 and credited on stage.
+  They follow the show (calm while waiting, louder in games), the creator
+  picks the styles and can listen first, and a track that fails is skipped
+  instead of leaving the show silent. No famous hits: those get a TikTok LIVE
+  muted ([ADR-0055](docs/adr/0055-recorded-music-that-cannot-go-silent.md)).
 - **Presets**: nine ready-made hosts, from a cozy radio voice to a Brazilian
   party MC, a gaming caster and a study buddy.
 - **Cloud broadcast** (Pro): renders the stage in headless Chromium and

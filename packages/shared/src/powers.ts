@@ -36,8 +36,8 @@ export const giftPowersSchema = z.object({
   mood: z.object({ kind: z.enum(MOODS), by, leftMs }).optional(),
   /** The host's name badge: what a viewer called it. */
   nick: z.object({ text: z.string().max(40), by, leftMs }).optional(),
-  /** A party on stage: one gifter's, or the whole room's for reaching the gift goal. */
-  party: z.object({ by, room: z.boolean(), leftMs }).optional(),
+  /** A gifter's party on stage. */
+  party: z.object({ by, leftMs }).optional(),
   /** The show carries a gifter's name instead of the segment's title. */
   title: z.object({ by, leftMs }).optional(),
   /** The host is this viewer's biggest fan. */
@@ -49,7 +49,7 @@ export const giftPowersSchema = z.object({
 });
 export type GiftPowers = z.infer<typeof giftPowersSchema>;
 
-/** A viewer's gifts add up for a while: what they're at, and the prize the sum gets at `target` diamonds (ADR-0056). */
+/** A viewer's gifts add up for a while: what they're at, and the prize the sum gets at `target` diamonds (ADR-0057). */
 export const giftSumSchema = z.object({
   name: z.string().max(40),
   diamonds: z.number().int().min(1),
@@ -59,7 +59,7 @@ export const giftSumSchema = z.object({
 });
 export type GiftSumView = z.infer<typeof giftSumSchema>;
 
-/** The king of the live (ADR-0056): whoever gave the most lately. */
+/** The king of the live (ADR-0057): whoever gave the most lately. */
 export const kingSchema = z.object({
   name: z.string().max(40),
   leftMs,

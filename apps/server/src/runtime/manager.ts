@@ -1,5 +1,6 @@
 import {
   evaluateStreamSchedule,
+  festiveAt,
   isUnlimited,
   runOfShow,
   type ChannelRuntimeSummary,
@@ -82,7 +83,11 @@ export class RuntimeManager {
     this.patchTimer = setInterval(() => this.publishPatches(), PATCH_MS);
     this.minuteTimer = setInterval(() => void this.tickMinute(), MINUTE_MS);
     this.sweepTimer = setInterval(() => {
-      for (const slot of this.slots.values()) slot.stage.sweep();
+      for (const slot of this.slots.values()) {
+        slot.stage.sweep();
+        // The day can come, or end, in the middle of a stream.
+        this.dressUp(slot);
+      }
     }, SWEEP_MS);
   }
 
@@ -170,6 +175,7 @@ export class RuntimeManager {
     if (slot) {
       slot.channel = channel;
       slot.stage.setLook(channel.persona.name, channel.persona.look);
+      this.dressUp(slot);
       const runtime = slot.runtime;
       if (runtime && isActive(runtime.getStatus().status)) {
         if (runtime.needsRestartFor(channel)) {
@@ -432,8 +438,14 @@ export class RuntimeManager {
       }),
       studio: new StudioFeed(),
     };
+    this.dressUp(slot);
     this.slots.set(channel.id, slot);
     return slot;
+  }
+
+  /** Puts the day's dress-up on the stage, or takes it off (ADR-0056). */
+  private dressUp(slot: Slot): void {
+    slot.stage.setFestive(festiveAt(slot.channel.persona, this.nowDate().getTime()));
   }
 
   private async startRow(channel: ChannelRow, _userInitiated: boolean): Promise<void> {
@@ -570,7 +582,6 @@ export function stoppedSnapshot(
     goals: [],
     roomEvent: null,
     vote: null,
-    music: null,
     dj: null,
     stats: { viewers: 0, likes: 0, diamonds: 0, follows: 0, messages: 0, uptimeSec: 0 },
     nowSaying: null,

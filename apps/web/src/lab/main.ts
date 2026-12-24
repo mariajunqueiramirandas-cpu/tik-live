@@ -1,19 +1,19 @@
 import { createEngine, startDemo, type StageEngine } from "@tik-live/engine";
-import { ARCADE_HZ, ARCADE_KINDS, GIFT_LADDER, giftHit, hitArcade, newArcade, stepArcade, type ArcadeKind, type ArcadeState, EFFECTS, EMOTIONS, type GiftPowers, MOODS, MUSIC_LIBRARY, musicTrackSchema, OUTFITS, PAINTS, SOUNDS, VOICES, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
+import { ROOM_EVENT_INFO, ROOM_EVENTS, type RoomEvent, type RoomView, ARCADE_HZ, ARCADE_KINDS, GIFT_LADDER, giftHit, hitArcade, newArcade, stepArcade, type ArcadeKind, type ArcadeState, EFFECTS, EMOTIONS, type GiftPowers, MOODS, OUTFITS, PAINTS, SOUNDS, VOICES, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
 import "../stage/stage.css";
-import { HUD, SCENES, tick } from "./samples";
+import { HUD, SCENES, tick, room } from "./samples";
 
 /**
  * Dev and test harness for the engine (not part of the production build).
  * `?clock=manual` renders deterministic frames for screenshot tests through
  * `window.__lab`; `?demo` plays the scripted show. Also:
  * `?scene=trivia|trivia-reveal|poll|...` (see samples.ts), `?fx=confetti`,
- * `?gift=galaxy`, `?emotion=shy`, `?music=lofi-night`, `?caption=0` (no
+ * `?gift=galaxy`, `?emotion=shy`, `?music=/some.mp3` (a file to play as the DJ), `?caption=0` (no
  * sample caption with scenes), `?hud` (up next and the kings), `?support`
  * (the "apoie a live" card), `?goals` (the stream's goals), `?hook` (the call
  * to people scrolling past), `?perks` (the gift showcase), `?ticker` (the
  * always-on support ticker), `?boss` (the "dono
- * da live"), `?pick` (one viewer's choice), `?challenge=likes|chat|raffle|
+ * da live"), `?natal` (dressed up for Christmas), `?pick` (one viewer's choice), `?challenge=likes|chat|raffle|
  * likes-won|likes-lost|raffle-won` (a challenge or the raffle), `?bare` (no
  * control panel). `?robot=lava` (or `?robot` for all of them in turn): the
  * robot plays (ADR-0053), with gifts thrown at it now and then.
@@ -55,7 +55,7 @@ const outfit = { kind: "cartola", by, leftMs: minutes(2) } as const;
 const voice = { kind: "robô", by, leftMs: minutes(2) } as const;
 const mood = { kind: "novela", by, leftMs: minutes(3) } as const;
 const nick = { text: "Zé da Manga", by, leftMs: minutes(6) } as const;
-const party = { by, room: false, leftMs: minutes(2) } as const;
+const party = { by, leftMs: minutes(2) } as const;
 const title = { by, leftMs: minutes(5) } as const;
 const fan = { by, leftMs: minutes(3) } as const;
 const LADDER: Record<string, { gift: string; diamonds: number; powers?: GiftPowers; king?: boolean }> = {
@@ -184,7 +184,9 @@ const lab = {
     const gift = GIFTS[name] ?? GIFTS.rose!;
     engine.apply({ t: "alert", kind: "gift", name: from, giftName: gift.giftName, count: 1, diamonds: gift.diamonds });
   },
-  music: (id: string | null) => engine.apply({ t: "music", track: id && MUSIC_LIBRARY[id] ? musicTrackSchema.parse(MUSIC_LIBRARY[id]) : null }),
+  /** Plays a file as the DJ would (null: fades it out). */
+  music: (url: string | null) =>
+    engine.apply({ t: "dj", track: url ? { id: "lab", title: "Faixa de teste", artist: "Laboratório", credit: "Laboratório (local) · CC0 1.0", url, seconds: 180 } : null }),
   sfx: (sound: Sound) => engine.apply({ t: "sfx", sound }),
   /** Shows (or with false, hides) the up-next pill and the ranking card; "gifts" shows only the gift ranking. */
   hud(on: boolean | "gifts" = true) {
@@ -194,8 +196,16 @@ const lab = {
   },
   /** Shows (or with false, hides) the "how to support the show" card. */
   support: (on = true) => engine.apply(on ? HUD.support : { t: "support", card: null }),
-  /** Shows (or with false, hides) the stream's goals. */
-  goals: (on = true) => engine.apply(on ? HUD.goals : { t: "goals", goals: [] }),
+  /** Shows (or with false, hides) what the room is unlocking. */
+  goals(on = true) {
+    engine.apply(on ? HUD.goals : { t: "goals", goals: [] });
+    engine.apply({ t: "room", room: on ? room("fill") : null });
+  },
+  events: ROOM_EVENTS,
+  /** The room's event at one of its phases; `more` changes what the sample says. */
+  room: (phase: RoomView["phase"] | null = "fill", event: RoomEvent = "tomatada", more: Partial<RoomView> = {}) => engine.apply({ t: "room", room: phase && room(phase, event, more) }),
+  /** Chat types the event's word. */
+  toss: (event: RoomEvent = "tomatada", word = 0, n = 5, by = "duda") => engine.apply({ t: "throw", event, word, n, by }),
   /** Shows (or with false, takes down) the call to people scrolling past. */
   hook: (on = true) => engine.apply({ t: "hook", text: on ? "Comenta seu nome e ganha um apelido" : null }),
   /** Shows (or with false, hides) a page of the gift ladder's menu. */
@@ -210,8 +220,8 @@ const lab = {
   },
   /** What gifts are changing, or null for nothing. */
   powers: (powers: GiftPowers | null) => engine.apply({ t: "powers", powers }),
-  /** The room's party for reaching the gift goal. */
-  roomParty: () => engine.apply({ t: "powers", powers: { party: { by: "duda, caio e +7", room: true, leftMs: 60_000 }, legends: [] } }),
+  /** The Christmas dress-up (ADR-0056), or the everyday look. */
+  natal: (on = true) => engine.apply({ t: "festive", festive: on ? "natal" : null }),
   /** Someone who gifted before comes back. */
   back: (name = "caio", big = false) => engine.apply({ t: "alert", kind: "back", name, big }),
   /** Shows (or with false, hides) the always-on support ticker; `line` starts it on that line. */
@@ -234,15 +244,17 @@ const lab = {
   raffleWinner: (name = "lu.desenha") => engine.apply({ t: "alert", kind: "raffle", name }),
   /** A viewer reaching a new fan level. */
   levelUp: (name = "duda", level = 7) => engine.apply({ t: "alert", kind: "level", name, level }),
-  /** Reaches the like goal: the bar celebrates, then the next goal comes up. */
-  reachGoal: () =>
+  /** The room gets there: the poster lands. */
+  reachGoal() {
     engine.apply({
       t: "goals",
       goals: [
-        { kind: "likes", value: 5_020, target: 10_000, level: 3 },
-        { kind: "gifts", value: 120, target: 500, level: 1 },
+        { kind: "likes", value: 3_240, target: 5_000, level: 2 },
+        { kind: "gifts", value: 12, target: 600, level: 2 },
       ],
-    }),
+    });
+    lab.room("land");
+  },
   caption(text: string) {
     engine.apply({ t: "speak", id: `lab-${Date.now()}`, text, emotion: "happy", audioUrl: null, durationMs: 2600 });
   },
@@ -271,6 +283,7 @@ const emotion = params.get("emotion");
 if (emotion && (EMOTIONS as readonly string[]).includes(emotion)) lab.emotion(emotion as Emotion);
 const music = params.get("music");
 if (music) lab.music(music);
+if (params.has("natal")) lab.natal();
 if (params.has("hud")) lab.hud();
 if (params.has("support")) lab.support();
 if (params.has("goals")) lab.goals();
@@ -292,7 +305,7 @@ if (params.has("robot")) {
 
 if (!manual && !params.has("bare")) panel();
 
-/** Buttons for a human: every emotion, effect, gift tier, scene, piece of music and sound. */
+/** Buttons for a human: every emotion, effect, gift tier, scene and sound. */
 function panel(): void {
   const root = document.createElement("div");
   root.style.cssText =
@@ -324,12 +337,11 @@ function panel(): void {
   group("Jogos", ["(none)", ...Object.keys(SCENES)], (s) => lab.scene(s === "(none)" ? null : s));
   group("O robô joga", ["(parar)", "todos", ...ARCADE_KINDS], (k) => lab.robot(k === "(parar)" ? false : k === "todos" ? null : (k as ArcadeKind)));
   group("Presente no robô", GIFT_LADDER.map((step) => `${step.gift} ${step.price}`), (k) => lab.throwGift(Number(k.split(" ").pop())));
-  group("Painéis", ["a seguir e curtidas", "apoie a live", "faixa de apoio", "metas", "bater a meta", "chamada", "esconder"], (k) => {
+  group("Painéis", ["a seguir e curtidas", "apoie a live", "faixa de apoio", "metas", "chamada", "esconder"], (k) => {
     if (k === "apoie a live") lab.support();
     else if (k === "faixa de apoio") lab.ticker();
     else if (k === "chamada") lab.hook();
     else if (k === "metas") lab.goals();
-    else if (k === "bater a meta") lab.reachGoal();
     else {
       if (k === "esconder") {
         lab.goals(false);
@@ -349,9 +361,18 @@ function panel(): void {
     else if (k === "novo topo") lab.crown();
     else lab.perkAlert();
   });
-  group("Escada de presentes", [...Object.keys(LADDER), "festa da galera", "voltou", "lenda voltou", "tirar tudo"], (k) => {
-    if (k === "festa da galera") lab.roomParty();
-    else if (k === "voltou") lab.back();
+  let current: RoomEvent = "tomatada";
+  group("Acontecimentos da galera", ROOM_EVENTS, (e) => {
+    current = e as RoomEvent;
+    lab.goals();
+    lab.room("fill", current);
+  });
+  group("E a fase dele", ["enchendo", "liberou", "no ar", "digitar", "votação"], (k) => {
+    if (k === "digitar") lab.toss(current, Math.floor(Math.random() * Math.max(1, ROOM_EVENT_INFO[current].words.length)), 4);
+    else lab.room(k === "enchendo" ? "fill" : k === "liberou" ? "land" : k === "no ar" ? "on" : "vote", current);
+  });
+  group("Escada de presentes", [...Object.keys(LADDER), "voltou", "lenda voltou", "tirar tudo"], (k) => {
+    if (k === "voltou") lab.back();
     else if (k === "lenda voltou") lab.back("rafa", true);
     else if (k === "tirar tudo") {
       lab.powers(null);
@@ -375,7 +396,6 @@ function panel(): void {
       }, 400);
     } else lab.apply({ t: "boost", boost: k === "dica" ? "hint" : k === "pontos em dobro" ? "double" : "time", by: "duda" });
   });
-  group("Música", ["(stop)", ...Object.keys(MUSIC_LIBRARY)], (m) => lab.music(m === "(stop)" ? null : m));
   group("Sons", SOUNDS, (s) => lab.sfx(s as Sound));
   group("Voz", ["speak a line", "unmute"], (k) => {
     if (k === "unmute") {

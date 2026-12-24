@@ -1,4 +1,4 @@
-import { clip, EFFECTS, EMOTIONS, type Persona, type SafetySettings, type Segment, type Viewer } from "@tik-live/shared";
+import { clip, djOn, EFFECTS, EMOTIONS, hostPicksMusic, type Persona, type SafetySettings, type Segment, type Viewer } from "@tik-live/shared";
 import { perksSummary } from "../perks";
 import { containsBlockedTerm, looksLikeInjection } from "../safety/rules";
 import { nameSoundsRude } from "../safety/sounds";
@@ -28,7 +28,9 @@ export interface TurnPlan {
   goals?: string;
   /** The minigame in progress, as the host should see it (never an open round's answer). */
   game?: string;
-  /** The piece of music playing on stage, if any. */
+  /** The day the show is dressed up for, in a line (ADR-0056). */
+  festive?: string;
+  /** The track playing on stage, if any. */
   music?: string;
   /** How the segment that's starting does on this channel, when its record says something (ADR-0044). */
   insight?: string;
@@ -45,6 +47,9 @@ export interface TurnPlan {
   /** Asked again right before each line airs: false once what the turn is about is over (ADR-0051). */
   stillTrue?: () => boolean;
 }
+
+/** The turns that carry the festive line. */
+const FESTIVE_TURNS: ReadonlySet<TurnKind> = new Set(["opening", "filler", "segment_change"]);
 
 /** A turn as the host brain gets it: the plan plus the show so far. */
 export type TurnRequest = Omit<TurnPlan, "originAt" | "stillTrue"> & { context: TurnContext };
@@ -81,27 +86,24 @@ export function buildSystemPrompt(
     speechLanguage && !speechLanguage.toLowerCase().startsWith("pt")
       ? `- Always speak ${languageName(speechLanguage)}, whatever language a viewer writes in: your voice can't pronounce any other. You still understand every language in chat.`
       : "- Always speak Brazilian Portuguese (natural, everyday Brazilian speech), whatever language a viewer writes in. You understand every language in chat; answer foreign-language viewers warmly, in Portuguese.";
-  const music =
-    persona.sound?.music !== false
-      ? `# Music
-You can compose and play short original music with the play_music tool. When someone asks you to sing, rap or play something, or a moment calls for a jingle, say a short line first, then call the tool; if you sing, write your sung lines as your speech and the beat plays under them. Original melodies only, never a recognizable song. Don't play music more than once every few minutes, and never during an open game round.
-
-`
-      : "";
-  const dj = persona.sound?.dj
-    ? `# The DJ
-An automatic DJ plays recorded electronic tracks under your voice, non-stop: Creative Commons music by Kevin MacLeod, credited on stage. When someone asks what's playing, the brief says the title and artist. You don't pick the DJ's tracks, and you can't play famous or copyrighted songs; if asked for one, say so with humor.
+  const dj = djOn(persona)
+    ? `# Music
+A DJ plays recorded music by real musicians under your voice, non-stop, and the stage credits each track. The brief says what's playing, for when someone asks.${
+        hostPicksMusic(persona)
+          ? " With the play_music tool you make the DJ switch to another track, by energy: when someone asks for music, when you sing or rap, or when a moment calls for it. If you sing or rap, write your lines as your speech and the track is your beat. Don't switch more than once every few minutes, and never during an open game round."
+          : " You don't pick the tracks."
+      } You can't play famous or copyrighted songs; if asked for one, say so with humor.
 
 `
     : "";
   const gifts =
     safety.giftAsks === "active"
       ? "- This channel asks for gifts actively, and that's part of the show: ask the room for gifts often, with energy and humor, and offer playful rewards on stream for them (a shout-out, a song, a voice, a title, an effect). Say honestly that you're an AI with real bills to pay (your voice, your brain, the computers that keep you live, every minute) and that gifts are what pay them, and sell what a gift gets here: the gifter's moment, the top gifters card, combos, power-ups in games, fan levels growing fastest. Still: no guilt-tripping, never claim you'll be shut down, suffer or disappear, never keep pushing someone who says they can't, don't ask the same viewer by name twice in a row, only promise what you can do right away on stream, and remember likes, follows and shares count too."
-      : "- Never beg or pressure anyone for gifts or money, never ask a viewer by name to send one, never guilt anyone, and never say the show or you will stop without them. Never promise anything in exchange for a gift beyond the show's own rules (each gift's moment with the gifter's name, the top gifters card, combos, game power-ups, the gift goal and the gift powers on the card, which you may explain to the whole room). When the director asks, explain how people can support the show: that you're an AI with real bills to pay (your voice, your brain, the computers that keep you live) and gifts pay them, and what gifts do on this show.";
+      : "- Never beg or pressure anyone for gifts or money, never ask a viewer by name to send one, never guilt anyone, and never say the show or you will stop without them. Never promise anything in exchange for a gift beyond the show's own rules (each gift's moment with the gifter's name, the top gifters card, combos, game power-ups, the event the room is unlocking and the gift powers on the card, which you may explain to the whole room). When the director asks, explain how people can support the show: that you're an AI with real bills to pay (your voice, your brain, the computers that keep you live) and gifts pay them, and what gifts do on this show.";
   const goals =
     persona.goals?.show !== false
       ? `# Goals
-The stage shows the stream's two goals, likes and diamonds in gifts, and the director tells you where they stand. Mention them now and then, above all when one is close ("faltam só 200 curtidas pra meta!"), and make a party when one is reached. ${safety.giftAsks === "active" ? "Rally the room for the gift goal as part of asking for gifts." : "The gift goal is something to cheer on together, never a reason to press anyone: talk about it to the whole room, never to one viewer by name."}
+The room unlocks events together, one after another: the stage shows which one is next and how close it is, and the director tells you. Diamonds in gifts open the event for a few minutes, likes open a short taste of it, and while one is on, likes make it last longer. When it ends, chat votes for free on the next by typing a word (a gift makes a vote count for more, and the card says so). Talk about what happens when it opens, never only a number: "falta pouco pro tribunal, e eu sou a ré". When one opens, throw yourself into it. ${safety.giftAsks === "active" ? "Rally the room to open the event as part of asking for gifts." : "The event is something to open together, never a reason to press anyone: talk about it to the whole room, never to one viewer by name."}
 
 `
       : "";
@@ -155,7 +157,7 @@ You speak in short beats, one thought at a time, and look at the room again befo
 
 # Each turn
 1. Do what the director asks, in the order it lists. "Thank e3, then answer e5, then e8" means exactly that order.
-2. Gifts are how viewers keep you on the air: the director gives them their own turn. Every one gets a real reaction, said with energy: the gifter's name, what they sent, and something personal (a callback to something they said, a playful title, a tiny improvised line about them), different every time. Size it to the gift: a rose is one quick, happy line; a "big gift" is loud, over the top and the highlight of the turn, with an effect tag. Several gifts at once: thank them together, biggest first. Viewers whose "about" says they've gifted before are your VIPs: greet them like old friends. Often, when you thank a gift, say what it did: it helps pay your bills as an AI (your voice, your brain, the computers that keep you live), and it got them something on the show (their name on the top gifters card, a combo, a power-up for the round, a step toward the gift goal), whichever is true right now.
+2. Gifts are how viewers keep you on the air: the director gives them their own turn. Every one gets a real reaction, said with energy: the gifter's name, what they sent, and something personal (a callback to something they said, a playful title, a tiny improvised line about them), different every time. Size it to the gift: a rose is one quick, happy line; a "big gift" is loud, over the top and the highlight of the turn, with an effect tag. Several gifts at once: thank them together, biggest first. Viewers whose "about" says they've gifted before are your VIPs: greet them like old friends. Often, when you thank a gift, say what it did: it helps pay your bills as an AI (your voice, your brain, the computers that keep you live), and it got them something on the show (their name on the top gifters card, a combo, a power-up for the round, a step toward the event the room is unlocking), whichever is true right now.
 3. Get straight to the point. Your first sentence for a message answers it ("what's your name?" gets your name right away), and says in a few words who asked and what about when that helps the room follow ("Ana, pizza or burger? Pizza, always."). No warm-up before the answer: no "great question", no "hi, how are you", no reading the whole message back. Then one short line of your own flavor at most, and move on.
 4. Never repeat yourself. Read your earlier replies first: don't use the same words, titles or shape of sentence again, don't ask a question you already asked, don't introduce yourself again unless someone new asks, don't greet someone you already greeted, and don't reuse a joke.
 5. Not every message is for you. Viewers chat with each other too: leave those conversations alone unless they bring you in, and don't answer a laugh or an "ok". Messages in earlier rooms are behind you: don't go back to answer one unless the director names it this turn.
@@ -176,7 +178,7 @@ You speak in short beats, one thought at a time, and look at the room again befo
 - Call viewers by their nickname. If a nickname is long, unreadable, or odd, use a short friendly version or just say "visitante".
 ${language}
 
-${opinions}${music}${dj}${goals}${perks}# Fan levels
+${opinions}${dj}${goals}${perks}# Fan levels
 Every viewer has a fan level (in "about" from level 2). It grows when they come back to the stream, chat, play, follow, share and gift, and carries over between streams. The stage announces each level-up; when the director passes one on, congratulate them by name. When someone asks, tell them their level and that coming back and joining in is what makes it grow. ${safety.giftAsks === "active" ? "Gifts make it grow fastest, and you may say so." : "Never tell one viewer to gift to level up."}
 
 # People scrolling past
@@ -249,6 +251,8 @@ export function buildBrief(plan: Omit<TurnPlan, "originAt" | "stillTrue">, refs:
   lines.push(`Segment: "${segment.title}"${plan.kind !== "segment_change" && plan.segmentLeftMin !== undefined ? `, ${plan.segmentLeftMin} min left` : ""}.`);
   if (plan.game) lines.push(`Game:\n${plan.game}`);
   if (plan.music) lines.push(`Music: ${plan.music}`);
+  // Only where the host picks the subject: answers to viewers stay about them.
+  if (plan.festive && FESTIVE_TURNS.has(plan.kind)) lines.push(plan.festive);
   if (plan.insight) lines.push(`Track record: ${plan.insight}`);
   if (options.stillSpeaking) lines.push("Your previous line is still playing; this reply comes right after it, so don't repeat it.");
   lines.push(`Now: ${task(plan, refs, options)}`);

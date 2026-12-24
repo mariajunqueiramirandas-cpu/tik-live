@@ -1,9 +1,9 @@
-import { DISCLOSURE, type GiftPowers, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
+import { DISCLOSURE, ROOM_EVENT_INFO, type RoomView, type DjSound, type GiftPowers, type Effect, type Emotion, type Look, type StageServerPayload } from "@tik-live/shared";
 import { QualityGovernor } from "./anim/governor";
 import { createRandom } from "./anim/random";
 import { Spring, SpringVector, SPRINGS } from "./anim/spring";
 import { AudioEngine, type PlaybackHandle } from "./audio/audio";
-import type { MusicPlayer } from "./audio/music";
+import type { EffectsPlayer } from "./audio/effects";
 import type { DjDeck } from "./audio/dj";
 import { FrameCapture, type CaptureOptions, type CaptureStats } from "./capture";
 import { hexToRgb, wallPaint } from "./color";
@@ -13,8 +13,10 @@ import { Gl, ShaderError, type Program, type QuadGeometry, type RenderTarget } f
 import { FULLSCREEN_VERTEX, RECT_VERTEX, SPRITE_FRAGMENT, SPRITE_SINGLE_FRAGMENT, YUV_CHROMA_FRAGMENT, YUV_LUMA_FRAGMENT } from "./gl/shaders";
 import { AtmosphereLayer, STAGE_HEIGHT, STAGE_WIDTH } from "./stage/atmosphere";
 import { CharacterLayer } from "./stage/character";
-import type { FxLayer, NowPlayingSource } from "./stage/fx";
+import type { FestiveLayer } from "./stage/festive";
+import type { FxLayer } from "./stage/fx";
 import type { PowersLayer } from "./stage/powers";
+import type { RoomLayer } from "./stage/room";
 import { Frame, type Layer, type StageContext } from "./stage/layer";
 import { TextLayer } from "./stage/text";
 import { fat, slim } from "./text/kit";
@@ -35,6 +37,8 @@ export interface Telemetry {
   quality: number;
   renderer: string | null;
   error: string | null;
+  /** What this stage hears of the DJ's track (ADR-0055); null without one, or muted. */
+  dj: { id: string; sound: DjSound } | null;
 }
 
 export interface EngineOptions {
@@ -278,11 +282,22 @@ export class Engine implements StageEngine {
   private game: GameLayer | null = null;
   /** What gifts are changing (ADR-0054): the clothes, the badge, the party; and until when the wall's paint and the voice are theirs. */
   private powers: PowersLayer | null = null;
+  /** What gifts and the room's event each change; a gift's goes first (ADR-0058). */
+  private gifts: GiftPowers | null = null;
+  private giftsAt = 0;
+  private room: RoomView | null = null;
+  private roomUntil = -1;
+  private roomLayer: RoomLayer | null = null;
   private wallInk: string | null = null;
-  private wallUntil = -1;
-  private voiceUntil = -1;
+  /** When the next of these ends. */
+  private powersUntil = Infinity;
   /** When the server last said hello: what comes right after it was already on. */
   private helloAt = -Infinity;
+  /** The Christmas dress-up (ADR-0056). Loads the first time it's on. */
+  private festive: FestiveLayer | null = null;
+  private festiveOn = false;
+  /** Until when a gift dresses the host: its outfit goes over the festive one. */
+  private outfitUntil = -1;
   /** The robot's games (ADR-0053). Loads the first time one comes up; a chat minigame goes over it. */
   private arcade: ArcadeLayer | null = null;
   private arcadeOn = false;
@@ -293,9 +308,9 @@ export class Engine implements StageEngine {
   private layers: Layer[] = [];
   private extras: Promise<void> | null = null;
   private waiting: Array<() => void> = [];
-  /** Music and sound effects (ADR-0024); ducks itself under the voice. Loads with the extras. */
-  private music: MusicPlayer | null = null;
-  /** The automatic DJ (ADR-0045); steps aside while a piece of music plays. Loads with the extras. */
+  /** Sound effects; they duck under the voice. Load with the extras. */
+  private effects: EffectsPlayer | null = null;
+  /** The show's music (ADR-0055). Loads with the extras. */
   private dj: DjDeck | null = null;
 
   private look: Look = DEFAULT_LOOK;
@@ -395,9 +410,8 @@ export class Engine implements StageEngine {
 
   /** Applies a protocol message from the server (or the demo driver). */
   apply(message: StageServerPayload): void {
-    // `music` and `sfx` go to the music player.
-    if (message.t === "music" || message.t === "sfx") {
-      this.whenLoaded(() => this.music?.handle(message));
+    if (message.t === "sfx") {
+      this.whenLoaded(() => this.effects?.handle(message));
       return;
     }
     if (message.t === "dj") {
@@ -469,6 +483,11 @@ export class Engine implements StageEngine {
       case "powers":
         this.setPowers(message.powers);
         break;
+      case "festive":
+        this.festiveOn = message.festive !== null;
+        if (this.festive) this.festive.set(this.festiveOn);
+        else if (this.festiveOn) void this.loadFestive();
+        break;
       case "boss":
         this.text.card.setKing(message.boss, this.time, this.scale);
         break;
@@ -476,8 +495,16 @@ export class Engine implements StageEngine {
         this.text.challenge.set(message.challenge, this.time, this.scale);
         break;
       case "goals":
-        this.text.goals.set(message.goals, this.time, this.scale);
+        this.text.room.setGoals(message.goals, this.time, this.scale);
         break;
+      case "room":
+        this.setRoom(message.room);
+        break;
+      case "throw": {
+        const { event, word, n, by } = message;
+        this.whenLoaded(() => this.roomLayer?.throw(event, word, n, by ?? "", this.time, this.scale));
+        break;
+      }
       case "hook":
         this.text.hook.set(message.text, this.time, this.scale);
         break;
@@ -526,6 +553,27 @@ export class Engine implements StageEngine {
     if (this.fx) this.fx.stickers.beside = this.arcadeOn && !this.gameOn;
   }
 
+  private festiveLoad: Promise<void> | null = null;
+
+  private loadFestive(): Promise<void> {
+    this.festiveLoad ??= import("./stage/festive").then(
+      ({ FestiveLayer }) => {
+        if (this.destroyed) return;
+        const festive = new FestiveLayer(this.ctx, this.random);
+        festive.repaint(this.scale);
+        festive.wear(this.outfitUntil);
+        festive.set(this.festiveOn);
+        this.festive = festive;
+        this.stack();
+      },
+      (err: unknown) => {
+        this.error ??= `festive: ${String(err)}`.slice(0, 480);
+        this.events.emit("telemetry", this.telemetry());
+      },
+    );
+    return this.festiveLoad;
+  }
+
   private arcadeLoad: Promise<ArcadeLayer | null> | null = null;
 
   private loadArcade(): Promise<ArcadeLayer | null> {
@@ -533,7 +581,7 @@ export class Engine implements StageEngine {
       ([{ ArcadeLayer }]) => {
         if (this.destroyed) return null;
         this.arcade = new ArcadeLayer(this.ctx, {
-          sound: (sound) => this.music?.handle({ t: "sfx", sound }),
+          sound: (sound) => this.effects?.handle({ t: "sfx", sound }),
           // What it's saying has its own face: the game only shows on it in between.
           feel: (emotion, seconds) => {
             if (!this.speaker.current) this.character.setEmotion(emotion, this.time, seconds);
@@ -569,28 +617,53 @@ export class Engine implements StageEngine {
 
   /** What gifts are changing on the show (ADR-0054), whole each time. */
   private setPowers(powers: GiftPowers | null): void {
-    const { paint, voice } = powers ?? {};
-    this.wallInk = paint ? PAINT_INKS[paint.kind] : null;
-    this.wallUntil = paint ? this.time + paint.leftMs / 1000 : -1;
-    this.paintWall();
-    this.audio.setVoiceEffect(voice?.kind ?? null);
-    this.voiceUntil = voice ? this.time + voice.leftMs / 1000 : -1;
+    this.gifts = powers;
+    this.giftsAt = this.time;
     this.text.setPowers(powers, this.time, this.scale);
-    // Right after connecting the stage is told what's already on: that's not news.
-    const fresh = this.time - this.helloAt > 1;
-    this.whenLoaded(() => this.powers?.set(powers, this.time, this.scale, fresh));
+    this.dress();
   }
 
-  /** The server says when something ends; if it goes quiet, the paint and the voice still end on time. */
+  /** What the room is unlocking, or what it unlocked (ADR-0058). */
+  private setRoom(room: RoomView | null): void {
+    this.room = room;
+    this.roomUntil = room?.phase === "on" ? this.time + room.leftMs / 1000 : -1;
+    // Right after connecting the stage is told what's already on: that's not news.
+    this.text.setRoom(room, this.time, this.scale, this.time - this.helloAt > 1);
+    this.whenLoaded(() => this.roomLayer?.set(room, this.time));
+    this.dress();
+  }
+
+  /** The wall, the clothes, the voice and the party: what a gift bought, and where it bought nothing, the room's event. */
+  private dress(): void {
+    const now = this.time;
+    const { gifts } = this;
+    const gone = (now - this.giftsAt) * 1000;
+    const still = <T extends { leftMs: number }>(power: T | undefined): T | undefined => (power && power.leftMs > gone ? { ...power, leftMs: power.leftMs - gone } : undefined);
+    const event = this.room && now < this.roomUntil ? ROOM_EVENT_INFO[this.room.event] : null;
+    const leftMs = (this.roomUntil - now) * 1000;
+    const paint = still(gifts?.paint);
+    const voice = still(gifts?.voice);
+    const outfit = still(gifts?.outfit) ?? (event?.outfit ? { by: "", kind: event.outfit, leftMs } : undefined);
+    const party = still(gifts?.party) ?? (event?.party ? { by: "", leftMs } : undefined);
+    this.wallInk = paint ? PAINT_INKS[paint.kind] : event?.paint ? PAINT_INKS[event.paint] : null;
+    this.paintWall();
+    this.audio.setVoiceEffect(voice?.kind ?? event?.voice ?? null);
+    this.outfitUntil = outfit ? now + outfit.leftMs / 1000 : -1;
+    this.festive?.wear(this.outfitUntil);
+    const ends = [paint, voice, outfit, party].map((power) => (power ? now + power.leftMs / 1000 : Infinity));
+    this.powersUntil = Math.min(...ends, event ? this.roomUntil : Infinity);
+    const nick = still(gifts?.nick);
+    const title = still(gifts?.title);
+    const worn: GiftPowers = { legends: gifts?.legends ?? [], ...(nick ? { nick } : {}), ...(title ? { title } : {}), ...(outfit ? { outfit } : {}), ...(party ? { party } : {}) };
+    const fresh = now - this.helloAt > 1;
+    this.whenLoaded(() => this.powers?.set(worn, this.time, this.scale, fresh));
+  }
+
+  /** The server says when something ends; if it goes quiet, everything still ends on time. */
   private endPowers(): void {
-    if (this.wallInk && this.time >= this.wallUntil) {
-      this.wallInk = null;
-      this.paintWall();
-    }
-    if (this.voiceUntil >= 0 && this.time >= this.voiceUntil) {
-      this.voiceUntil = -1;
-      this.audio.setVoiceEffect(null);
-    }
+    if (this.time < this.powersUntil) return;
+    if (this.roomUntil >= 0 && this.time >= this.roomUntil) this.roomUntil = -1;
+    this.dress();
   }
 
   /** The current look (for editors that need to diff). */
@@ -610,21 +683,17 @@ export class Engine implements StageEngine {
 
   /** Resolves once effects and game scenes are loaded (tests render after it). */
   ready(): Promise<void> {
-    this.extras ??= Promise.all([import("./stage/fx"), import("./game/scene"), import("./audio/music"), import("./audio/dj"), import("./stage/powers")]).then(
-      ([fx, game, music, dj, powers]) => {
+    this.extras ??= Promise.all([import("./stage/fx"), import("./game/scene"), import("./audio/effects"), import("./audio/dj"), import("./stage/powers"), import("./stage/room")]).then(
+      ([fx, game, effects, dj, powers, room]) => {
         if (this.destroyed) return;
-        const player = new music.MusicPlayer(this.audio);
-        const deck = new dj.DjDeck(this.audio, { musicPlaying: () => player.nowPlaying() !== null });
-        this.music = player;
+        this.effects = new effects.EffectsPlayer(this.audio);
+        const deck = new dj.DjDeck(this.audio, { onSound: () => this.events.emit("telemetry", this.telemetry()) });
         this.dj = deck;
-        // The chip shows the host's piece when one plays, otherwise the DJ's track.
-        const nowPlaying: NowPlayingSource = {
-          nowPlaying: () => player.nowPlaying() ?? deck.nowPlaying(),
-          bands: (out) => (player.nowPlaying() ? player.bands(out) : deck.bands(out)),
-        };
-        this.fx = new fx.FxLayer(this.ctx, this.character, nowPlaying, this.random);
+        this.fx = new fx.FxLayer(this.ctx, this.character, deck, this.random);
         this.game = new game.GameLayer(this.ctx);
         this.powers = new powers.PowersLayer(this.ctx, this.character, this.fx);
+        this.roomLayer = new room.RoomLayer(this.ctx, this.character, this.fx, this.random);
+        this.text.onPoster = () => this.fx?.boom(this.time);
         this.stack();
         this.fx.repaint(this.scale);
         const waiting = this.waiting;
@@ -682,6 +751,7 @@ export class Engine implements StageEngine {
       quality: this.governor.level,
       renderer: this.renderer,
       error: this.error,
+      dj: this.dj?.sound() ?? null,
     };
   }
 
@@ -717,7 +787,7 @@ export class Engine implements StageEngine {
     this.stop();
     for (const off of this.observers) off();
     this.speaker.stop();
-    this.music?.destroy();
+    this.effects?.destroy();
     this.dj?.destroy();
     this.audio.destroy();
     this.events.clear();
@@ -726,17 +796,23 @@ export class Engine implements StageEngine {
   // ---- layers -----------------------------------------------------------------
 
   private stack(): void {
-    const { atmosphere, character, text, fx, game, arcade } = this;
+    const { atmosphere, character, text, fx, game, arcade, festive } = this;
     this.updates = [character];
+    if (festive) this.updates.push(festive);
     if (fx) this.updates.push(fx.behind, fx.ahead);
     if (this.powers) this.updates.push(this.powers);
+    if (this.roomLayer) this.updates.push(this.roomLayer);
     if (arcade) this.updates.push(arcade);
     if (game) this.updates.push(game);
     this.updates.push(atmosphere, text);
     this.layers = [atmosphere];
+    // On the wall, behind everything that has something to say.
+    if (festive) this.layers.push(festive);
     if (fx) this.layers.push(fx.behind);
     this.layers.push(character);
+    if (festive) this.layers.push(festive.hat);
     if (this.powers) this.layers.push(this.powers);
+    if (this.roomLayer) this.layers.push(this.roomLayer);
     if (arcade) this.layers.push(arcade);
     if (game) this.layers.push(game);
     if (fx) this.layers.push(fx.ahead);
@@ -1049,7 +1125,7 @@ class FallbackEngine implements StageEngine {
   }
 
   telemetry(): Telemetry {
-    return { fps: 0, frameP95: 0, quality: 0, renderer: null, error: "webgl2-unavailable" };
+    return { fps: 0, frameP95: 0, quality: 0, renderer: null, error: "webgl2-unavailable", dj: null };
   }
 
   get failed(): string {

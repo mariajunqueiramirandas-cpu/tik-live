@@ -196,6 +196,21 @@ describe("gift powers", () => {
     expect(games.status()?.source).toBe("pick");
   });
 
+  it("gives the picker their game before the event the same gift opened (ADR-0058)", async () => {
+    const { director, games, step } = setup({ persona: { goals: { show: true, gifts: 30 } } });
+    await step();
+    director.handleEvent(gift("ana", "Rosquinha", 30));
+    expect(director.roomView()).toMatchObject({ phase: "fill" });
+    await step(2_000);
+    expect(director.roomView()).toMatchObject({ phase: "fill", waiting: true });
+    director.handleEvent(chat("ana", "1"));
+    for (let i = 0; i < 8 && !games.isActive(); i++) await step(2_000);
+    expect(games.status()?.source).toBe("pick");
+    games.stop();
+    for (let i = 0; i < 4; i++) await step(1_000);
+    expect(director.roomView()).toMatchObject({ phase: "land" });
+  });
+
   it("draws for a picker who doesn't choose in time", async () => {
     const { director, games, step } = setup();
     await step();
@@ -207,7 +222,7 @@ describe("gift powers", () => {
   });
 
   it("crowns the king on stage, answers them first, and tells the host", async () => {
-    const { director, got, host, triage, step } = setup();
+    const { director, got, host, triage, step } = setup({ persona: { goals: { show: false } } });
     await step();
     director.handleEvent(gift("ana", "Leão", 300));
     expect(got.boss.at(-1)).toMatchObject({ name: "ana", leftMs: REIGN_MS, beat: 301 });

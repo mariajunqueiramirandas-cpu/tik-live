@@ -183,7 +183,7 @@ export class ArcadeSession {
     return this.hit(giftHit(diamonds, count, by), false);
   }
 
-  /** The room's event hits the game (ADR-0056). False when there's no run to hit: whoever asks tries again. */
+  /** The room's event hits the game (ADR-0058). False when there's no run to hit: whoever asks tries again. */
   roomHit(side: Side, tier: Tier): boolean {
     if (!this.state || this.covered) return false;
     return this.hit({ side, tier, power: 1, by: "a sala" }, true) !== undefined;

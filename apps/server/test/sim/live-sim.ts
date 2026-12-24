@@ -90,7 +90,7 @@ export interface SimResult {
   /** Messages viewers sent, and the share the host answered out loud. */
   messages: number;
   answeredPct: number;
-  /** The same, only for people who gave nothing in the ten minutes before, and only for those who did (ADR-0056). */
+  /** The same, only for people who gave nothing in the ten minutes before, and only for those who did (ADR-0057). */
   answeredFreePct: number;
   answeredPatronPct: number;
   /** Age of a message when the line answering it starts, in seconds. */
@@ -253,6 +253,9 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
   /** Which sentence of its turn a line is: lines can be dropped, so counting what aired isn't enough. */
   const indexOf = new Map<string, number>();
 
+  const events = { full: 0, taste: 0, waits: [] as number[] };
+  let roomPhase = "";
+  let fillSince = 0;
   let unlocked = 0;
   const bought: Record<string, number> = {};
   const shown: Record<string, number> = {};
@@ -267,9 +270,17 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     powers: (powers) => {
       up = TIMED.flatMap((key) => {
         const held = powers?.[key];
-        // The room's own party isn't anybody's purchase.
-        return held && !("room" in held && held.room) ? [{ key, until: t + held.leftMs }] : [];
+        return held ? [{ key, until: t + held.leftMs }] : [];
       });
+    },
+    room: (room) => {
+      const phase = room?.phase ?? "";
+      if (phase === "land" && roomPhase !== "land") {
+        events[room?.taste ? "taste" : "full"] += 1;
+        events.waits.push(t - fillSince);
+      }
+      if (phase === "fill" && roomPhase !== "fill") fillSince = t;
+      roomPhase = phase;
     },
     alert: () => {},
     segment: () => {},
@@ -424,6 +435,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     announcedLate,
     talkingPct: pct(talked, totalMs),
     talkPct: Object.fromEntries(Object.entries(airtime).sort(([, a], [, b]) => b - a).map(([kind, ms]) => [kind, pct(ms, talked)])),
+    /** What the room unlocked (ADR-0058), and the minutes between an event and the next. */
+    events: { fullPerHour: perHour(events.full), tastesPerHour: perHour(events.taste), minutesBetween: quantile(events.waits.map((ms) => ms / 60), 0.5) },
     rewards: {
       unlockedPerHour: perHour(unlocked),
       deliveredPct: Object.fromEntries(Object.entries(bought).map(([key, ms]) => [key, pct(shown[key] ?? 0, ms)])),
@@ -478,6 +491,7 @@ if (import.meta.main) {
         console.log(`  thanked ${result.thankedPct}% of ${result.gifts} gifts after ${result.thanksAge.p50} s (p90 ${result.thanksAge.p90} s)`);
         console.log(`  lines air ${result.lineAge.p50} s after they were decided (p90 ${result.lineAge.p90} s); ${result.announcedLate} of ${result.announced} announcements were already over`);
         console.log(`  talking ${result.talkingPct}% of the time: ${Object.entries(result.talkPct).map(([kind, share]) => `${kind} ${share}%`).join(", ")}`);
+        console.log(`  the room unlocked ${result.events.fullPerHour} events and ${result.events.tastesPerHour} tastes an hour, ${result.events.minutesBetween} min after the last (median)`);
         const { rewards } = result;
         console.log(`  rewards: ${rewards.unlockedPerHour} an hour, a change on stage ${rewards.onStagePct}% of the time, ${rewards.atOnce.p50} at once (p90 ${rewards.atOnce.p90}); of the time bought, shown: ${Object.entries(rewards.deliveredPct).map(([key, share]) => `${key} ${share}%`).join(", ")}`);
         console.log(`  an hour: ${perHour.turns} turns, ${perHour.linesAired} of ${perHour.linesWritten} lines aired, US$ ${perHour.costUsd} (host ${perHour.hostUsd}, voice ${perHour.voiceUsd}, moderation ${perHour.moderationUsd}, chronicler ${perHour.chroniclerUsd}), tokens ${perHour.tokensIn} in, ${perHour.tokensCached} cached, ${perHour.tokensOut} out`);

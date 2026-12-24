@@ -24,7 +24,6 @@ export class PowersLayer implements Layer {
   private nick = "";
   private nickUntil = -1;
   private partyUntil = -1;
-  private paidParty = false;
   private nextConfetti = 0;
   private nextDance = 0;
   private step = 0;
@@ -63,16 +62,16 @@ export class PowersLayer implements Layer {
     }
     this.nickUntil = nick ? now + nick.leftMs / 1000 : -1;
 
-    const seen = { party: party ? `${party.by}/${party.room}` : "", title: title?.by ?? "", legend: powers?.legends[0] ?? "" };
+    // The room's own party (ADR-0058) has nobody to announce: its poster did.
+    const seen = { party: party?.by ?? "", title: title?.by ?? "", legend: powers?.legends[0] ?? "" };
     if (party && seen.party !== this.seen.party) {
       this.nextConfetti = now;
       this.nextDance = now + 0.6;
-      if (fresh) this.fx.announce(party.room ? "BAILE DA GALERA" : party.by, party.room ? `valeu, ${party.by}!` : "abriu o baile!", now);
+      if (fresh) this.fx.announce(party.by, "abriu o baile!", now);
     } else if (title && seen.title !== this.seen.title && fresh) this.fx.announce(title.by, "tomou conta da live!", now);
     if (seen.legend && seen.legend !== this.seen.legend && fresh) this.fx.announce(seen.legend, "virou lenda da live!", now);
     this.seen = seen;
     this.partyUntil = party ? now + party.leftMs / 1000 : -1;
-    this.paidParty = party ? !party.room : this.paidParty;
   }
 
   update(dt: number, f: Frame): void {
@@ -107,7 +106,7 @@ export class PowersLayer implements Layer {
       f.party = Math.max(f.party, level);
       f.ledRun = Math.max(f.ledRun, 9);
       f.ledLevel = Math.max(f.ledLevel, 0.5 + 0.5 * level);
-      if (this.paidParty) f.gold = Math.max(f.gold, level * 0.85);
+      f.gold = Math.max(f.gold, level * 0.85);
       const wheel = hueRgb(t * 0.35, this.tint);
       for (let i = 0; i < 3; i++) f.led[i] = (f.led[i] as number) + ((wheel[i] as number) - (f.led[i] as number)) * level;
       // The cones keep a beat of their own when no music does.
@@ -117,7 +116,7 @@ export class PowersLayer implements Layer {
     if (!on || f.game > 0.5) return;
     if (t >= this.nextConfetti) {
       this.nextConfetti = t + CONFETTI_EVERY_S;
-      this.fx.play("confetti", this.paidParty ? 1.2 : 0.8, t);
+      this.fx.play("confetti", 1.2, t);
     }
     if (t >= this.nextDance) {
       this.nextDance = t + DANCE_EVERY_S;

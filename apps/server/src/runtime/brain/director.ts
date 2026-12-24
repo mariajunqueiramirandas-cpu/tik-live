@@ -4,6 +4,7 @@ import {
   clip,
   GAME_KINDS,
   GAME_LABELS,
+  hostPicksMusic,
   isAutoSegment,
   LEADER_BOARDS,
   LEADERS_MAX,
@@ -29,6 +30,8 @@ import {
   type LiveEvent,
   type Persona,
   RETIRED_GAME_KINDS,
+  festiveAt,
+  festiveNote,
   giftSound,
   type PerksCard,
   runOfShow,
@@ -98,11 +101,11 @@ export interface StageNotifier {
   leaders?(board: LeaderBoard, rows: LeaderRow[], windowMin: number): void;
   /** The "how to support the show" card, or null to put the rankings back (ADR-0032). */
   support?(card: SupportCard | null): void;
-  /** How full the room's bars are; an empty list hides them (ADR-0056). */
+  /** How full the room's bars are; an empty list hides them (ADR-0058). */
   goals?(goals: GoalView[]): void;
-  /** What they unlock and where that stands, or null when goals are off (ADR-0056). */
+  /** What they unlock and where that stands, or null when goals are off (ADR-0058). */
   room?(room: RoomView | null): void;
-  /** Things of the event on stage fly at the host: chat typed its word (ADR-0056). */
+  /** Things of the event on stage fly at the host: chat typed its word (ADR-0058). */
   toss?(event: RoomEvent, word: number, n: number, by?: string): void;
   /** A viewer just reached a new fan level (ADR-0037). */
   fanLevel?(name: string, level: number): void;
@@ -113,7 +116,7 @@ export interface StageNotifier {
   /** The always-on support ticker, or null to take it down (ADR-0041). */
   ticker?(ticker: Ticker | null): void;
   /** The king of the live and how long their reign has left, or null when it ends (ADR-0039). */
-  /** What the last gifter's gifts add up to and what that gets next, or null when no sum is running (ADR-0056). */
+  /** What the last gifter's gifts add up to and what that gets next, or null when no sum is running (ADR-0057). */
   sum?(sum: GiftSumView | null): void;
   boss?(boss: KingView | null): void;
   /** An alert: a viewer just took first place among the gifters (ADR-0039). */
@@ -330,7 +333,7 @@ const PICK_ROUNDS = 3;
 /** A picked game waits this long after the last one ends. */
 const PICK_BREAK_MS = 8_000;
 const PICK_TITLE = "Escolha do próximo jogo";
-/** What chat throws goes to the stage together, this often (ADR-0056); a mark on the way to a goal throws this many at once. */
+/** What chat throws goes to the stage together, this often (ADR-0058); a mark on the way to a goal throws this many at once. */
 const TOSS_EVERY_MS = 250;
 const TOSS_MAX = 12;
 const MARK_TOSS = 6;
@@ -361,13 +364,13 @@ const CHALLENGE_RETRY_MS = 20_000;
 const CHALLENGE_MIN_VIEWERS = 2;
 const CHALLENGE_MS: Record<(typeof CHALLENGES)[number], number> = { likes: 45_000, raffle: 25_000, chat: 30_000 };
 const CHALLENGE_SEND_MS = 250;
-const RUSH_WORDS = ["BORA", "LIVE", "SALVE", "TOP", "AMO"];
-const RAFFLE_WORD = "EU";
+export const RUSH_WORDS = ["BORA", "LIVE", "SALVE", "TOP", "AMO"];
+export const RAFFLE_WORD = "EU";
 /** How many likes a minute the room has been sending, over this long. */
 const LIKE_RATE_MS = 3 * 60_000;
 /** What the room gets for beating a challenge: the host does one of these right away. */
 const CHALLENGE_PRIZES: ReadonlyArray<{ prize: string; needsMusic?: boolean }> = [
-  { prize: "play a short victory song with play_music and sing one short line over it", needsMusic: true },
+  { prize: "put on a hype track with play_music and sing one short victory line over it", needsMusic: true },
   { prize: "give the room a spicy hot take on something everyone argues about, and defend it" },
   { prize: "replay the moment like an over-the-top football narrator" },
   { prize: "rate the room from 0 to 10 with a funny reason" },
@@ -547,7 +550,7 @@ export class Director {
   private viewers = 0;
   private peakViewers = 0;
   private pendingMilestone: number | undefined;
-  /** What the room unlocks together (ADR-0056): in the show, and against or for the robot while it plays. */
+  /** What the room unlocks together (ADR-0058): in the show, and against or for the robot while it plays. */
   private readonly showRoom: RoomGoals;
   private readonly robotRoom: RoomGoals;
   private roomKey = "";
@@ -595,8 +598,7 @@ export class Director {
   /** The host's last line asked the room something. */
   private askedRoom = false;
   private recentChat: string[] = [];
-  private music: { title: string; endsAt: number } | null = null;
-  /** The automatic DJ's track (ADR-0045), so the host can say what's playing. */
+  /** The DJ's track (ADR-0055), so the host can say what's playing. */
   private dj: { title: string; artist: string; endsAt: number } | null = null;
   /** Who sent the most likes (last 15 minutes) and diamonds (last hour). */
   private readonly boards: Record<LeaderBoard, RollingBoard>;
@@ -629,7 +631,7 @@ export class Director {
   private readonly greeted = new Set<string>();
   private backAt = -Infinity;
   private sumKey = "";
-  /** The king of the live (ADR-0056), and what the stage last heard about it. */
+  /** The king of the live (ADR-0057), and what the stage last heard about it. */
   private readonly throne = new Throne();
   private kingKey = "";
   private kingId: string | null = null;
@@ -1016,7 +1018,7 @@ export class Director {
       case "chat":
       case "question":
         this.counters.messages += 1;
-        // A word for the room's event, or a vote for the next one (ADR-0056). A game on screen hears it too.
+        // A word for the room's event, or a vote for the next one (ADR-0058). A game on screen hears it too.
         if (this.roomChat(event)) {
           if (!this.options.games?.isActive() || !this.options.games.handleChat(event)) this.options.hooks?.onEvent?.(event, { queued: false, reason: "room event" });
           return;
@@ -1093,26 +1095,17 @@ export class Director {
     this.engine.unsaid("blocked", [{ text, meta }]);
   }
 
-  /** The automatic DJ started a track, or stopped (ADR-0045). Only the brief mentions it: tracks change too often to narrate. */
+  /** The DJ started a track, or stopped (ADR-0055). Only the brief mentions it: tracks change too often to narrate. */
   noteDj(track: { title: string; artist: string; endsAt: number } | null): void {
     this.dj = track;
   }
 
-  /** Music went on (or off) on stage. */
-  noteMusic(track: { title: string; endsAt: number; byHost: boolean } | null): void {
-    if (!track) {
-      this.music = null;
-      return;
-    }
-    this.music = { title: track.title, endsAt: track.endsAt };
-    this.remember({
-      at: this.now(),
-      kind: "show",
-      text: track.byHost ? `Your piece "${track.title}" started playing on stage.` : `The channel owner put on "${track.title}".`,
-    });
+  /** The host had the DJ put on another track. */
+  noteHostMusic(track: { title: string; artist: string }): void {
+    this.remember({ at: this.now(), kind: "show", text: `You had the DJ put on "${track.title}" by ${track.artist}.` });
   }
 
-  /** Asks the host to do something on its next turn (from the studio), e.g. compose a beat. */
+  /** Asks the host to do something on its next turn (from the studio). */
   request(note: string): void {
     this.pendingRequest = note;
   }
@@ -1355,6 +1348,7 @@ export class Director {
       undefined;
     const segment = this.segment();
     const segmentEndsAt = this.segmentEndsAt();
+    const festive = festiveAt(this.persona, now);
     const base = {
       segment,
       stats: { viewers: this.viewers, likes: this.counters.likes, uptimeMinutes: this.stats().uptimeMinutes },
@@ -1362,11 +1356,8 @@ export class Director {
       segmentLeftMin: Math.max(0, Math.ceil((segmentEndsAt - now) / 60_000)),
       ...(this.goalsOn() ? { goals: this.room().describe(now, !this.arcade.active()) } : {}),
       ...(game ? { game } : {}),
-      ...(this.music && this.music.endsAt > now
-        ? { music: `"${this.music.title}" is playing (${Math.ceil((this.music.endsAt - now) / 1000)} s left).` }
-        : this.dj && this.dj.endsAt > now
-          ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` }
-          : {}),
+      ...(festive ? { festive: festiveNote(festive, now, this.persona.timezone) } : {}),
+      ...(this.dj && this.dj.endsAt > now ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` } : {}),
       originAt: now,
     };
 
@@ -1447,7 +1438,7 @@ export class Director {
       });
     }
 
-    // A gift's anthem, once no round is waiting on answers (music never plays over one).
+    // A gift's anthem, once no round is waiting on answers (the host never changes the music over one).
     if (this.anthems.length && games?.status()?.phase !== "open") {
       add("anthem", WORTH.anthem, () => {
         const name = this.anthems.shift() as string;
@@ -1747,7 +1738,7 @@ export class Director {
     return [`unlocked${summed}: ${name} ${perk.note}${what}${change}; make it a moment${choose}`];
   }
 
-  // ---- the king of the live (ADR-0056) ---------------------------------------------
+  // ---- the king of the live (ADR-0057) ---------------------------------------------
 
   private kingName = "";
 
@@ -1947,10 +1938,13 @@ export class Director {
     return `${pick.ballot.name} is choosing the next game (only their message counts, ${Math.max(0, Math.ceil((pick.closesAt - now) / 1000))} s left): ${pick.ballot.labels.map((label, i) => `${i + 1}) ${label}`).join(", ")}.`;
   }
 
+  private canPlayMusic(): boolean {
+    return hostPicksMusic(this.persona) && this.options.actions?.playMusic !== undefined;
+  }
+
   private anthemNote(name: string): string {
-    const music = this.persona.sound?.music !== false && this.options.actions?.playMusic !== undefined;
-    return music
-      ? `${name} unlocked a personal anthem with a gift. Say one short line introducing "o hino de ${name}", then compose it with play_music: a short, upbeat original piece with their name in the title. Sing two short original lines about ${name} as your speech, their name in them.`
+    return this.canPlayMusic()
+      ? `${name} unlocked a personal anthem with a gift. Say one short line introducing "o hino de ${name}", then put on a hype track with play_music as its beat. Rap or sing two short original lines about ${name} as your speech, their name in them.`
       : `${name} unlocked a personal anthem with a gift. Rap or sing two short original lines about ${name}, with their name in them, with all the drama of a stadium anthem.`;
   }
 
@@ -2099,7 +2093,7 @@ export class Director {
       stage.fx?.("fireworks", 3);
       stage.fx?.("confetti", 2);
       this.sound("fanfare");
-      const prizes = CHALLENGE_PRIZES.filter((p) => !p.needsMusic || (this.persona.sound?.music !== false && this.options.actions?.playMusic !== undefined));
+      const prizes = CHALLENGE_PRIZES.filter((p) => !p.needsMusic || this.canPlayMusic());
       const prize = (prizes[this.prizeIndex++ % prizes.length] as (typeof CHALLENGE_PRIZES)[number]).prize;
       this.eventCues.push({
         at: now,
@@ -2140,7 +2134,7 @@ export class Director {
     return this.persona.goals?.show !== false;
   }
 
-  // ---- what the room unlocks (ADR-0056) --------------------------------------------
+  // ---- what the room unlocks (ADR-0058) --------------------------------------------
 
   private room(): RoomGoals {
     return this.arcade.active() ? this.robotRoom : this.showRoom;
@@ -2151,11 +2145,18 @@ export class Director {
     return this.goalsOn() && this.room().busy();
   }
 
+  /** An event is landing or on, not just waiting for its turn. */
+  private roomOn(): boolean {
+    return this.roomBusy() && !this.room().view(this.now()).waiting;
+  }
+
   private runRoom(now: number): void {
     if (!this.goalsOn()) return;
     const room = this.room();
     const { games, ranking } = this.options;
-    const free = this.opened && !this.paused && !games?.isActive() && !ranking?.isRevealing() && !this.challenge.shown();
+    // A viewer who gave to pick the next game gets it first; one who picks during an event gets it right after.
+    const picking = !this.arcade.active() && (this.pick !== null || this.pickedGame !== null || this.pendingPicks.length > 0);
+    const free = this.opened && !this.paused && !picking && !games?.isActive() && !ranking?.isRevealing() && !this.challenge.shown();
     const level = room.bars().map((bar) => `${bar.level}/${bar.target}`).join();
     for (const happened of room.tick(free, this.viewers, now)) this.roomHappened(happened, now);
     if (room.bars().map((bar) => `${bar.level}/${bar.target}`).join() !== level) this.publishGoals();
@@ -2235,7 +2236,7 @@ export class Director {
     if (!this.goalsOn()) return false;
     const room = this.room();
     const { id } = event.viewer;
-    if (room.vote(id, event.text)) return true;
+    if (room.vote(id, event.text, this.voteWeight(id))) return true;
     const now = this.now();
     const word = room.shout(id, event.text, now);
     if (word === undefined) return false;
@@ -2667,7 +2668,7 @@ export class Director {
   private maybeStartSegmentGame(now: number): void {
     const games = this.options.games;
     const picked = this.pickedGame;
-    if (this.roomBusy()) return;
+    if (this.roomOn()) return;
     const announced = picked !== null && !this.eventCues.includes(picked.cue);
     if (games && picked && announced && this.opened && !games.isActive() && !this.options.ranking?.isRevealing() && now - games.lastEndedAt() >= PICK_BREAK_MS) {
       const started = games.start(picked.config, "pick", this.chatSample());
@@ -2678,7 +2679,7 @@ export class Director {
       }
       return;
     }
-    if (this.arcade.active()) return;
+    if (this.arcade.active() || this.roomBusy()) return;
     const config = this.segmentGame(this.segmentIndex);
     // Not gated on a quiet room: on a busy stream it never is, and the game's cue gets its own turn.
     if (!games || !config || !this.opened || games.isActive() || this.options.ranking?.isRevealing() || this.reactOnly()) return;
