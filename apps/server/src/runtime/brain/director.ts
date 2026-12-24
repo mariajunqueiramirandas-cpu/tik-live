@@ -343,6 +343,8 @@ const PICK_TITLE = "Escolha do próximo jogo";
 /** What chat throws goes to the stage together, this often (ADR-0058); a mark on the way to a goal throws this many at once. */
 const TOSS_EVERY_MS = 250;
 const TOSS_MAX = 12;
+/** An event the room unlocked waits this long at most for a viewer choosing a game. */
+const EVENT_WAIT_MS = 45_000;
 const MARK_TOSS = 6;
 /**
  * Entrances (ADR-0054): someone who gifted this much on earlier streams gets
@@ -561,6 +563,8 @@ export class Director {
   private readonly showRoom: RoomGoals;
   private readonly robotRoom: RoomGoals;
   private roomKey = "";
+  /** Since when an event that was reached has been waiting. */
+  private eventSince = 0;
   private stormAt = 0;
   private stormStep = 0;
   /** What chat threw since the last time the stage heard, by word. */
@@ -2290,12 +2294,18 @@ export class Director {
     return this.eventBusy() && !this.room().view(this.now()).waiting;
   }
 
+  /** The event waited for a game already (or long enough): nothing else goes ahead of it. */
+  private eventTurn(now: number): boolean {
+    return (this.options.games?.lastEndedAt() ?? -Infinity) > this.eventSince || now - this.eventSince > EVENT_WAIT_MS;
+  }
+
   private runRoom(now: number): void {
     if (!this.goalsOn()) return;
     const room = this.room();
     const { games, ranking } = this.options;
-    // A viewer who gave to pick the next game gets it first; one who picks during an event gets it right after.
-    const picking = !this.arcade.active() && (this.pick !== null || this.pickedGame !== null || this.pendingPicks.length > 0);
+    // A viewer who gave to pick the next game gets it first. Only one: with gifts coming in all the time, the event would never start.
+    if (!room.view(now).waiting) this.eventSince = now;
+    const picking = !this.arcade.active() && !this.eventTurn(now) && (this.pick !== null || this.pickedGame !== null || this.pendingPicks.length > 0);
     const free = this.opened && !this.paused && !picking && !games?.isActive() && !ranking?.isRevealing() && !this.challenge.shown();
     const level = room.bars().map((bar) => `${bar.level}/${bar.target}`).join();
     for (const happened of room.tick(free, this.viewers, now)) this.roomHappened(happened, now);
@@ -2808,7 +2818,7 @@ export class Director {
   private maybeStartSegmentGame(now: number): void {
     const games = this.options.games;
     const picked = this.pickedGame;
-    if (this.roomOn()) return;
+    if (this.roomOn() || (this.eventBusy() && this.eventTurn(now))) return;
     const announced = picked !== null && !this.eventCues.includes(picked.cue);
     if (games && picked && announced && this.opened && !games.isActive() && !this.options.ranking?.isRevealing() && now - games.lastEndedAt() >= PICK_BREAK_MS) {
       const started = games.start(picked.config, "pick", this.chatSample());

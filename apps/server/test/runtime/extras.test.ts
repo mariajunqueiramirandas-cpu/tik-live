@@ -211,6 +211,19 @@ describe("gift powers", () => {
     expect(director.roomView()).toMatchObject({ phase: "land" });
   });
 
+  it("still opens the event when gifts keep buying games", async () => {
+    const { director, games, step } = setup({ persona: { goals: { show: true, gifts: 30 } } });
+    await step();
+    let landed = false;
+    for (let i = 0; i < 300 && !landed; i++) {
+      if (i % 5 === 0) director.handleEvent(gift(`v${i}`, "Rosquinha", 30));
+      if (games.isActive() && i % 20 === 19) games.stop();
+      await step(1_000);
+      landed = director.roomView()?.phase === "land";
+    }
+    expect(landed).toBe(true);
+  });
+
   it("draws for a picker who doesn't choose in time", async () => {
     const { director, games, step } = setup();
     await step();
