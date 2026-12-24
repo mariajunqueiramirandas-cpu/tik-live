@@ -4,8 +4,8 @@ import { Slot } from "./slot";
 /**
  * The gift ladder (ADR-0039, ADR-0054): a gift of so many diamonds changes
  * something on the show, right away and on screen. The prices sit where
- * TikTok's own gifts do, and the robot's games (ADR-0053) use the same first
- * steps, so a price means the same size of thing all over the show.
+ * TikTok's own gifts do. While the robot plays, its games' own ladder (ADR-0053)
+ * takes over and this one rests.
  *
  * A viewer's gifts add up for a minute, and each step they climb past gives
  * them that step: ten, then ten more, is the 10 step and then the 20 one.

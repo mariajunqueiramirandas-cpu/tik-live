@@ -531,6 +531,12 @@ export default function Character() {
               onChange={(challenges) => set("challenges", challenges)}
             />
             <Switch
+              label="A IA joga e o chat sabota"
+              hint="Toda live já começa com um robô jogando cinco joguinhos sem parar, sozinho e sem gastar IA para jogar. O preço do presente decide se ele ajuda ou atrapalha, um degrau de cada, e quanto mais caro, mais muda. O roteiro e os poderes de presente esperam. Dá para ligar e desligar também no estúdio."
+              checked={persona.arcade ?? false}
+              onChange={(arcade) => set("arcade", arcade)}
+            />
+            <Switch
               label="Mostrar como apoiar a live"
               hint="De tempos em tempos, o palco mostra um cartão com como apoiar (curtir, seguir, compartilhar e presentear) e o apresentador explica que é uma IA e que presentes ajudam a mantê-lo no ar. Quanto ele pede presentes você define em Segurança."
               checked={persona.support ?? true}

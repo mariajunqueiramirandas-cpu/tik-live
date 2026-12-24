@@ -58,6 +58,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0050](0050-safe-frame-measured-on-a-phone.md) | The stage's safe frame, measured on a phone | Proposed |
 | [0051](0051-a-host-that-lives-in-the-moment.md) | A host that lives in the moment: worth instead of a queue, short beats, letting go | Proposed |
 | [0052](0052-the-paredao.md) | The paredão: a street-party stage, printed games and gift stickers | Proposed |
+| [0053](0053-the-robot-plays-and-chat-sabotages.md) | The robot plays by itself, and gifts wreck it or help it | Proposed |
 | [0054](0054-the-gift-ladder.md) | The gift ladder: fifteen steps, each changing the show with a name on it | Proposed |
 
 ## Evidence used

@@ -126,6 +126,12 @@ export const personaSchema = z.object({
    * when it's turned off. Off when unset.
    */
   autoShow: z.boolean().optional(),
+  /**
+   * The robot plays games by itself while the host talks, and gifts help it
+   * or wreck it (ADR-0053). On from the start of every stream; the owner can
+   * also start and stop it from the studio. Off when unset.
+   */
+  arcade: z.boolean().optional(),
   /** Chat votes which minigame the run of show's last segment plays (ADR-0029). On when unset. */
   finalVote: z.boolean().optional(),
   /** Every few minutes a challenge for the room: a like rush, a comment rush or a free raffle (ADR-0040). On when unset. */

@@ -278,6 +278,19 @@ describe("the ladder on a live", () => {
     expect(got.debuts).toEqual(["nova"]);
   });
 
+  it("rests while the robot plays, keeps running what was already bought, and comes back after", async () => {
+    const { director, got, step } = setup();
+    await step();
+    director.handleEvent(gift("ana", "Perfume", 20));
+    director.startArcade();
+    director.handleEvent(gift("bia", "Rosa especial", 10));
+    expect(got.powers.at(-1)?.outfit?.by).toBe("ana");
+    expect(got.powers.at(-1)?.paint).toBeUndefined();
+    director.stopArcade();
+    director.handleEvent(gift("bia", "Rosa especial", 10));
+    expect(got.powers.at(-1)?.paint?.by).toBe("bia");
+  });
+
   it("does nothing of this when the channel turns gift powers off, and forgets it all when the stream ends", async () => {
     const off = setup({ giftPerks: false, stored: [past("ana", 5_000)] });
     await off.step();

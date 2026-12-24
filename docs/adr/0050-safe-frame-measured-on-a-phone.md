@@ -104,3 +104,8 @@ than a uniform scale would.
 2. [x] Scenes with fixed sizes fit the shorter board.
 3. [x] An e2e test for nothing below y 1325.
 4. [ ] Measure an iPhone screenshot the same way.
+
+## Later
+
+- 2026-12-24: the safe frame stands, but the panels inside it are bigger and
+  fewer: [ADR-0052](0052-the-paredao.md), "Read on a phone".

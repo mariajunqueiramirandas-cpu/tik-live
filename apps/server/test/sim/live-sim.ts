@@ -5,7 +5,7 @@
  * can't: how old is what the host answers, how many people get an answer, how
  * many lines air after their moment, and what an hour costs.
  *
- *   bun apps/server/test/sim/live-sim.ts [--minutes 120] [--seeds 1,2] [--scene calm,medium,full] [--gifts first,balanced] [--mix plain|ladder] [--json]
+ *   bun apps/server/test/sim/live-sim.ts [--minutes 120] [--seeds 1,2] [--scene calm,medium,full] [--gifts first,balanced] [--mix plain|ladder] [--arcade off,on] [--briefs] [--json]
  *
  * The audience is the same for the same scene and seed whatever the host does,
  * so two versions of the code can be compared: copy this file into a checkout
@@ -80,6 +80,10 @@ export interface SimOptions {
   minutes?: number;
   giftsFirst?: boolean;
   mix?: keyof typeof GIFTS;
+  /** The robot plays its games the whole time (ADR-0053). */
+  arcade?: boolean;
+  /** Sees every turn's brief as it's written. */
+  onBrief?: (kind: string, brief: string) => void;
 }
 
 export interface SimResult {
@@ -154,7 +158,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     tokens.out += usage.outputTokens;
   };
 
-  const persona = { ...(PRESETS[0] as (typeof PRESETS)[number]).persona, autoShow: true };
+  const persona = { ...(PRESETS[0] as (typeof PRESETS)[number]).persona, autoShow: true, ...(options.arcade ? { arcade: true } : {}) };
   const prefix = buildSystemPrompt(persona, SAFETY).length + JSON.stringify(PLAY_MUSIC_TOOL).length;
   const policy = moderationPolicy(SAFETY).length;
 
@@ -176,6 +180,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     reconfigure: () => {},
     async *generate(request: TurnRequest, signal: AbortSignal, actions: HostActions = {}): AsyncGenerator<Utterance> {
       const { context } = request;
+      options.onBrief?.(request.kind, context.brief);
       const chat = request.items.filter((item) => item.event.kind === "chat" || item.event.kind === "question");
       const support = request.items.filter((item) => !chat.includes(item));
       const count = sentences(context.brief);
@@ -452,14 +457,14 @@ if (import.meta.main) {
   const minutes = Number(arg("minutes", "120"));
   for (const scene of arg("scene", "calm,medium,full").split(",") as Scene[]) {
     for (const gifts of arg("gifts", "first").split(",")) {
-      for (const seed of arg("seeds", "1,2").split(",").map(Number)) {
-        const result = await simulate({ scene, seed, minutes, giftsFirst: gifts === "first", mix: arg("mix", "plain") as keyof typeof GIFTS });
+      for (const [seed, arcade] of arg("seeds", "1,2").split(",").flatMap((n) => arg("arcade", "off").split(",").map((mode) => [Number(n), mode === "on"] as const))) {
+        const result = await simulate({ scene, seed, minutes, arcade, giftsFirst: gifts === "first", mix: arg("mix", "plain") as keyof typeof GIFTS, ...(process.argv.includes("--briefs") ? { onBrief: (kind, brief) => console.log(`--- ${kind}\n${brief}`) } : {}) });
         if (process.argv.includes("--json")) {
-          console.log(JSON.stringify({ scene, floor: gifts, seed, minutes, ...result }));
+          console.log(JSON.stringify({ scene, floor: gifts, seed, arcade, minutes, ...result }));
           continue;
         }
         const { perHour } = result;
-        console.log(`\n${scene}, gifts ${gifts}, seed ${seed}, ${minutes} min`);
+        console.log(`\n${scene}, gifts ${gifts}, seed ${seed}, ${minutes} min${arcade ? ", the robot playing" : ""}`);
         console.log(`  answered ${result.answeredPct}% of ${result.messages} messages, ${result.answerAge.p50} s old (p90 ${result.answerAge.p90} s), ${result.oldAnswersPct}% over 20 s`);
         console.log(`  thanked ${result.thankedPct}% of ${result.gifts} gifts after ${result.thanksAge.p50} s (p90 ${result.thanksAge.p90} s)`);
         console.log(`  lines air ${result.lineAge.p50} s after they were decided (p90 ${result.lineAge.p90} s); ${result.announcedLate} of ${result.announced} announcements were already over`);

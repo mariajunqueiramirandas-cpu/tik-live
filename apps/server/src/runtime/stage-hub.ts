@@ -1,6 +1,6 @@
 import {
   djCredit,
-  disclosureText,
+  DISCLOSURE,
   parseMessage,
   PROTOCOL_VERSION,
   stageClientMessageSchema,
@@ -17,7 +17,9 @@ import {
   type BoostKind,
   type DjStageTrack,
   type DjTrack,
+  type ArcadeState,
   type Challenge,
+  type LikeRaceView,
   type LeaderBoard,
   type LeaderRow,
   type GiftPowers,
@@ -123,6 +125,9 @@ export class StageHub implements SpeechOutput, StageNotifier {
   /** What gifts are changing and when it was sent, so a stage that connects gets what is left of each (ADR-0054). */
   private lastPowers: { powers: GiftPowers; at: number } | null = null;
   private lastTicker: Ticker | null = null;
+  private lastRace: LikeRaceView | null = null;
+  /** The robot's game: the live object, not a copy, so a stage that connects gets it as it is now. */
+  private lastArcade: { state: ArcadeState; sounds: boolean } | null = null;
   /** The "dono da live" and when the reign ends (server clock), so a stage that connects counts down from now. */
   private lastBoss: { name: string; endsAt: number } | null = null;
   /** The challenge as last sent and when, so a stage that connects gets its clock from now. */
@@ -149,11 +154,13 @@ export class StageHub implements SpeechOutput, StageNotifier {
       serverTime: this.now(),
       name: this.options.name,
       look: this.options.look,
-      disclosure: disclosureText(this.options.name),
+      disclosure: DISCLOSURE,
     });
     if (this.lastSegment) this.sendTo(peer, { t: "segment", title: this.lastSegment.title });
     if (this.lastStats) this.sendTo(peer, { t: "stats", ...this.lastStats });
     if (this.lastGame) this.sendTo(peer, { t: "game", scene: this.lastGame });
+    if (this.lastArcade) this.sendTo(peer, { t: "arcade", ...this.lastArcade });
+    if (this.lastRace) this.sendTo(peer, { t: "arcade_likes", race: this.lastRace });
     if (this.lastSchedule?.items.length) {
       const elapsed = this.now() - this.lastSchedule.at;
       this.sendTo(peer, { t: "schedule", items: this.lastSchedule.items.map((item) => ({ ...item, inMs: Math.max(0, item.inMs - elapsed) })) });
@@ -483,6 +490,16 @@ export class StageHub implements SpeechOutput, StageNotifier {
   ticker(ticker: Ticker | null): void {
     this.lastTicker = ticker;
     this.broadcast({ t: "ticker", ticker });
+  }
+
+  arcade(state: ArcadeState | null, sounds: boolean): void {
+    this.lastArcade = state ? { state, sounds } : null;
+    this.broadcast({ t: "arcade", state, ...(state ? { sounds } : {}) });
+  }
+
+  arcadeLikes(race: LikeRaceView | null): void {
+    this.lastRace = race;
+    this.broadcast({ t: "arcade_likes", race });
   }
 
   boss(boss: { name: string; leftMs: number } | null): void {

@@ -45,9 +45,10 @@ lists (TikTok publishes none): Rosa 1, Coração com os dedos 5, Rosa especial
 10, Perfume 20, Rosquinha 30, 99 to 100 (several), Óculos de sol 199, Corgi
 299, Pistola de dinheiro 500, Galáxia 1,000, Baleia 2,150, Carro esportivo
 7,000, Interestelar 10,000, Leão 29,999. **The rule only reads the
-diamonds**, so a gift nobody listed lands on the step below its price. 1, 5,
-30, 99 and 199 are also the robot's games' tiers (ADR-0053): a price means
-the same size of thing in both modes.
+diamonds**, so a gift nobody listed lands on the step below its price. The
+robot's games (ADR-0053) have their own ladder on the same prices, where the
+price also picks the side: that rule holds while the robot plays, and this
+one the rest of the time.
 
 ### At once, every time, for almost nothing
 
