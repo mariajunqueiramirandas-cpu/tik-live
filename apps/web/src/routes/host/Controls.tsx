@@ -1,5 +1,5 @@
-import { GAME_KINDS, GAME_LABELS, MUSIC_LIBRARY, type GameKind, type GameStatus, type LoopRankingStatus, type RuntimeSnapshot, type StudioCommand } from "@tik-live/shared";
-import { Disc3, Gamepad2, Gift, Heart, Music, Pause, Play, RotateCcw, Send, SkipForward, Sparkles, Square, Target, Trophy, Vote } from "lucide-react";
+import { ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, GAME_KINDS, GAME_LABELS, MUSIC_LIBRARY, type ArcadeKind, type GameKind, type GameStatus, type LoopRankingStatus, type RuntimeSnapshot, type StudioCommand } from "@tik-live/shared";
+import { Bot, Disc3, Gamepad2, Gift, Heart, Music, Pause, Play, RotateCcw, Send, SkipForward, Sparkles, Square, Target, Trophy, Vote } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { clock, plural } from "../../lib/format";
@@ -294,6 +294,73 @@ function Games({ store, game, ranking, disabled }: { store: StudioStore; game: G
       </div>
       {game ? <GameRunning game={game} store={store} disabled={disabled} /> : <GameSetup store={store} disabled={disabled || ranking.revealing} />}
       <LoopRanking ranking={ranking} store={store} disabled={disabled} />
+    </section>
+  );
+}
+
+/** The robot that plays by itself while gifts wreck or help it (ADR-0053). */
+function Arcade({ store, arcade, disabled }: { store: StudioStore; arcade: RuntimeSnapshot["arcade"]; disabled: boolean }) {
+  const [game, setGame] = useState<ArcadeKind | "all">("all");
+  const [busy, setBusy] = useState(false);
+  const start = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    await send(store, { kind: "arcade_start", ...(game === "all" ? {} : { game }) }, undefined, "Não deu para o robô começar a jogar");
+    setBusy(false);
+  };
+  const stop = async () => {
+    setBusy(true);
+    await send(store, { kind: "arcade_stop" }, { arcade: null }, "Não deu para parar o robô");
+    setBusy(false);
+  };
+  return (
+    <section className={s.games} aria-labelledby="arcade-heading">
+      <div className={s.paneHead}>
+        <h2 id="arcade-heading">A IA joga, o chat sabota</h2>
+        {arcade && <span className={s.paneHint}>{arcade.rotating ? "Trocando de jogo sozinha" : "Só este jogo"}</span>}
+      </div>
+      {arcade ? (
+        <div className={s.game}>
+          <p className={s.gamePhase}>
+            {ARCADE_INFO[arcade.kind].title} · robô {BOT_MODE_LABELS[arcade.mode].toLowerCase()}
+          </p>
+          <dl className={s.gameFacts}>
+            <div>
+              <dt>Tentativa {arcade.run}</dt>
+              <dd>{plural(arcade.score, ...ARCADE_INFO[arcade.kind].unit)}</dd>
+            </div>
+            <div>
+              <dt>Recorde da live</dt>
+              <dd>{arcade.best > 0 ? plural(arcade.best, ...ARCADE_INFO[arcade.kind].unit) : "Ainda não tem"}</dd>
+            </div>
+          </dl>
+          <div className={s.gameActions}>
+            <Button size="sm" variant="quietDanger" icon={<Square aria-hidden />} busy={busy} disabled={disabled} onClick={() => void stop()}>
+              Parar o robô
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <form className={s.gameForm} onSubmit={start}>
+          <Field label="Jogo do robô" hint={game === "all" ? "Joga os cinco, trocando a cada poucos minutos." : ARCADE_INFO[game].goal}>
+            {(props) => (
+              <Select {...props} value={game} disabled={disabled} onChange={(e) => setGame(e.target.value as ArcadeKind | "all")}>
+                <option value="all">Todos, em rodízio</option>
+                {ARCADE_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {ARCADE_INFO[kind].title}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <p className={s.paneHint}>O preço do presente decide: 1 ajuda, 2 atrapalha, 5 ajuda, 10 atrapalha e assim por diante. Quanto mais caro, mais muda. O roteiro espera o robô parar.</p>
+          <Button type="submit" size="sm" variant="primary" icon={<Bot aria-hidden />} busy={busy} disabled={disabled}>
+            Começar a jogar
+          </Button>
+        </form>
+      )}
     </section>
   );
 }
@@ -636,6 +703,8 @@ export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean 
 
       {snapshot && onAir && snapshot.vote && <FinalVote vote={snapshot.vote} />}
 
+      {snapshot && <Arcade store={store} arcade={snapshot.arcade ?? null} disabled={!usable} />}
+
       {snapshot && <Games store={store} game={snapshot.game ?? null} ranking={snapshot.ranking ?? { rows: [], games: 0, revealing: false }} disabled={!usable} />}
 
       {snapshot && onAir && (snapshot.goals ?? []).length > 0 && <Goals goals={snapshot.goals} />}
@@ -658,7 +727,7 @@ export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean 
         <div className={s.segments}>
           <div className={s.paneHead}>
             <h2 id="segment-heading">Quadro</h2>
-            {onAir && <span className={s.paneHint}>{minutesLeft(snapshot.segment.endsInSec)}</span>}
+            {onAir && !snapshot.arcade && <span className={s.paneHint}>{minutesLeft(snapshot.segment.endsInSec)}</span>}
           </div>
           <ul role="list" aria-labelledby="segment-heading" className={s.segmentList}>
             {snapshot.segments.map((segment) => {

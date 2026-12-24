@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ARCADE_KINDS, arcadeStateSchema, type ArcadeKind, type BotMode } from "./arcade/types";
 import type { LiveStudioProbe } from "./broadcast";
 import { RUNTIME_STATUSES } from "./channel";
 import { injectEventSchema } from "./events";
@@ -182,6 +183,29 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("dj"), track: djStageTrackSchema.nullable(), offsetMs: z.number().min(0).max(3_600_000).optional(), next: z.string().max(200).optional() }),
   /** A minigame's scene, or null to go back to the show's normal stage (ADR-0023). */
   z.object({ v, t: z.literal("game"), scene: gameSceneSchema.nullable() }),
+  /**
+   * The robot's game (ADR-0053), or null when it stops: the whole state at a
+   * tick. The stage runs the same code from it, a moment behind, so this only
+   * goes out when something the stage can't know happens (a gift, a push from
+   * chat) and every few seconds to keep both in step.
+   */
+  z.object({ v, t: z.literal("arcade"), state: arcadeStateSchema.nullable(), sounds: z.boolean().optional() }),
+  /**
+   * Likes on their way to wrecking the robot's game (ADR-0053), or null when
+   * it isn't playing: the room's goal and what it does (a tier of
+   * `ARCADE_INFO`), and the goal each person has, with whoever is closest to
+   * theirs (`name` is empty when nobody's tapping).
+   */
+  z.object({
+    v,
+    t: z.literal("arcade_likes"),
+    race: z
+      .object({
+        room: z.object({ value: z.number().int().min(0), target: z.number().int().min(1), level: z.number().int().min(1), tier: z.number().int().min(0).max(4) }),
+        each: z.object({ goal: z.number().int().min(1), name: z.string().max(40), value: z.number().int().min(0), target: z.number().int().min(1) }),
+      })
+      .nullable(),
+  }),
   /** A gift just powered up the game round on screen, for everyone (ADR-0029). */
   z.object({ v, t: z.literal("boost"), boost: z.enum(BOOST_KINDS), by: z.string().max(40) }),
   /** Chat's vote on the last segment's game, with the live tally, or null when it closes (ADR-0029). */
@@ -229,6 +253,8 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
 ]);
 
 export type StageServerMessage = z.infer<typeof stageServerMessageSchema>;
+/** The likes racing toward the robot's game. */
+export type LikeRaceView = NonNullable<Extract<StageServerMessage, { t: "arcade_likes" }>["race"]>;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 export type StageServerPayload = DistributiveOmit<StageServerMessage, "v">;
 
@@ -284,6 +310,8 @@ export interface RuntimeSnapshot {
   segments: Array<{ id: string; title: string; game?: SegmentGame["kind"] }>;
   /** The minigame running now, if any. */
   game: GameStatus | null;
+  /** The robot's game, while it plays (ADR-0053). */
+  arcade: { kind: ArcadeKind; mode: BotMode; run: number; score: number; best: number; rotating: boolean } | null;
   /** What's coming up on the show, soonest first (estimates: segments wait for games and quiet moments). */
   upNext: Array<{ kind: UpNextKind; title: string; inSec: number }>;
   /** Top likers over the last 15 minutes and top gifters (diamonds) over the last hour, most first. */
@@ -396,6 +424,9 @@ export const studioCommandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("inject"), event: injectEventSchema }),
   z.object({ kind: z.literal("game_start"), game: gameConfigSchema }),
   z.object({ kind: z.literal("game_stop") }),
+  /** The robot starts playing (ADR-0053): one game, or all of them in turn. */
+  z.object({ kind: z.literal("arcade_start"), game: z.enum(ARCADE_KINDS).optional() }),
+  z.object({ kind: z.literal("arcade_stop") }),
   /** Plays a piece from the library, or asks the host to compose one from a prompt. */
   z.object({
     kind: z.literal("music_play"),

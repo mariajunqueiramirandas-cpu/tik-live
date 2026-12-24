@@ -431,6 +431,11 @@ export class ChannelRuntime {
         if (!this.games.isActive()) return { ok: false, error: "Nenhum jogo está rolando." };
         this.games.stop();
         return { ok: true };
+      case "arcade_start":
+        this.director.startArcade(command.game ?? null);
+        return { ok: true };
+      case "arcade_stop":
+        return this.director.stopArcade() ? { ok: true } : { ok: false, error: "O robô não está jogando." };
       case "music_play": {
         if (this.channel.persona.sound?.music === false) return { ok: false, error: "A música está desligada para este apresentador. Ligue em Personagem." };
         if (command.library) {
@@ -589,6 +594,7 @@ export class ChannelRuntime {
       segment: { id: segment.id, title: segment.title, endsInSec: d?.segmentEndsInSec ?? segment.minutes * 60 },
       segments: segments.map((s) => ({ id: s.id, title: s.title, ...(s.game ? { game: s.game.kind } : {}) })),
       game: this.games?.status() ?? null,
+      arcade: this.director?.arcadeStatus() ?? null,
       upNext: (this.director?.upNext() ?? []).map((item) => ({ kind: item.kind, title: item.title, inSec: Math.max(0, Math.ceil((item.at - this.now()) / 1000)) })),
       leaders: this.director?.leaders() ?? { likes: [], gifts: [] },
       ranking: this.ranking?.status() ?? { rows: [], games: 0, revealing: false },
