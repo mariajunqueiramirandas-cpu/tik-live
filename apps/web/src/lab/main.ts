@@ -1,5 +1,5 @@
 import { createEngine, startDemo, type StageEngine } from "@tik-live/engine";
-import { EFFECTS, EMOTIONS, MUSIC_LIBRARY, musicTrackSchema, SOUNDS, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
+import { ARCADE_HZ, ARCADE_KINDS, giftHit, hitArcade, newArcade, stepArcade, type ArcadeKind, type ArcadeState, EFFECTS, EMOTIONS, MUSIC_LIBRARY, musicTrackSchema, SOUNDS, type Challenge, type Effect, type Emotion, type GameScene, type Look, type PerksCard, type Sound, type StageServerPayload, type Ticker } from "@tik-live/shared";
 import "../stage/stage.css";
 import { HUD, SCENES, tick } from "./samples";
 
@@ -15,7 +15,8 @@ import { HUD, SCENES, tick } from "./samples";
  * always-on support ticker), `?boss` (the "dono
  * da live"), `?pick` (one viewer's choice), `?challenge=likes|chat|raffle|
  * likes-won|likes-lost|raffle-won` (a challenge or the raffle), `?bare` (no
- * control panel).
+ * control panel). `?robot=lava` (or `?robot` for all of them in turn): the
+ * robot plays (ADR-0053), with gifts thrown at it now and then.
  */
 const params = new URLSearchParams(location.search);
 const manual = params.get("clock") === "manual";
@@ -81,8 +82,42 @@ const ready = () => ("ready" in engine ? (engine as unknown as { ready(): Promis
 let live: ReturnType<typeof setInterval> | null = null;
 let likes = 1000;
 
+/**
+ * The robot's game with the lab as its server: it steps its own copy and
+ * sends the state over when a gift lands, as the real one does.
+ */
+let robot: ArcadeState | null = null;
+let robotFrom = 0;
+function sendRobot(): void {
+  engine.apply({ t: "arcade", state: robot ? structuredClone(robot) : null });
+}
+function stepRobot(t: number): void {
+  if (!robot) return;
+  if (robotFrom < 0) robotFrom = t - robot.tick / ARCADE_HZ;
+  while (robot.tick < (t - robotFrom) * ARCADE_HZ) {
+    stepArcade(robot);
+    if (robot.tick % (5 * ARCADE_HZ) === 0) sendRobot();
+  }
+}
+
 const lab = {
   engine,
+  /** The robot plays this game (null: all of them in turn; false: it stops). */
+  robot(kind: ArcadeKind | null | false, seed = 7, mode?: ArcadeState["mode"]) {
+    robot = kind === false ? null : newArcade(seed, kind);
+    for (let i = 1; robot && mode && robot.mode !== mode; i++) robot = newArcade(seed + i, kind || null);
+    robotFrom = manual ? 0 : -1;
+    sendRobot();
+    if (robot && !manual) {
+      const start = performance.now();
+      const timer = setInterval(() => (robot ? stepRobot((performance.now() - start) / 1000) : clearInterval(timer)), 200);
+    }
+  },
+  /** Throws a gift at the robot. */
+  throwGift(giftName = "Rose", diamonds = 1, by = "duda") {
+    if (robot && hitArcade(robot, giftHit(giftName, diamonds, by))) sendRobot();
+  },
+  robotState: () => robot,
   emotions: EMOTIONS,
   effects: EFFECTS,
   scenes: Object.keys(SCENES),
@@ -90,7 +125,10 @@ const lab = {
   apply: (message: StageServerPayload) => engine.apply(message),
   look: (name: string, look: Look) => engine.setLook(name, look),
   emotion: (emotion: Emotion, hold = 30) => engine.setEmotion(emotion, hold),
-  frame: (t: number) => engine.renderAt(t),
+  frame(t: number) {
+    if (manual) stepRobot(t);
+    engine.renderAt(t);
+  },
   telemetry: () => engine.telemetry(),
   fontsReady: () => Promise.all(['400 64px "Anton"', '400 64px "Gasoek One"'].map((font) => document.fonts.load(font))).then(() => document.fonts.ready),
   /** Resolves when effects, game scenes and music have loaded. */
@@ -195,6 +233,14 @@ if (params.has("pick")) lab.pick();
 const challenge = params.get("challenge");
 if (challenge !== null) lab.challenge(challenge || "likes");
 
+if (params.has("robot")) {
+  const kind = params.get("robot") as ArcadeKind;
+  engine.apply({ t: "segment", title: "O robô joga" });
+  lab.robot(ARCADE_KINDS.includes(kind) ? kind : null, Number(params.get("seed")) || 7);
+  const gifts: Array<[string, number, string]> = [["Rose", 1, "duda"], ["Finger Heart", 5, "bia"], ["Doughnut", 30, "caio"], ["Hand Heart", 100, "lu.desenha"], ["Cap", 99, "mari.souza"], ["Galaxy", 1000, "rafa"]];
+  if (!manual) setInterval(() => lab.throwGift(...(gifts[Math.floor(Math.random() * gifts.length)] as (typeof gifts)[number])), 6_000);
+}
+
 if (!manual && !params.has("bare")) panel();
 
 /** Buttons for a human: every emotion, effect, gift tier, scene, piece of music and sound. */
@@ -227,6 +273,8 @@ function panel(): void {
     }
   });
   group("Jogos", ["(none)", ...Object.keys(SCENES)], (s) => lab.scene(s === "(none)" ? null : s));
+  group("O robô joga", ["(parar)", "todos", ...ARCADE_KINDS], (k) => lab.robot(k === "(parar)" ? false : k === "todos" ? null : (k as ArcadeKind)));
+  group("Presente no robô", ["Rose 1", "Finger Heart 5", "Banana Peel 10", "Doughnut 30", "Cap 99", "Hand Heart 100", "Galaxy 1000"], (k) => lab.throwGift(k.replace(/ \d+$/, ""), Number(k.split(" ").pop()), "duda"));
   group("Painéis", ["a seguir e curtidas", "apoie a live", "faixa de apoio", "metas", "bater a meta", "chamada", "esconder"], (k) => {
     if (k === "apoie a live") lab.support();
     else if (k === "faixa de apoio") lab.ticker();
