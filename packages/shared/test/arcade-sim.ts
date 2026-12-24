@@ -1,5 +1,5 @@
 /**
- * The arcade without a stage (ADR-0052): how long runs last and how often
+ * The arcade without a stage (ADR-0053): how long runs last and how often
  * they're lost, by game, mode and gifts.
  *
  *   bun packages/shared/test/arcade-sim.ts [--runs 40] [--game garcom]

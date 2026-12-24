@@ -1,6 +1,6 @@
 import type { Run } from "./types";
 
-/** Only + - * / sqrt here (ADR-0052): these give the same bits in every JavaScript engine; sines and powers don't. */
+/** Only + - * / sqrt here (ADR-0053): these give the same bits in every JavaScript engine; sines and powers don't. */
 export function clamp(v: number, low: number, high: number): number {
   return v < low ? low : v > high ? high : v;
 }

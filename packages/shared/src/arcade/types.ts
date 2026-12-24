@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The arcade (ADR-0052): games the show's little robot plays by itself while
+ * The arcade (ADR-0053): games the show's little robot plays by itself while
  * viewers help it or wreck it. Everything here is plain arithmetic on plain
  * data, so the server and the stage run the very same game from the same
  * state: no sines, no `Math.random`, no clocks.
