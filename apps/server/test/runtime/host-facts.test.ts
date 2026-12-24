@@ -106,7 +106,7 @@ describe("the chronicler only keeps what it can back up", () => {
         { topic: "age", fact: "300 years old", quote: "tenho 300 anos" },
       ],
     });
-    const chronicler = new MistralChronicler({ client, model: "mistral-5-flash", memory, blocklist: () => [] });
+    const chronicler = new MistralChronicler({ client, model: "mistral-5-nano", memory, blocklist: () => [] });
     const chronicle = await chronicler.update("", [
       exchange(1, [viewerEntry("ana", "Meu cachorro se chama Thor!")], "[happy] Que nome lindo, Ana!"),
       exchange(2, [viewerEntry("bia", "sou Flamengo!!"), viewerEntry("bia", "qual sua comida favorita?")], "[excited] Pizza com abacaxi, sem vergonha!"),
@@ -133,7 +133,7 @@ describe("the chronicler only keeps what it can back up", () => {
         { topic: "hometown", fact: "the moon", quote: "eu moro na lua" },
       ],
     });
-    const chronicler = new MistralChronicler({ client, model: "mistral-5-flash", memory, blocklist: () => [] });
+    const chronicler = new MistralChronicler({ client, model: "mistral-5-nano", memory, blocklist: () => [] });
     const chronicle = await chronicler.update("", [
       exchange(1, [viewerEntry("ana", "vai bia!"), viewerEntry("bia", "é a C")], "[happy] Minha comida favorita é pizza!\n[excited] Eu moro na lua! [confetti]"),
       exchange(2, [{ at: 0, kind: "show", text: "Bia won round 2" }, { at: 0, kind: "unsaid", why: "blocked", lines: ["Eu moro na lua!"] }], "Boa, Bia!"),

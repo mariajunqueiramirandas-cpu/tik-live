@@ -42,7 +42,7 @@ export function estimateTtsCostUsd(model: string, inputBytes: number): number {
 }
 
 export function estimateCostUsd(model: string, usage: TokenUsage): number {
-  const price = MODEL_PRICES[model] ?? MODEL_PRICES["mistral-5-flash"]!;
+  const price = MODEL_PRICES[model] ?? MODEL_PRICES["mistral-5-nano"]!;
   return (
     (usage.inputTokens * price.input +
       usage.cacheReadTokens * price.cacheRead +

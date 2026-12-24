@@ -49,7 +49,7 @@ const ASSUMED = {
   charsPerToken: 3.3,
   /** How often the host leaves a thought open when the brief lets it. */
   keepsThread: 0.35,
-  model: "mistral-5-flash",
+  model: "mistral-5-nano",
   voice: "voxtral-mini-tts-3-1",
 } as const;
 

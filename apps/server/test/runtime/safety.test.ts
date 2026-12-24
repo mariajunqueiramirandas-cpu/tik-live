@@ -110,14 +110,14 @@ describe("MistralModerator", () => {
 
   it("judges a sentence and returns the verdict", async () => {
     const calls: Array<Record<string, unknown>> = [];
-    expect(await new MistralModerator({ client: fakeClient(calls), model: "mistral-5-flash", settings }).review("Oi, gente!")).toEqual({ safe: true });
+    expect(await new MistralModerator({ client: fakeClient(calls), model: "mistral-5-nano", settings }).review("Oi, gente!")).toEqual({ safe: true });
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.model).toBe("mistral-5-flash");
+    expect(calls[0]?.model).toBe("mistral-5-nano");
   });
 
   it("caches repeat verdicts", async () => {
     const calls: Array<Record<string, unknown>> = [];
-    const moderator = new MistralModerator({ client: fakeClient(calls), model: "mistral-5-flash", settings });
+    const moderator = new MistralModerator({ client: fakeClient(calls), model: "mistral-5-nano", settings });
     await moderator.review("Oi, gente!");
     await moderator.review("Oi, gente!");
     expect(calls).toHaveLength(1);

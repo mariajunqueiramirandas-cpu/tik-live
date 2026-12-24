@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "start": "bun dist/index.js",
-    "build": "bun build src/index.ts --target=bun --outdir=dist --sourcemap=linked",
+    "build": "bun build src/index.ts --target=bun --outdir=dist --sourcemap=linked --external @livekit/rtc-node --external @opentelemetry/api --external @opentelemetry/exporter-trace-otlp-http --external @opentelemetry/resources --external @opentelemetry/sdk-trace-base --external @opentelemetry/semantic-conventions --external @aws-sdk/client-s3 --external @azure/identity --external @azure/storage-blob --external @google-cloud/storage --external @hpcc-js/wasm-zstd --external @msgpack/msgpack --external livekit-client",
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate"
   },

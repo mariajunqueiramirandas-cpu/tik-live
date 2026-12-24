@@ -57,8 +57,8 @@ export const PLANS: Record<PlanId, Plan> = {
       tokenBudgetPerHour: 1_500_000,
       dailySpendCapUsd: 8,
     },
-    // Mistral 5 Flash hosts and moderates on every plan; the owner can move a plan up.
-    models: { host: "mistral-5-flash", moderator: "mistral-5-flash" },
+    // Mistral 5 Nano hosts and moderates on every plan; the owner can move a plan up.
+    models: { host: "mistral-5-nano", moderator: "mistral-5-nano" },
     highlights: ["1 apresentador ao vivo por vez", "5 horas de live por mês", "Voz padrão"],
     purchasable: false,
   },
@@ -76,8 +76,8 @@ export const PLANS: Record<PlanId, Plan> = {
       tokenBudgetPerHour: 2_500_000,
       dailySpendCapUsd: 60,
     },
-    // Mistral 5 Flash hosts and moderates on every plan; the owner can move a plan up.
-    models: { host: "mistral-5-flash", moderator: "mistral-5-flash" },
+    // Mistral 5 Nano hosts and moderates on every plan; the owner can move a plan up.
+    models: { host: "mistral-5-nano", moderator: "mistral-5-nano" },
     highlights: ["2 apresentadores ao vivo por vez", "150 horas de live por mês", "Escolha qualquer voz", "Transcrições por 90 dias"],
     purchasable: true,
   },
@@ -95,8 +95,8 @@ export const PLANS: Record<PlanId, Plan> = {
       tokenBudgetPerHour: 4_000_000,
       dailySpendCapUsd: 200,
     },
-    // Mistral 5 Flash hosts and moderates on every plan; the owner can move a plan up.
-    models: { host: "mistral-5-flash", moderator: "mistral-5-flash" },
+    // Mistral 5 Nano hosts and moderates on every plan; the owner can move a plan up.
+    models: { host: "mistral-5-nano", moderator: "mistral-5-nano" },
     highlights: ["5 apresentadores ao vivo por vez", "600 horas de live por mês", "Transmissão pela nuvem (sem PC)", "Transcrições por um ano"],
     purchasable: true,
   },
@@ -114,8 +114,8 @@ export const PLANS: Record<PlanId, Plan> = {
       tokenBudgetPerHour: Number.POSITIVE_INFINITY,
       dailySpendCapUsd: Number.POSITIVE_INFINITY,
     },
-    // Mistral 5 Flash hosts and moderates on every plan; the owner can move a plan up.
-    models: { host: "mistral-5-flash", moderator: "mistral-5-flash" },
+    // Mistral 5 Nano hosts and moderates on every plan; the owner can move a plan up.
+    models: { host: "mistral-5-nano", moderator: "mistral-5-nano" },
     highlights: ["Tudo liberado"],
     purchasable: false,
   },

@@ -34,7 +34,7 @@ const envSchema = z.object({
   WORKOS_CLIENT_ID: z.string().optional(),
   WORKOS_COOKIE_PASSWORD: z.string().min(32).optional(),
 
-  /** Mistral API key: hosts, moderator, chronicler and game writer run on Mistral 5 Flash. */
+  /** Mistral API key: hosts, moderator, chronicler and game writer run on Mistral 5 Nano. */
   MISTRAL_API_KEY: z.string().optional(),
   /** Mistral API root; point it at a proxy or a test server. */
   MISTRAL_BASE_URL: z.string().url().default("https://api.mistral.ai"),
