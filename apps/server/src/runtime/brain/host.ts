@@ -4,13 +4,15 @@ import type { Logger } from "../../log";
 import { THINKING_OFF_MODELS } from "../safety/gate";
 import type { UsageReport } from "../usage";
 import { PLAY_MUSIC_TOOL, PLAY_MUSIC_TOOL_NAME, readMusicCall } from "./music-tool";
-import { buildSystemPrompt, displayName, reactionSentences, type BriefLayout, type TurnRequest } from "./prompt";
-import { effectTags, SentenceSplitter, toUtterance, type Emotion, type Utterance } from "./sentences";
+import { beatSentences, buildSystemPrompt, displayName, type BriefLayout, type TurnRequest } from "./prompt";
+import { asksForMore, effectTags, SentenceSplitter, toUtterance, type Emotion, type Utterance } from "./sentences";
 
 /** Things the host can do besides talking. */
 export interface HostActions {
   /** The host composed a piece of music (validated). */
   playMusic?(track: MusicTrack): void;
+  /** The host has more to say on this and would like the floor again ([more], ADR-0051). */
+  keepThread?(): void;
 }
 
 /** How big the conversation is and how much of it came from the prompt cache, over recent turns. */
@@ -32,9 +34,6 @@ export interface HostBrain {
   /** Bytes every request carries besides the conversation (system prompt, tools), for the request size budget. */
   requestOverheadBytes?(): number;
 }
-
-/** Longest reply when chat is busy (the brief asks for one or two sentences). */
-const BRIEF_SENTENCES = 2;
 
 /** Models that accept server-side refusal fallbacks (`fallbacks: "default"`). Not Haiku 5.5: it has none. */
 const FALLBACK_CAPABLE = new Set(["claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5"]);
@@ -169,8 +168,9 @@ export class ClaudeHost implements HostBrain {
     const inline = this.layout === "inline";
     const user = (text: string, briefText: string, first: boolean, last: boolean): Anthropic.Beta.BetaTextBlockParam[] => {
       const blocks: Anthropic.Beta.BetaTextBlockParam[] = [{ type: "text", text: first && head ? `${head}\n\n${text}` : text }];
+      // On the room, never the brief: the conversation keeps only a memo of past briefs, so nothing after the room is read again.
+      if (last) (blocks[0] as Anthropic.Beta.BetaTextBlockParam).cache_control = { type: "ephemeral" };
       if (inline) blocks.push({ type: "text", text: `<director>\n${briefText}\n</director>` });
-      if (last) (blocks.at(-1) as Anthropic.Beta.BetaTextBlockParam).cache_control = { type: "ephemeral" };
       return blocks;
     };
     const out: Anthropic.Beta.BetaMessageParam[] = [];
@@ -219,7 +219,7 @@ export class ClaudeHost implements HostBrain {
     );
 
     const splitter = new SentenceSplitter();
-    const maxUtterances = turn.brief ? BRIEF_SENTENCES : sentenceCap(turn, persona.maxSentences);
+    const maxUtterances = sentenceCap(turn, persona.maxSentences);
     let emotion: Emotion = "neutral";
     let produced = 0;
     // Metered from the stream itself, so a reply cut off mid-way is still counted. The API reports
@@ -236,6 +236,7 @@ export class ClaudeHost implements HostBrain {
       if (this.recent.length > CACHE_WINDOW) this.recent.shift();
       this.options.onUsage?.({
         kind: "turn",
+        source: "host",
         model: usage.model,
         inputTokens: usage.input,
         cacheReadTokens: usage.cacheRead,
@@ -248,6 +249,7 @@ export class ClaudeHost implements HostBrain {
     let orphanFx: Effect[] = [];
     const take = function* (sentences: string[]) {
       for (const sentence of sentences) {
+        if (asksForMore(sentence)) actions.keepThread?.();
         const utterance = toUtterance(sentence, emotion);
         if (!utterance) {
           orphanFx = [...orphanFx, ...effectTags(sentence)].slice(0, 2);
@@ -328,12 +330,8 @@ export class ClaudeHost implements HostBrain {
 function sentenceCap(turn: TurnRequest, maxSentences: number): number {
   // A game turn reads a question and its options, so it gets a little more room.
   if (turn.kind === "game" || turn.kind === "perk") return maxSentences + 3;
-  // A gift's moment gets room to be loud (ADR-0046).
-  if (turn.kind === "thanks") return Math.max(2, maxSentences) + 1;
-  const chat = turn.items.filter((item) => item.event.kind === "chat" || item.event.kind === "question").length;
-  // An answer to chat is kept as short as the brief asked: people are waiting on it.
-  if (turn.kind === "react" && chat) return reactionSentences(chat, turn.items.length - chat, maxSentences) + 1;
-  return maxSentences + 1;
+  // An answer on a busy stretch stops right where the brief said.
+  return beatSentences(turn, maxSentences) + (turn.brief ? 0 : 1);
 }
 
 /**
@@ -375,6 +373,7 @@ export class ScriptedHost implements HostBrain {
         return ["[happy] Pode deixar, já vai!"];
       case "show":
         return [`[excited] Que chat animado! Bora seguir com ${turn.segment.title}.`];
+      case "thread":
       case "filler": {
         const fillers = [
           "[thinking] Pergunta rápida pro chat: o que vocês comeram hoje?",

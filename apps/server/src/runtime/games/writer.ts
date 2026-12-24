@@ -141,6 +141,7 @@ export class ClaudeGameWriter implements GameWriter {
     );
     onUsage?.({
       kind: "turn",
+      source: "games",
       model: response.model ?? model,
       inputTokens: response.usage.input_tokens,
       cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,

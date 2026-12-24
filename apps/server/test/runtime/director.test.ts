@@ -48,6 +48,7 @@ function setup(options: { startInStandby?: boolean; streamDelayMs?: number; pers
     speech,
     stage,
     deadAirMs: 7_000, giftPerks: noPerks,
+    showSeed: 0,
     now: clock.now,
     ...options,
   });
@@ -460,7 +461,7 @@ describe("Director with games and context", () => {
 describe("Director ordering", () => {
   const at = (event: ReturnType<typeof chat>, ms: number) => ({ ...event, at: ms });
 
-  it("thanks gifts first, then answers messages oldest first, and moves past older ones it skipped", async () => {
+  it("thanks gifts first, then answers the messages worth most, oldest first, and lets older chatter go", async () => {
     const { director, step, host } = setup();
     director.handleEvent({ kind: "viewers", at: 0, count: 12 });
     await step();
@@ -473,19 +474,19 @@ describe("Director ordering", () => {
     const thanks = host.turns.at(-1)!;
     expect(thanks.kind).toBe("thanks");
     expect(thanks.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["leo"]);
-    expect(thanks.context.brief).toContain("Now: Gifts first: this turn is only for the gifters, everything else waits. Thank e5 (gift).");
+    expect(thanks.context.brief).toContain("Now: This turn is only for the gifters. Thank e5 (gift).");
     await step(2_000);
     const react = host.turns.at(-1)!;
     const who = react.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""));
-    expect(who).toEqual(["ana", "bia", "dani"]);
-    expect(react.context.brief).toContain("Now: Answer e1 (chat), then e2 (chat), then e4 (chat).");
-    // caio's question is older than dani's, so it isn't answered in the same breath, but right after, saying who asked.
+    expect(who).toEqual(["bia", "dani"]);
+    expect(react.context.brief).toContain("Now: Answer e2 (chat), then e4 (chat).");
+    // caio's question didn't make this beat, but it's still fresh, so it gets the next one. ana's remark is let go.
     await step(2_000);
-    const owed = host.turns.at(-1)!;
-    expect(owed).not.toBe(react);
-    expect(owed.kind).toBe("react");
-    expect(owed.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["caio"]);
-    expect(owed.context.brief).toContain("Now: Answer e3 (chat). It came in a bit earlier and you didn't get to it: say who asked.");
+    const next = host.turns.at(-1)!;
+    expect(next).not.toBe(react);
+    expect(next.kind).toBe("react");
+    expect(next.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["caio"]);
+    expect(next.context.brief).toContain("Now: Answer e3 (chat). It came in a bit earlier: say who asked, and keep it quick.");
   });
 
   it("doesn't come back to a question the host moved past but answered anyway", async () => {
@@ -500,26 +501,11 @@ describe("Director ordering", () => {
     host.say = "Thanks, Ana! Trivia, Bia. No rain here, Caio. Pizza always, Dani.";
     await step(2_000);
     const react = host.turns.at(-1)!;
-    expect(react.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["ana", "bia", "dani"]);
+    expect(react.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["bia", "dani"]);
     for (let i = 0; i < 5; i++) await step(2_000);
     const later = host.turns.slice(host.turns.indexOf(react) + 1);
     expect(later.length).toBeGreaterThan(0);
     expect(later.some((turn) => turn.items.some((item) => "viewer" in item.event && item.event.viewer.handle === "caio"))).toBe(false);
-  });
-
-  it("comes back to a question that expired while the host couldn't get to it", async () => {
-    const { director, step, host } = setup();
-    director.handleEvent({ kind: "viewers", at: 0, count: 12 });
-    await step();
-    director.pause();
-    director.handleEvent(chat("lumy", "gato ou cachorro?"));
-    await step(61_000); // gone from the queue
-    director.resume();
-    await step(2_000);
-    const turn = host.turns.at(-1)!;
-    expect(turn.kind).toBe("react");
-    expect(turn.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["lumy"]);
-    expect(turn.context.brief).toContain("you didn't get to it: say who asked");
   });
 
   it("lets a question go once it's too old to answer", async () => {
@@ -528,7 +514,7 @@ describe("Director ordering", () => {
     await step();
     director.pause();
     director.handleEvent(chat("lumy", "gato ou cachorro?"));
-    await step(125_000); // the show was busy for over two minutes
+    await step(61_000); // the show was busy for a minute: the moment passed
     director.resume();
     await step(2_000);
     expect(host.turns.some((turn) => turn.items.some((item) => "viewer" in item.event && item.event.viewer.handle === "lumy"))).toBe(false);

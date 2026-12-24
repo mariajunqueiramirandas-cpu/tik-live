@@ -77,6 +77,7 @@ function setup(options: { persona?: Partial<Persona>; random?: () => number; gif
     stage,
     games,
     deadAirMs: 600_000,
+    showSeed: 0,
     random: options.random ?? (() => 0),
     giftPerks: () => options.giftPerks ?? true,
     now: clock.now,

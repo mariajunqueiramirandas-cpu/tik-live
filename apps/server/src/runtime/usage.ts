@@ -5,6 +5,8 @@ import { dayKey, EMPTY_USAGE, type UsageDelta } from "../repos/usage";
 export type UsageReport =
   | {
       kind: "turn" | "moderation";
+      /** Who asked for a "turn" call: they're metered together, and told apart in the stream's cost log. */
+      source?: "host" | "chronicle" | "games";
       model: string;
       inputTokens: number;
       cacheReadTokens: number;

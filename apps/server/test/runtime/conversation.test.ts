@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { Conversation, type RoomEntry } from "../../src/runtime/brain/conversation";
 import { ViewerMemory } from "../../src/runtime/brain/memory";
 import { buildBrief, type TurnPlan } from "../../src/runtime/brain/prompt";
+import type { QueueItem } from "../../src/runtime/brain/triage";
 import { chat, gift, persona } from "./helpers";
 
 function setup() {
@@ -210,9 +211,10 @@ describe("Conversation", () => {
 });
 
 describe("the director's brief", () => {
+  const item = (event: LiveEvent): QueueItem => ({ event, events: [event], priority: 1, expiresAt: Infinity, queuedAt: 0, seq: 1 });
   const plan: Omit<TurnPlan, "originAt"> = {
     kind: "react",
-    items: [],
+    items: [item(chat("ana", "pizza?"))],
     segment: persona.segments[0]!,
     stats: { viewers: 1_234, likes: 56_789, uptimeMinutes: 12 },
     clock: "Friday 14:05 (afternoon)",
@@ -220,7 +222,8 @@ describe("the director's brief", () => {
   };
 
   it("lists what to cover in order, by id only", () => {
-    const brief = buildBrief(plan, { support: ["e3 (gift)", "e4 (follow)"], chat: ["e5 (question)", "e8 (chat)"] }, { maxSentences: 3, stillSpeaking: false });
+    const items = [item(gift("bia", "Rose", 1)), item(chat("ana", "pizza?")), item(chat("caio", "oi Blip"))];
+    const brief = buildBrief({ ...plan, items }, { support: ["e3 (gift)", "e4 (follow)"], chat: ["e5 (question)", "e8 (chat)"] }, { maxSentences: 3, stillSpeaking: false });
     expect(brief).toBe(
       [
         "Stream: local time Friday 14:05 (afternoon), on air 12 min, 1,234 watching, 56,789 likes.",
@@ -235,9 +238,11 @@ describe("the director's brief", () => {
     const brief = buildBrief(plan, { support: [], chat: ["e5 (question)"] }, { maxSentences: 4, stillSpeaking: false });
     expect(brief).toContain("Now: Answer e5 (question).");
     expect(brief).toContain("Length: 1 or 2 short sentences, under 30 words. Answer right away, no warm-up.");
-    // Thanks alone keep the persona's full room.
-    const thanks = buildBrief(plan, { support: ["e3 (gift)"], chat: [] }, { maxSentences: 4, stillSpeaking: false });
-    expect(thanks).toContain("Length: 1 to 4 short sentences, under 45 words.");
+    // Thanking a follow is one beat too, with nobody waiting on an answer.
+    const items = [item({ kind: "follow", at: 0, viewer: { id: "bia", handle: "bia", nickname: "bia" } })];
+    const thanks = buildBrief({ ...plan, items }, { support: ["e3 (follow)"], chat: [] }, { maxSentences: 4, stillSpeaking: false });
+    expect(thanks).toContain("Length: 1 or 2 short sentences, under 30 words.");
+    expect(thanks).not.toContain("Answer right away");
   });
 
   it("says when the last line is still playing, keeps busy turns short, and carries the game and extras", () => {

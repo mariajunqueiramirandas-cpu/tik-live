@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "bun:test";
 import type { TurnContext } from "../../src/runtime/brain/conversation";
 import { ClaudeHost, HostStalledError } from "../../src/runtime/brain/host";
-import { displayName, type TurnRequest } from "../../src/runtime/brain/prompt";
+import { BEAT_SENTENCES, displayName, type TurnRequest } from "../../src/runtime/brain/prompt";
 import type { UsageReport } from "../../src/runtime/usage";
 import { chat, persona } from "./helpers";
 
@@ -216,7 +216,9 @@ describe("ClaudeHost", () => {
     expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
     const last = messages[2]!.content as Array<{ text: string; cache_control?: unknown }>;
     expect(last.map((block) => block.text)).toEqual(["<room>r2</room>", "<director>\nb2\n</director>"]);
-    expect(last[1]?.cache_control).toEqual({ type: "ephemeral" });
+    // The brief gives way to a memo next turn, so what's cached ends at the room.
+    expect(last[0]?.cache_control).toEqual({ type: "ephemeral" });
+    expect(last[1]?.cache_control).toBeUndefined();
     expect((captured.params!.system as Array<{ text: string }>)[0]?.text).toContain("<director> block");
   });
 
@@ -240,7 +242,7 @@ describe("ClaudeHost", () => {
     expect(captured.calls).toBe(3);
   });
 
-  it("cuts off a rambling reply after maxSentences + 1, and still meters what it used", async () => {
+  it("cuts off a rambling reply a sentence past its beat, and still meters what it used", async () => {
     const captured: Captured = {};
     const usage: UsageReport[] = [];
     const rambling = Array.from({ length: 10 }, (_, i) => `This is sentence number ${i + 1}. `);
@@ -253,9 +255,9 @@ describe("ClaudeHost", () => {
       onUsage: (u) => usage.push(u),
     });
     const out = await collect(host);
-    expect(out).toHaveLength(persona.maxSentences + 1);
-    // Cut off before the API reported output: estimated from the 4 sentences streamed (108 characters).
-    expect(usage).toEqual([{ kind: "turn", model: "claude-haiku-5-5", inputTokens: 40, cacheReadTokens: 2_000, cacheWriteTokens: 300, outputTokens: 36 }]);
+    expect(out).toHaveLength(BEAT_SENTENCES + 1);
+    // Cut off before the API reported output: estimated from the 3 sentences streamed (81 characters).
+    expect(usage).toEqual([{ kind: "turn", source: "host", model: "claude-haiku-5-5", inputTokens: 40, cacheReadTokens: 2_000, cacheWriteTokens: 300, outputTokens: 27 }]);
     expect(host.contextStats()).toEqual({ tokens: 2_340, cachedPct: 85 });
   });
 

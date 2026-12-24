@@ -24,6 +24,8 @@ export type VoiceSettings = z.infer<typeof voiceSettingsSchema>;
  */
 export const STRICTNESS = ["standard", "strict", "spicy"] as const;
 export type Strictness = (typeof STRICTNESS)[number];
+export const GIFT_FLOORS = ["first", "balanced"] as const;
+export type GiftFloor = (typeof GIFT_FLOORS)[number];
 export const GIFT_ASKS = ["light", "active"] as const;
 export type GiftAsks = (typeof GIFT_ASKS)[number];
 
@@ -47,6 +49,13 @@ export const safetySettingsSchema = z.object({
    * On when unset.
    */
   giftPerks: z.boolean().optional(),
+  /**
+   * Who gets the floor when gifts and chat compete (ADR-0051). "first"
+   * (default): every gift goes ahead of everything, at once (ADR-0046).
+   * "balanced": big gifts still do; small ones wait a few seconds for each
+   * other and share the floor with chat.
+   */
+  giftFloor: z.enum(GIFT_FLOORS).optional(),
 });
 export type SafetySettings = z.infer<typeof safetySettingsSchema>;
 

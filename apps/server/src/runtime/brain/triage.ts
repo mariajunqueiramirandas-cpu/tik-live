@@ -1,5 +1,6 @@
 import type { LiveEvent } from "@tik-live/shared";
 import { checkChatInput } from "../safety/rules";
+import { fade } from "./floor";
 import type { ViewerMemory } from "./memory";
 
 export interface QueueItem {
@@ -86,11 +87,21 @@ const TTL_MS: Partial<Record<LiveEvent["kind"], number>> = {
   join: 20_000,
 };
 
+/**
+ * How fast each kind fades (ADR-0051): its worth halves this often, so a new
+ * message goes before an equal one from half a minute ago. Gifts don't fade.
+ */
+const HALF_LIFE_MS: Partial<Record<LiveEvent["kind"], number>> = {
+  chat: 12_000,
+  question: 20_000,
+  follow: 25_000,
+  share: 25_000,
+  join: 12_000,
+};
+
 const FLOOD_WINDOW_MS = 15_000;
 const FLOOD_MAX_MESSAGES = 3;
 const DUPLICATE_WINDOW_MS = 60_000;
-/** Expired questions kept for the director to come back to. */
-const LAPSED_MAX = 8;
 /** A viewer who shares again this soon isn't thanked again: one thank-you per sharer, not one per tap. */
 const SHARE_THANKS_MS = 5 * 60_000;
 /**
@@ -107,8 +118,6 @@ export const GIFT_PRIORITY = 1_000;
  */
 export class Triage {
   private queue: QueueItem[] = [];
-  /** Questions that expired before the host got to them. */
-  private lapsed: QueueItem[] = [];
   private seq = 0;
   private readonly history = new Map<string, Array<{ text: string; at: number }>>();
   private readonly shared = new Map<string, number>();
@@ -167,7 +176,7 @@ export class Triage {
       if (aside) return this.drop(aside, true);
     }
 
-    const ttl = TTL_MS[isQuestion(event) || this.mentionsHost(event) || rank ? "question" : event.kind];
+    const ttl = TTL_MS[this.patience(event)];
     if (ttl === undefined) return this.drop("not queueable");
 
     if ((event.kind === "chat" || event.kind === "question") && this.isDuplicateQueued(event.text)) {
@@ -189,7 +198,7 @@ export class Triage {
       ...(rank ? { tags: [rank === "boss" ? "the dono da live" : "VIP: cut the line"] } : {}),
     };
     this.queue.push(item);
-    this.queue.sort((a, b) => b.priority - a.priority);
+    this.rank();
     const max = this.options.maxQueue ?? 50;
     if (this.queue.length > max) this.queue.length = max;
     return { queued: true, item };
@@ -232,12 +241,10 @@ export class Triage {
     return this.queue.length;
   }
 
-  /** Removes and returns the questions that expired unanswered since the last call, oldest first. */
-  takeLapsed(): QueueItem[] {
-    this.prune();
-    const lapsed = this.lapsed.sort((a, b) => a.seq - b.seq);
-    this.lapsed = [];
-    return lapsed;
+  /** What an item is worth right now: its priority, faded by how long ago it came in. */
+  worth(item: QueueItem): number {
+    const halfLife = HALF_LIFE_MS[this.patience(item.event)];
+    return halfLife === undefined ? item.priority : fade(item.priority, this.now() - item.queuedAt, halfLife);
   }
 
   peek(): readonly QueueItem[] {
@@ -247,16 +254,24 @@ export class Triage {
 
   clear(): void {
     this.queue = [];
-    this.lapsed = [];
   }
 
+  /** Drops what expired and puts what's worth most now first. */
   private prune(): void {
     const now = this.now();
-    this.queue = this.queue.filter((item) => {
-      if (item.expiresAt > now) return true;
-      if (isQuestion(item.event)) this.lapsed = [...this.lapsed, item].slice(-LAPSED_MAX);
-      return false;
-    });
+    this.queue = this.queue.filter((item) => item.expiresAt > now);
+    this.rank();
+  }
+
+  private rank(): void {
+    const worth = new Map(this.queue.map((item) => [item, this.worth(item)]));
+    this.queue.sort((a, b) => (worth.get(b) as number) - (worth.get(a) as number));
+  }
+
+  /** How long a message keeps: one that asks something, names the host or comes from a VIP keeps like a question. */
+  private patience(event: LiveEvent): LiveEvent["kind"] {
+    if (event.kind !== "chat") return event.kind;
+    return isQuestion(event) || this.mentionsHost(event) || this.rankOf(event.viewer.id) ? "question" : "chat";
   }
 
   private mentionsHost(event: LiveEvent): boolean {
@@ -342,7 +357,7 @@ export class Triage {
       ...(item.tags ? { tags: item.tags } : {}),
     };
     this.queue[index] = merged;
-    this.queue.sort((a, b) => b.priority - a.priority);
+    this.rank();
     return merged;
   }
 
