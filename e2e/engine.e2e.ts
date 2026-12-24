@@ -434,3 +434,23 @@ test("a gift paints the wall and takes the title, and both come off when it ends
   const after = await wall();
   expect(after.red, "back to vermilion").toBeGreaterThan(after.blue * 1.5);
 });
+
+test("the host can put a viewer's message under the character, and a vote of its own beside it", async ({ page }) => {
+  await page.evaluate(() => (window as any).__lab.frame(2));
+  const yellow = ([r, g, b]: Rgba) => r > 200 && g > 150 && b < 120;
+  const votes = async () => {
+    let n = 0;
+    for (let y = 170; y <= 480; y += 12) for (let x = 60; x <= 330; x += 12) if (yellow(await probe(page, x, y))) n++;
+    return n;
+  };
+  const before = await votes();
+  await page.evaluate(() => {
+    const lab = (window as any).__lab;
+    lab.message();
+    lab.hostVote();
+    lab.frame(3.5);
+  });
+  await page.locator("canvas").first().screenshot({ path: "test-results/stage-pictures/host-controls.png" });
+  expect(await votes(), "the vote's yellow sheet").toBeGreaterThan(before + 20);
+  expect((await page.evaluate(() => (window as any).__lab.telemetry())).error).toBeNull();
+});

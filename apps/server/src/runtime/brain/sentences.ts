@@ -1,4 +1,5 @@
 import { EFFECTS, EMOTIONS, type Effect, type Emotion } from "@tik-live/shared";
+import { type ControlName, controlTag, type HostControl, isControlTag, tagEnd, withoutControlTags } from "./control-tags";
 
 export { EMOTIONS, type Emotion };
 
@@ -7,6 +8,8 @@ export interface Utterance {
   emotion: Emotion;
   /** Reactions cued in the line with tags like [confetti]; played when it starts. */
   fx?: Effect[];
+  /** Something the host wants the show to do, asked for in this line (ADR-0059). */
+  control?: HostControl | { name: ControlName; unreadable: true };
 }
 
 const MAX_FX_PER_LINE = 2;
@@ -38,7 +41,7 @@ export class SentenceSplitter {
   }
 
   flush(): string[] {
-    const rest = `${this.carry} ${this.buffer}`.trim();
+    const rest = `${this.carry} ${this.buffer.trim()}`.trim();
     this.buffer = "";
     this.carry = "";
     return rest ? [rest] : [];
@@ -56,8 +59,9 @@ export class SentenceSplitter {
   }
 
   /**
-   * Effect tags right after a sentence ("What a gift! [confetti]") belong to
-   * it. Emotion tags there start the next sentence, so only effects are kept.
+   * Effect and control tags right after a sentence ("What a gift! [confetti]",
+   * "Bora votar! [vote: ...]") belong to it. Emotion tags there start the next
+   * sentence, so they're left alone.
    * Returns -1 while a tag is still arriving.
    */
   private withTrailingEffects(end: number): number {
@@ -65,11 +69,14 @@ export class SentenceSplitter {
     let at = end;
     for (;;) {
       const rest = text.slice(at);
-      const tag = rest.match(/^\s*\[([a-z]*)(\])?/i);
-      if (!tag) return at;
-      if (!tag[2]) return tag[0].length === rest.length ? -1 : at; // "[conf" mid-stream: wait
-      if (!(EFFECTS as readonly string[]).includes((tag[1] ?? "").toLowerCase())) return at;
-      at += tag[0].length;
+      const from = at + rest.search(/\S|$/);
+      if (from === text.length) return -1; // the next token may be a tag: it's a moment away
+      const close = tagEnd(text, from);
+      if (close === undefined) return at;
+      if (close === -1) return -1; // "[conf" mid-stream: wait
+      const tag = text.slice(from, close + 1);
+      if (!(EFFECTS as readonly string[]).includes(tag.slice(1, -1).toLowerCase()) && !isControlTag(tag)) return at;
+      at = close + 1;
       if (at >= text.length) return -1; // more tags (or the next sentence) may follow
     }
   }
@@ -80,6 +87,13 @@ export class SentenceSplitter {
     for (let i = 0; i < text.length; i++) {
       const ch = text[i];
       if (ch === "\n") return i + 1;
+      // A question inside a tag ("[vote: Pizza ou hambúrguer? | ...]") doesn't end the sentence around it.
+      if (ch === "[" || ch === "(" || ch === "{") {
+        const close = tagEnd(text, i);
+        if (close === -1) return -1;
+        if (close !== undefined) i = close;
+        continue;
+      }
       if (ch !== "." && ch !== "!" && ch !== "?" && ch !== "…") continue;
       let end = i + 1;
       while (end < text.length && /[.!?…"'”’)\]]/.test(text[end] as string)) end++;
@@ -96,7 +110,7 @@ export class SentenceSplitter {
 }
 
 function stripTags(text: string): string {
-  return text.replace(/\[[^\]]*\]/g, "").trim();
+  return withoutControlTags(text).replace(/\[[^\]]*\]/g, "").trim();
 }
 
 /** The effect tags in a piece of model text, at most two, in order. */
@@ -127,7 +141,8 @@ export function toUtterance(raw: string, fallback: Emotion = "neutral"): Utteran
     if ((EMOTIONS as readonly string[]).includes(candidate)) emotion = candidate;
   }
   const fx = effectTags(raw);
-  const text = raw
+  const control = controlTag(raw);
+  const text = withoutControlTags(raw)
     .replace(/\[[^\]]*\]/g, " ") // emotion tags and any other bracketed directions
     .replace(/(\*\*|__)(.+?)\1/g, "$2") // **bold** keeps its words
     .replace(/\*[^*]+\*/g, " ") // *laughs*
@@ -137,5 +152,5 @@ export function toUtterance(raw: string, fallback: Emotion = "neutral"): Utteran
     .replace(/\s+([,.!?;:])/g, "$1") // "Joe 🎮, hi" -> "Joe, hi"
     .trim();
   if (!/[\p{L}\p{N}]/u.test(text)) return undefined;
-  return fx.length ? { text, emotion, fx } : { text, emotion };
+  return { text, emotion, ...(fx.length ? { fx } : {}), ...(control ? { control } : {}) };
 }

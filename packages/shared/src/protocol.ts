@@ -243,8 +243,12 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("festive"), festive: z.enum(FESTIVE).nullable() }),
   /** A challenge for the whole room or a raffle, with its live count, or null to take it down (ADR-0040). */
   z.object({ v, t: z.literal("challenge"), challenge: challengeSchema.nullable() }),
-  /** A big call to people scrolling past, under the character for a few seconds, or null to take it down (ADR-0037). */
-  z.object({ v, t: z.literal("hook"), text: z.string().max(60).nullable() }),
+  /**
+   * A big call to people scrolling past, under the character for a few
+   * seconds, or null to take it down (ADR-0037). With `by`, it's what that
+   * viewer wrote, put up by the host (ADR-0059).
+   */
+  z.object({ v, t: z.literal("hook"), text: z.string().max(60).nullable(), by: z.string().max(40).optional() }),
   /** The stream's like and gift goals and how far along they are; an empty list hides them (ADR-0036). */
   z.object({ v, t: z.literal("goals"), goals: z.array(goalViewSchema).max(GOAL_KINDS.length) }),
   /** What's coming up on the show, soonest first, with times relative to receipt (ADR-0028). */
@@ -333,8 +337,8 @@ export interface RuntimeSnapshot {
   ranking: LoopRankingStatus;
   /** The stream's like and gift goals, when the stage shows them (ADR-0036). */
   goals: GoalView[];
-  /** Chat's vote on the last segment's game, while it's open. */
-  vote: { segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null;
+  /** Chat's vote on the last segment's game, while it's open; with `title`, one the host opened itself (ADR-0059). */
+  vote: { title?: string; segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null;
   /** The DJ, when it's on: its track, whether the stage hears it and what's on the server's disk (ADR-0055). */
   dj: DjStatus | null;
   stats: { viewers: number; likes: number; diamonds: number; messages: number; follows: number; uptimeSec: number };
