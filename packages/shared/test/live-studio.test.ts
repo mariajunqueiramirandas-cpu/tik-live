@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fitLiveStudioProbe, LIVE_STUDIO_ACTIONS, LIVE_STUDIO_SUBPROTOCOL, type LiveStudioProbe } from "../src/broadcast";
@@ -268,6 +268,23 @@ describe("TikTok LIVE Studio scene file", () => {
     const sources = browserSources(dir);
     expect(sources).toHaveLength(1);
     expect(sources[0]).toMatchObject({ name: "Vincular", visible: true, payload: { url: rotatedUrl, cx: 1080, cy: 1920, enableAudio: true } });
+    expect(readLocalTikTokStore(dir).stageSourceUrl).toBe(rotatedUrl);
+  });
+
+  it("sees a rotated stage key even when the file keeps its size and timestamp", () => {
+    const dir = storeDir();
+    const file = path.join(dir, "services.json");
+    const stamp = new Date("2026-01-01T00:00:00Z");
+    const stageUrl = "http://localhost:8080/s/abcdefgh12345678";
+    injectStageIntoTikTokStore(stageUrl, dir);
+    utimesSync(file, stamp, stamp);
+    const size = statSync(file).size;
+    expect(readLocalTikTokStore(dir).stageSourceUrl).toBe(stageUrl);
+
+    const rotatedUrl = "http://localhost:8080/s/zyxwvuts87654321";
+    injectStageIntoTikTokStore(rotatedUrl, dir);
+    utimesSync(file, stamp, stamp);
+    expect(statSync(file).size).toBe(size);
     expect(readLocalTikTokStore(dir).stageSourceUrl).toBe(rotatedUrl);
   });
 

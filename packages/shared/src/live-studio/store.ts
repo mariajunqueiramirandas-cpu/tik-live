@@ -232,6 +232,8 @@ export function injectStageIntoTikTokStore(
 
     copyFileSync(servicesPath, `${servicesPath}.lantern-backup`);
     writeAtomically(servicesPath, JSON.stringify(parsed, null, 2));
+    // A rotated stage key keeps the file's size, and two quick writes can share a timestamp, so the stamp alone can miss this change.
+    cache = null;
     const written = rootOf(JSON.parse(readFileSync(servicesPath, "utf8")) as TTStoreServicesShape).SourceService?.state?.sceneSource?.[sceneId]?.data ?? {};
     if (!Object.values(written).some((source) => urlOf(source) === stageUrl)) {
       return { ok: false, detail: "A cena foi gravada, mas a fonte do palco não aparece no arquivo do TikTok LIVE Studio. Tente de novo." };

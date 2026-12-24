@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
   evaluateStreamSchedule,
   type BroadcasterList,
@@ -111,13 +111,19 @@ class FakeLiveStudio implements LiveStudioClient {
 const broadcaster = new FakeBroadcaster();
 const liveStudio = new FakeLiveStudio();
 let server: TestServer;
+/** The time the server sees, when a test sets one; the real time otherwise. */
+let serverTime: number | null = null;
 
 beforeAll(async () => {
   server = await startTestServer({
     env: { BROADCAST_ENABLED: "true", BROADCASTER_URL: "http://broadcaster:8090", BROADCASTER_TOKEN: "b".repeat(32), BROADCAST_STAGE_ORIGIN: "http://lantern-app:8080" },
     broadcaster,
     liveStudio,
+    now: () => serverTime ?? Date.now(),
   });
+});
+afterEach(() => {
+  serverTime = null;
 });
 afterAll(async () => {
   await server.close();
@@ -427,6 +433,14 @@ describe("scheduled stream hours", () => {
     });
     const channel = created.body.channel;
 
+    // Saving hours applies them right away, so the server's clock must be outside the window too:
+    // on the real clock this failed on Wednesdays from 20:00 to 23:00 BRT.
+    const checkAt = async (iso: string) => {
+      serverTime = Date.parse(iso);
+      await server.deps.manager.checkSchedules();
+    };
+    serverTime = Date.parse("2026-10-21T22:00:00Z");
+
     const saved = await server.json<{ channel: ChannelDto }>(`/api/channels/${channel.id}/broadcast`, {
       method: "PUT",
       user: "schedcaster",
@@ -454,18 +468,18 @@ describe("scheduled stream hours", () => {
     const stopsBefore = liveStudio.stops;
 
     // 19:30 BRT on Wednesday -> outside window, remains stopped
-    await server.deps.manager.checkSchedules(new Date("2026-10-21T22:30:00Z"));
+    await checkAt("2026-10-21T22:30:00Z");
     let checkChannel = await server.json<{ channel: ChannelDto }>(`/api/channels/${channel.id}`, { user: "schedcaster" });
     expect(checkChannel.body.channel.desiredState).toBe("stopped");
 
     // 20:05 BRT on Wednesday -> inside window, starts automatically (including TikTok LIVE Studio!)
-    await server.deps.manager.checkSchedules(new Date("2026-10-21T23:05:00Z"));
+    await checkAt("2026-10-21T23:05:00Z");
     await eventually(() => liveStudio.starts === startsBefore + 1);
     checkChannel = await server.json<{ channel: ChannelDto }>(`/api/channels/${channel.id}`, { user: "schedcaster" });
     expect(checkChannel.body.channel.desiredState).toBe("running");
 
     // 23:01 BRT on Wednesday -> window ended, stops automatically
-    await server.deps.manager.checkSchedules(new Date("2026-10-22T02:01:00Z"));
+    await checkAt("2026-10-22T02:01:00Z");
     await eventually(() => liveStudio.stops === stopsBefore + 1);
     checkChannel = await server.json<{ channel: ChannelDto }>(`/api/channels/${channel.id}`, { user: "schedcaster" });
     expect(checkChannel.body.channel.desiredState).toBe("stopped");

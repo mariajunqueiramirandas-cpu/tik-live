@@ -55,6 +55,8 @@ export async function startTestServer(
     liveStudio?: LiveStudioClient;
     /** Every host's voice; captions only by default. */
     tts?: () => TtsProvider;
+    /** The server's clock; the real one by default. */
+    now?: () => number;
   } = {},
 ): Promise<TestServer> {
   const config = testConfig({ PUBLIC_URL: "http://localhost:9999", ...options.env });
@@ -67,6 +69,7 @@ export async function startTestServer(
     ...(options.identity ? { identity: options.identity } : {}),
     ...(options.broadcaster ? { broadcaster: options.broadcaster } : {}),
     ...(options.liveStudio ? { liveStudio: options.liveStudio } : {}),
+    ...(options.now ? { now: options.now } : {}),
     runtimeOverrides: {
       makeSource: (channel) => {
         const source = new ManualSource();
