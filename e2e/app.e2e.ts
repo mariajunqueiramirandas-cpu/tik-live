@@ -159,12 +159,12 @@ test("the stage page renders and connects", async ({ page, request }) => {
           const canvas = document.getElementById("stage") as HTMLCanvasElement;
           const gl = canvas.getContext("webgl2")!;
           const out = new Uint8Array(4);
-          gl.readPixels(canvas.width / 2, Math.round(canvas.height * 0.625), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+          gl.readPixels(canvas.width / 2, Math.round(canvas.height * (1 - 504 / 1920)), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
           resolve([...out]);
         }),
       ),
   );
-  // The character is drawn at the stage's upper middle: bright, not background.
+  // The middle of the character (y 504 of 1920, ORB in the engine's character.ts): bright, not background.
   expect(pixel[0]! + pixel[1]! + pixel[2]!).toBeGreaterThan(200);
   expect(problems).toEqual([]);
 });
