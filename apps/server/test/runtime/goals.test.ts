@@ -48,14 +48,42 @@ describe("the room's events", () => {
   it("opens a taste with likes, and likes make the real thing last", () => {
     const goals = room();
     goals.like("ana", "ana", 100, 0);
-    expect(run(goals, 0, LAND_MS + TASTE_MS + 2_000).map((h) => h.type)).toEqual(["land", "start", "end"]);
-    const back = LAND_MS + TASTE_MS + 3_000;
+    expect(run(goals, 0, LAND_MS + TASTE_MS + VOTE_MS + 2_000).map((h) => h.type)).toEqual(["land", "start", "end", "vote", "next"]);
+    const back = LAND_MS + TASTE_MS + VOTE_MS + 3_000;
     goals.gift("ana", "ana", 100, back);
     run(goals, back, back + LAND_MS + 1_000);
     const left = goals.view(back + LAND_MS + 1_000).leftMs;
     goals.like("ana", "ana", 100, back + LAND_MS + 1_000);
     goals.tick(true, 20, back + LAND_MS + 1_000);
     expect(goals.view(back + LAND_MS + 1_000).leftMs).toBe(left + 30_000);
+  });
+
+  it("moves on after a taste, so a room that only likes still goes through every event", () => {
+    const goals = room({ likes: 100, gifts: 1_000 });
+    goals.gift("bia", "bia", 40, 0);
+    const seen: RoomEvent[] = [];
+    for (let i = 0; i < SHOW_EVENTS.length; i++) {
+      const from = i * 5 * MIN;
+      goals.like("ana", "ana", 100, from);
+      const landed = run(goals, from, from + 4 * MIN).find((h) => h.type === "land");
+      if (landed?.type === "land") seen.push(landed.event);
+    }
+    expect(seen).toHaveLength(SHOW_EVENTS.length);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1]);
+    expect(new Set(seen).size).toBeGreaterThanOrEqual(SHOW_EVENTS.length - 2);
+    // The diamonds already in count toward whatever is next.
+    expect(goals.bars()[1]).toEqual({ kind: "gifts", value: 40, target: 1_000, level: 1 });
+  });
+
+  it("opens what chat voted for after a taste, when diamonds filled the bar during the vote", () => {
+    const goals = room();
+    goals.like("ana", "ana", 100, 0);
+    run(goals, 0, LAND_MS + TASTE_MS + 1_000);
+    const second = goals.view(0).options[1]?.event as RoomEvent;
+    goals.vote("ana", ROOM_EVENT_INFO[second].vote);
+    goals.gift("bia", "bia", 100, LAND_MS + TASTE_MS + 2_000);
+    const landed = run(goals, LAND_MS + TASTE_MS + 2_000, LAND_MS + TASTE_MS + VOTE_MS + 5_000).find((h) => h.type === "land");
+    expect(landed).toMatchObject({ event: second, taste: false });
   });
 
   it("turns one huge gift into one longer event, with a fair start on the next bar", () => {

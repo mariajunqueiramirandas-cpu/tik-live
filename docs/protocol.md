@@ -431,7 +431,8 @@ What the room is unlocking and where that stands, whole each time it changes
 are filling), `land` (just reached: a poster with who took it there in
 `thanks` and how many more in `others`), `on` (the event itself: the stage
 wears its colors, clothes and voice wherever a gift hasn't bought them) or
-`vote` (chat chooses the next between the two `options`, by typing a word).
+`vote` (chat chooses the next between the two `options`, by typing a word;
+after a taste too, [ADR-0069](adr/0069-likes-move-the-room-on.md)).
 `leftMs` is what's left of the phase and `lastsMs` how long the event is.
 `taste` says likes opened it, for less time; `waiting`, that it's reached and
 waits for the game on screen; `counts` is how many times each of the event's
@@ -470,15 +471,15 @@ an empty `items` hides the panel.
 { "v": 1, "t": "leaders", "board": "gifts", "windowMin": 60, "rows": [{ "name": "duda", "value": 25300 }, { "name": "lu.desenha", "value": 1200 }] }
 ```
 
-A ranking for the stage's card, most first (up to five; the stage shows
-three): `board` `likes` counts likes over the last 15 minutes
+A ranking for the stage, most first (up to five): `board` `likes` counts likes over the last 15 minutes
 ([ADR-0028](adr/0028-up-next-likes-and-loop-ranking.md)), `gifts` counts
 diamonds over the last hour ([ADR-0029](adr/0029-gifts-power-ups-and-final-vote.md)).
 Anything older than `windowMin` no longer counts, so a board changes as
 things expire. Each board is sent at most once a second, and right after
 `hello`; empty `rows` takes that board off the card. The stage shows each
 board's first place on the kings card, both at once, and a board's top three
-on the moment stage when they change ([ADR-0049](adr/0049-stage-hud-redesign.md)).
+on the moment stage when they change ([ADR-0049](adr/0049-stage-hud-redesign.md)),
+and all five likers right of TikTok's comments ([ADR-0068](adr/0068-top-likers-beside-the-comments.md)).
 
 #### `sfx`
 
