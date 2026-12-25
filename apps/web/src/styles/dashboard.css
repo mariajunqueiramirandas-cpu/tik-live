@@ -1,7 +1,6 @@
 @import "@fontsource-variable/geist";
 
-/* The app has its own entry point. Keep the landing page and stage on their
-   original palette and type, including when the app opens a portaled dialog. */
+/* Shared by the dashboard and public page. The stage uses its own entry point. */
 @layer tokens {
   :root {
     --abyss: #090909;
