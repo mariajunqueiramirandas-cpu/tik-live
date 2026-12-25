@@ -120,7 +120,7 @@ export default function Billing() {
 
   if (isPending || !billing) {
     return (
-      <div className={cx(p.page, p.narrow)}>
+      <div className={p.page}>
         <Skeleton height={40} width={260} />
         <Skeleton height={320} />
       </div>
@@ -139,7 +139,7 @@ export default function Billing() {
   const emailProblem = checkout.error instanceof ApiError && checkout.error.code === "email_required";
 
   return (
-    <div className={cx(p.page, p.narrow)}>
+    <div className={p.page}>
       <header className={p.header}>
         <div>
           <h1>Plano e assinatura</h1>

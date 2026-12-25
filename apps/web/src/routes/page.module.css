@@ -7,9 +7,6 @@
     padding: var(--s-10) var(--gutter) var(--s-16);
     max-width: 1300px;
   }
-  .narrow {
-    max-width: 960px;
-  }
   .header {
     display: flex;
     align-items: center;

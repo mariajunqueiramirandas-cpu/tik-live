@@ -42,7 +42,15 @@ test("create a host, go live in practice mode, pause, resume and stop", async ({
 
   await page.getByRole("button", { name: "Entrar ao vivo" }).first().click();
   await expect(page.getByText("Ao vivo", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Jogos" })).toBeVisible();
+  // Desktop tools share a row across the studio, then stack on a phone.
+  const segments = page.getByRole("heading", { name: "Quadro", exact: true });
+  const games = page.getByRole("heading", { name: "Jogos", exact: true });
+  await expect(games).toBeVisible();
+  await expect(segments).toBeVisible();
+  const desktopSegments = (await segments.boundingBox())!;
+  const desktopGames = (await games.boundingBox())!;
+  expect(desktopGames.x).toBeGreaterThan(desktopSegments.x + desktopSegments.width);
+  expect(Math.abs(desktopGames.y - desktopSegments.y)).toBeLessThan(5);
   // The scripted host speaks; its lines show up in the room.
   const room = page.getByRole("log");
   await expect(room.getByText("E2E Pip", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
@@ -50,6 +58,8 @@ test("create a host, go live in practice mode, pause, resume and stop", async ({
   // On a phone the studio never scrolls sideways (the health row scrolls on its own).
   await page.setViewportSize({ width: 360, height: 800 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect((await games.boundingBox())!.y).toBeGreaterThan((await segments.boundingBox())!.y);
+  await expect(page.getByRole("button", { name: "Pausar o apresentador" })).toBeInViewport();
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // Kill switch: the button flips at once and the host confirms.

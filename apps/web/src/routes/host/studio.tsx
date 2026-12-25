@@ -5,7 +5,7 @@ import { useStudio } from "../../lib/studio";
 import { Button } from "../../ui/Button";
 import { Banner } from "../../ui/Display";
 import { toast } from "../../ui/toast-store";
-import { Controls } from "./Controls";
+import { Controls, ShowTools } from "./Controls";
 import { Health } from "./Health";
 import { Room } from "./Room";
 import { StageMonitor } from "./StageMonitor";
@@ -127,6 +127,7 @@ export default function Studio() {
         <Room store={store} host={channel.name} />
         {onAir ? <Controls store={store} onAir={onAir} /> : <OffAir />}
       </div>
+      {onAir && <ShowTools store={store} />}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 @layer components {
   .studio {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s-4);
   }
   .banners {
@@ -112,7 +113,7 @@
     display: grid;
     grid-template-rows: auto 1fr;
     min-height: 0;
-    height: clamp(440px, 65dvh, 760px);
+    height: clamp(460px, 62dvh, 640px);
     border-radius: var(--r-panel);
     background: var(--trench);
     box-shadow: inset 0 0 0 1px var(--hairline);
@@ -285,16 +286,55 @@
     gap: var(--s-5);
     align-content: start;
   }
-  /* Each tool in the column reads as its own block. */
-  .segments,
-  .queue,
-  .games,
-  .dj,
-  .upNext,
-  .goals,
-  .likers {
+  .tools {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s-5);
+    align-items: start;
+    margin-top: var(--s-2);
+  }
+  .toolColumn, .roomStats {
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-5);
+    min-width: 0;
+    padding: var(--s-5);
+    background: var(--trench);
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-panel);
+    overflow-wrap: anywhere;
+  }
+  .roomStats {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr));
+  }
+  .toolColumn > * + *, .controls > .upNext {
     padding-top: var(--s-4);
     border-top: 1px solid var(--hairline);
+  }
+  .tools .paneHead, .gameActions {
+    flex-wrap: wrap;
+    row-gap: var(--s-1);
+  }
+  .tools .paneHead h2 { white-space: normal; }
+  .toolColumn > *, .gameForm, .testForm {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  @container workspace (width < 1030px) {
+    .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .arcadeColumn { grid-column: 1 / -1; }
+    .arcadeColumn:has(.queue) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .toolColumn > .queue {
+      padding-top: 0;
+      border: 0;
+    }
+  }
+  @container workspace (width < 720px) {
+    .tools, .arcadeColumn:has(.queue) { grid-template-columns: minmax(0, 1fr); }
+    .toolColumn, .roomStats { padding: var(--s-4); }
   }
   .kill {
     display: grid;
@@ -352,7 +392,6 @@
   .dj,
   .upNext,
   .goals,
-  .likers,
   .ranking {
     display: grid;
     gap: var(--s-2);
@@ -371,7 +410,7 @@
     font-weight: 580;
   }
   .ranking h3,
-  .likers h2,
+  .rankingBoard h2,
   .goals h2,
   .upNext h2 {
     display: inline-flex;
@@ -379,7 +418,7 @@
     gap: 6px;
   }
   .ranking h3 svg,
-  .likers h2 svg,
+  .rankingBoard h2 svg,
   .goals h2 svg,
   .goalLabel svg,
   .upNext h2 svg {
@@ -460,6 +499,7 @@
   }
   .segmentList {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
   .segment {
@@ -675,10 +715,6 @@
   .queueList li::marker {
     color: var(--mist);
   }
-  .tests {
-    border-top: 1px solid var(--hairline);
-    padding-top: var(--s-3);
-  }
   .tests summary {
     cursor: pointer;
     color: var(--haze);
@@ -749,7 +785,7 @@
   .quickLinks a:hover { text-decoration: underline; }
   .quickLinks svg:last-child { margin-left: auto; }
 
-  @media (max-width: 1140px) {
+  @container workspace (width < 900px) {
     .grid {
       grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
     }
@@ -768,7 +804,7 @@
       align-items: start;
     }
   }
-  @media (max-width: 720px) {
+  @container workspace (width < 650px) {
     .grid, .studio:not([data-on-air]) .grid {
       grid-template-columns: minmax(0, 1fr);
     }

@@ -811,11 +811,15 @@ function CloudBroadcast() {
 export default function Setup() {
   return (
     <div className={s.layout}>
-      <Source />
-      <StageLink />
-      <ScheduledStreamHours />
-      <TikTokLiveStudio />
-      <CloudBroadcast />
+      <div className={s.column}>
+        <Source />
+        <ScheduledStreamHours />
+        <CloudBroadcast />
+      </div>
+      <div className={s.column}>
+        <StageLink />
+        <TikTokLiveStudio />
+      </div>
     </div>
   );
 }

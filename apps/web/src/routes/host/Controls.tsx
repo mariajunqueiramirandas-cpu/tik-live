@@ -496,7 +496,7 @@ function Rankings({ leaders }: { leaders: RuntimeSnapshot["leaders"] }) {
     { key: "gifts", title: "Top presentes", window: "última hora", icon: <Gift aria-hidden />, unit: ["diamante", "diamantes"] as [string, string], empty: "Nenhum presente na última hora." },
   ] as const;
   return (
-    <div className={s.likers}>
+    <>
       {boards.map((board) => (
         <div key={board.key} className={s.rankingBoard}>
           <div className={s.paneHead}>
@@ -512,7 +512,7 @@ function Rankings({ leaders }: { leaders: RuntimeSnapshot["leaders"] }) {
           )}
         </div>
       ))}
-    </div>
+    </>
   );
 }
 
@@ -601,7 +601,6 @@ function DjPane({ store, dj, disabled, onAir }: { store: StudioStore; dj: DjStat
 
 export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean }) {
   const snapshot = useStudio(store, (st) => st.snapshot);
-  const { channel } = useHost();
   const connected = useStudio(store, (st) => st.connection === "open");
   const sayRef = useRef<HTMLTextAreaElement>(null);
   const paused = snapshot?.paused ?? false;
@@ -659,69 +658,85 @@ export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean 
       {snapshot && onAir && (snapshot.upNext ?? []).length > 0 && <UpNext items={snapshot.upNext} />}
 
       {snapshot && onAir && snapshot.vote && <FinalVote vote={snapshot.vote} />}
-
-      {snapshot && <Arcade store={store} arcade={snapshot.arcade ?? null} mode={snapshot.showMode ?? "normal"} inSec={snapshot.robotInSec ?? null} disabled={!usable} />}
-
-      {snapshot && <Games store={store} game={snapshot.game ?? null} ranking={snapshot.ranking ?? { rows: [], games: 0, revealing: false }} disabled={!usable} />}
-
-      {snapshot && onAir && (snapshot.goals ?? []).length > 0 && <Goals goals={snapshot.goals} event={snapshot.roomEvent} />}
-      {snapshot && onAir && <Rankings leaders={snapshot.leaders ?? { likes: [], gifts: [] }} />}
-
-      {snapshot && <DjPane store={store} dj={snapshot.dj ?? null} disabled={!usable} onAir={onAir} />}
-
-      {snapshot && snapshot.segments.length > 0 && (
-        <div className={s.segments}>
-          <div className={s.paneHead}>
-            <h2 id="segment-heading">Quadro</h2>
-            {onAir && !snapshot.arcade && <span className={s.paneHint}>{minutesLeft(snapshot.segment.endsInSec)}</span>}
-          </div>
-          <ul role="list" aria-labelledby="segment-heading" className={s.segmentList}>
-            {snapshot.segments.map((segment) => {
-              const current = segment.id === snapshot.segment.id;
-              const game = segment.game;
-              return (
-                <li key={segment.id}>
-                  <button
-                    type="button"
-                    className={cx(s.segment, current && s.segmentCurrent)}
-                    aria-current={current || undefined}
-                    disabled={!usable || current}
-                    onClick={() => void send(store, { kind: "segment", id: segment.id }, { segment: { ...snapshot.segment, id: segment.id, title: segment.title } })}
-                  >
-                    <span className={s.segmentDot} aria-hidden />
-                    <span className={s.segmentTitle}>{segment.title}</span>
-                    {game && (
-                      <span className={s.segmentGame}>
-                        <Gamepad2 aria-hidden />
-                        <span className="visually-hidden">, jogo: </span>
-                        {game === "random" ? "Aleatório" : GAME_LABELS[game]}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      {snapshot && snapshot.queue.length > 0 && (
-        <div className={s.queue}>
-          <div className={s.paneHead}>
-            <h2 id="queue-heading">A seguir</h2>
-            <span className={s.paneHint}>{snapshot.queue.length} na fila</span>
-          </div>
-          <ol aria-labelledby="queue-heading" className={s.queueList}>
-            {snapshot.queue.slice(0, 5).map((item, i) => (
-              <li key={`${item.who}-${i}`}>
-                <strong>{item.who}</strong> <span className={s.dim}>{item.text}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-
-      <TestEvents store={store} disabled={!usable} />
     </aside>
+  );
+}
+
+/** Tools below the stage share the full width of the studio. */
+export function ShowTools({ store }: { store: StudioStore }) {
+  const snapshot = useStudio(store, (st) => st.snapshot);
+  const connected = useStudio(store, (st) => st.connection === "open");
+  if (!snapshot) return null;
+
+  return (
+    <section className={s.tools} aria-label="Ferramentas da live">
+      <div className={s.toolColumn}>
+        {snapshot.segments.length > 0 && (
+          <div className={s.segments}>
+            <div className={s.paneHead}>
+              <h2 id="segment-heading">Quadro</h2>
+              {!snapshot.arcade && <span className={s.paneHint}>{minutesLeft(snapshot.segment.endsInSec)}</span>}
+            </div>
+            <ul role="list" aria-labelledby="segment-heading" className={s.segmentList}>
+              {snapshot.segments.map((segment) => {
+                const current = segment.id === snapshot.segment.id;
+                const game = segment.game;
+                return (
+                  <li key={segment.id}>
+                    <button
+                      type="button"
+                      className={cx(s.segment, current && s.segmentCurrent)}
+                      aria-current={current || undefined}
+                      disabled={!connected || current}
+                      onClick={() => void send(store, { kind: "segment", id: segment.id }, { segment: { ...snapshot.segment, id: segment.id, title: segment.title } })}
+                    >
+                      <span className={s.segmentDot} aria-hidden />
+                      <span className={s.segmentTitle}>{segment.title}</span>
+                      {game && (
+                        <span className={s.segmentGame}>
+                          <Gamepad2 aria-hidden />
+                          <span className="visually-hidden">, jogo: </span>
+                          {game === "random" ? "Aleatório" : GAME_LABELS[game]}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        <DjPane store={store} dj={snapshot.dj ?? null} disabled={!connected} onAir />
+
+        <TestEvents store={store} disabled={!connected} />
+      </div>
+      <div className={s.toolColumn}>
+        <Games store={store} game={snapshot.game ?? null} ranking={snapshot.ranking ?? { rows: [], games: 0, revealing: false }} disabled={!connected} />
+      </div>
+      <div className={cx(s.toolColumn, s.arcadeColumn)}>
+        <Arcade store={store} arcade={snapshot.arcade ?? null} mode={snapshot.showMode ?? "normal"} inSec={snapshot.robotInSec ?? null} disabled={!connected} />
+
+        {snapshot.queue.length > 0 && (
+          <div className={s.queue}>
+            <div className={s.paneHead}>
+              <h2 id="queue-heading">A seguir</h2>
+              <span className={s.paneHint}>{snapshot.queue.length} na fila</span>
+            </div>
+            <ol aria-labelledby="queue-heading" className={s.queueList}>
+              {snapshot.queue.slice(0, 5).map((item, i) => (
+                <li key={`${item.who}-${i}`}>
+                  <strong>{item.who}</strong> <span className={s.dim}>{item.text}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </div>
+      <div className={s.roomStats}>
+        {(snapshot.goals ?? []).length > 0 && <Goals goals={snapshot.goals} event={snapshot.roomEvent} />}
+        <Rankings leaders={snapshot.leaders ?? { likes: [], gifts: [] }} />
+      </div>
+    </section>
   );
 }

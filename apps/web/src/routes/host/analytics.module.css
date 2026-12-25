@@ -6,10 +6,13 @@
     align-items: start;
   }
   .main {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
     display: grid;
     gap: var(--s-8);
     min-width: 0;
   }
+  .main > section { min-width: 0; grid-template-columns: minmax(0, 1fr); }
   .detail {
     display: grid;
     gap: var(--s-5);
@@ -153,9 +156,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  @media (max-width: 1000px) {
+  @container workspace (width < 800px) {
     .layout {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }

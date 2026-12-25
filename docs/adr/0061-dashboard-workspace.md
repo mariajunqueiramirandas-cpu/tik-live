@@ -25,6 +25,11 @@ gallery reads the existing presets and links to the creation form with
 a preset ID. The creator can review the selection before submitting.
 The sidebar, mobile drawer and command palette all lead to the gallery.
 
+Use the space available beside the sidebar to choose the column count.
+Keep pause and speech controls beside the live preview and chat. Put show
+tools, audience goals and rankings in rows below them. On phones, stack
+the tools and keep the pause button at the bottom of the screen.
+
 ## Options Considered
 
 ### Dashboard theme and shared preset gallery (chosen)
