@@ -11,7 +11,7 @@ import {
   type LiveStudioProbe,
   type StreamSchedule,
 } from "@tik-live/shared";
-import { CalendarClock, Download, Film, KeyRound, RefreshCw, Sparkles, Trash2, Video, Wand2 } from "lucide-react";
+import { CalendarClock, Download, Film, KeyRound, RefreshCw, Sparkles, Trash2, Video } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, call, errorMessage } from "../../lib/api";
@@ -456,13 +456,11 @@ function TikTokLiveStudio() {
   const download = config?.bridge.download ?? false;
   const megabytes = config?.bridge.bytes ? Math.round(config.bridge.bytes / 1_000_000) : null;
   // The stage source in Studio is only right if it shows this host's current stage link.
-  const stageNote = probe?.stagePending
-    ? "Fonte do palco: será gravada quando você fechar o TikTok LIVE Studio"
-    : probe?.stageSourceUrl
-      ? probe.stageSourceUrl === channel.stageUrl
-        ? "Fonte Vincular (1080×1920) configurada"
-        : "Fonte Vincular com um link antigo do palco: clique em Configurar palco na cena"
-      : null;
+  const stageNote = probe?.stageSourceUrl
+    ? probe.stageSourceUrl === channel.stageUrl
+      ? "Fonte Vincular (1080×1920) configurada"
+      : "Fonte Vincular com um link antigo do palco: atualize a fonte dentro do TikTok LIVE Studio"
+    : null;
   const cameraSources = probe?.cameraEffects?.sources ?? [];
 
   return (
@@ -520,7 +518,7 @@ function TikTokLiveStudio() {
           </p>
         )}
         {stageNote && (
-          <p className={s.status} data-ok={probe?.stageSourceUrl === channel.stageUrl && !probe?.stagePending}>
+          <p className={s.status} data-ok={probe?.stageSourceUrl === channel.stageUrl}>
             <span className={s.statusDot} aria-hidden />
             {stageNote}
           </p>
@@ -541,14 +539,6 @@ function TikTokLiveStudio() {
               Abrir TikTok LIVE Studio
             </Button>
           )}
-          <Button
-            variant="ghost"
-            icon={<Wand2 aria-hidden />}
-            busy={actionMutation.isPending}
-            onClick={() => actionMutation.mutate({ action: "inject_stage" })}
-          >
-            Configurar palco na cena (1 clique)
-          </Button>
           {(!channel.tiktokUsername || (detectedHandle && detectedHandle !== channel.tiktokUsername)) && (
             <Button
               variant="ghost"

@@ -53,7 +53,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0045](0045-automatic-dj.md) | An automatic DJ with Creative Commons tracks | Superseded by 0055 (the chip's place amended by 0049) |
 | [0046](0046-gifts-first-and-hype-mode.md) | Gifts first, every time, and hype mode on stage | Proposed (a setting since 0051, on by default) |
 | [0047](0047-bridge-agent-pairing-and-distribution.md) | Pairing and handing out the Local Bridge Agent | Proposed |
-| [0048](0048-live-studio-bridge-reliability.md) | One TikTok LIVE Studio client, one socket, no lost stops | Proposed |
+| [0048](0048-live-studio-bridge-reliability.md) | One TikTok LIVE Studio client, one socket, no lost stops | Proposed (the stage-source write is removed by 0064) |
 | [0049](0049-stage-hud-redesign.md) | A stage HUD built to keep people watching | Proposed (the safe frame's numbers amended by 0050) |
 | [0050](0050-safe-frame-measured-on-a-phone.md) | The stage's safe frame, measured on a phone | Proposed |
 | [0051](0051-a-host-that-lives-in-the-moment.md) | A host that lives in the moment: worth instead of a queue, short beats, letting go | Proposed |
@@ -68,6 +68,8 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0060](0060-the-robot-visits-the-show.md) | The normal show with visits from the robot, called by the host | Proposed |
 | [0061](0061-dashboard-workspace.md) | Dashboard workspace and character templates | Proposed (supersedes 0042 for the dashboard) |
 | [0062](0062-public-studio-demo.md) | Public studio demo and shared visual identity | Proposed |
+| [0063](0063-simulated-hardware-input.md) | Simulated hardware input while live | Proposed |
+| [0064](0064-no-scene-writes.md) | The agent does not write TikTok LIVE Studio scenes | Proposed |
 
 ## Evidence used
 

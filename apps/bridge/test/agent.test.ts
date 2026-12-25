@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BridgeAgent } from "../src/agent";
 import { PairingNetworkError, pairWithCode, readOwnStamp } from "../src/pair";
+import type { PresenceController } from "../src/simulated-input";
 
 const idleController: LocalStudioController = {
   probe: async () => ({ connected: false, port: null, streamStatus: null, scene: null, installed: false, executablePath: null }),
@@ -78,9 +79,6 @@ describe("BridgeAgent", () => {
       async setCameraEffect() {
         return { ok: true, detail: "Efeito aplicado." };
       },
-      async injectStage() {
-        return { ok: true, detail: "Cena configurada." };
-      },
     };
 
     const server = Bun.serve({
@@ -107,6 +105,7 @@ describe("BridgeAgent", () => {
     const agent = new BridgeAgent({
       url: `http://127.0.0.1:${server.port}/s/abcdefgh12345678`,
       controller: fakeController,
+      presence: null,
       pollMs: 500,
       onLog: () => undefined,
     });
@@ -128,6 +127,93 @@ describe("BridgeAgent", () => {
       expect(res3?.t === "response" && res3.result?.detail).toContain("Vitória!");
       expect(res4?.t === "response" && res4.result?.detail).toContain("60s");
       expect(triggeredVibes).toEqual(["Vitória!"]);
+    } finally {
+      agent.stop();
+      server.stop(true);
+    }
+  });
+
+  it("starts and stops simulated input with the live stream state", async () => {
+    let status: "stopped" | "live" = "stopped";
+    const controller: LocalStudioController = {
+      probe: async () => ({
+        connected: true,
+        port: 28189,
+        streamStatus: status,
+        scene: "Cena Principal",
+        installed: true,
+        executablePath: null,
+      }),
+      launch: async () => ({ ok: true, detail: "" }),
+      start: async () => {
+        status = "live";
+        return { ok: true, detail: "" };
+      },
+      stop: async () => {
+        status = "stopped";
+        return { ok: true, detail: "" };
+      },
+    };
+    class FakePresence implements PresenceController {
+      running = false;
+      starts = 0;
+      stops = 0;
+
+      start(): { ok: boolean; detail: string } {
+        this.running = true;
+        this.starts++;
+        return { ok: true, detail: "" };
+      }
+
+      stop(): boolean {
+        const wasRunning = this.running;
+        this.running = false;
+        if (wasRunning) this.stops++;
+        return wasRunning;
+      }
+
+      close(): void {
+        this.running = false;
+      }
+    }
+    const presence = new FakePresence();
+    const sockets: Array<{ send(data: string): void }> = [];
+    const startResponse = Promise.withResolvers<void>();
+    const stopResponse = Promise.withResolvers<void>();
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req, srv) {
+        if (srv.upgrade(req)) return;
+        return new Response("not found", { status: 404 });
+      },
+      websocket: {
+        open(ws) {
+          sockets.push(ws);
+          ws.send(JSON.stringify({ v: 1, t: "hello", channelId: "ch-1", channelName: "Lia" }));
+          ws.send(JSON.stringify({ v: 1, t: "request", id: "start-1", action: "start" }));
+        },
+        message(_ws, raw) {
+          const msg = JSON.parse(String(raw)) as { t?: string; id?: string };
+          if (msg.t === "response" && msg.id === "start-1") startResponse.resolve();
+          if (msg.t === "response" && msg.id === "stop-1") stopResponse.resolve();
+        },
+      },
+    });
+    const agent = new BridgeAgent({
+      url: `http://127.0.0.1:${server.port}/s/abcdefgh12345678`,
+      controller,
+      presence,
+      pollMs: 60_000,
+      onLog: () => undefined,
+    });
+    try {
+      agent.start();
+      await startResponse.promise;
+      expect(presence.starts).toBe(1);
+      sockets[0]?.send(JSON.stringify({ v: 1, t: "request", id: "stop-1", action: "stop" }));
+      await stopResponse.promise;
+      expect(presence.stops).toBe(1);
     } finally {
       agent.stop();
       server.stop(true);
@@ -157,6 +243,7 @@ describe("BridgeAgent", () => {
       server: `http://127.0.0.1:${server.port}`,
       token: "lbt_secret",
       controller: idleController,
+      presence: null,
       onLog: () => undefined,
       onEnded: (code) => {
         ended = code;
@@ -196,6 +283,7 @@ describe("BridgeAgent", () => {
       server: `http://127.0.0.1:${server.port}`,
       token: "lbt_secret",
       controller: idleController,
+      presence: null,
       reconnectMs: 20,
       onLog: () => undefined,
       onEnded: (code) => {

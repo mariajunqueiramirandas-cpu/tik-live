@@ -48,15 +48,14 @@ export interface LiveStudioClient {
   toggleSource?(sourceId: string, scene?: string): Promise<LiveStudioResult>;
   triggerVibe?(vibeId: string): Promise<LiveStudioResult>;
   setCameraEffect?(params: CameraEffectParams): Promise<LiveStudioResult>;
-  injectStage?(stageUrl: string): Promise<LiveStudioResult>;
 }
 
 /**
  * A remote Bridge Agent running on the user's Windows PC, connected over
  * `/ws/bridge` with a paired device token (ADR-0047) or, for older agents,
  * `/ws/bridge/:stageKey`. Forwards `probe`, `launch`, `start`, `stop`,
- * `highlight`, `recording`, `scene`, `source`, `vibe`, `camera_effect`, and
- * `inject_stage` commands to the user's PC.
+ * `highlight`, `recording`, `scene`, `source`, `vibe`, and `camera_effect`
+ * commands to the user's PC.
  */
 class RemoteBridgeSession implements LiveStudioClient {
   lastProbe: LiveStudioProbe | null = null;
@@ -182,11 +181,6 @@ class RemoteBridgeSession implements LiveStudioClient {
   async setCameraEffect(params: CameraEffectParams): Promise<{ ok: boolean; detail: string }> {
     const res = await this.request("camera_effect", 10_000, params);
     return res.result ?? { ok: false, detail: "Sem resposta do agente local ao aplicar efeito de câmera." };
-  }
-
-  async injectStage(stageUrl: string): Promise<{ ok: boolean; detail: string }> {
-    const res = await this.request("inject_stage", 15_000, { stageUrl });
-    return res.result ?? { ok: false, detail: "Sem resposta do agente local ao configurar a cena." };
   }
 }
 
@@ -571,7 +565,6 @@ export class LiveStudioSupervisor {
   async executeAction(
     channelId: string,
     req: Exclude<LiveStudioActionRequest, { action: "sync_handle" }>,
-    stageUrl?: string,
   ): Promise<{ ok: boolean; detail: string; probe: LiveStudioProbe }> {
     const client = this.clientFor(channelId);
     let result: { ok: boolean; detail: string };
@@ -610,15 +603,6 @@ export class LiveStudioSupervisor {
               cameraEffectId: req.cameraEffectId,
             })
           : { ok: false, detail: "Efeitos de câmera não disponíveis neste cliente." };
-        break;
-      case "inject_stage":
-        if (!stageUrl) {
-          result = { ok: false, detail: "Link do palco não disponível." };
-          break;
-        }
-        result = client.injectStage
-          ? await client.injectStage(stageUrl)
-          : { ok: false, detail: "Configuração automática de cena não disponível neste cliente." };
         break;
     }
 
@@ -695,18 +679,6 @@ export class LiveStudioSupervisor {
     } catch {
       return false;
     }
-  }
-
-  /**
-   * The stage key changed: point Studio's stage source at the new link, if
-   * this channel's PC has one pointing elsewhere. Best effort.
-   */
-  async refreshStageSource(channelId: string, stageUrl: string): Promise<void> {
-    const bridge = this.bridges.get(channelId);
-    const sourceUrl = this.latestProbe(channelId)?.stageSourceUrl;
-    if (!bridge || !sourceUrl || sourceUrl === stageUrl) return;
-    const result = await bridge.injectStage(stageUrl).catch((err: unknown) => ({ ok: false, detail: String(err) }));
-    if (!result.ok) this.options.log.warn("could not update the stage source in TikTok LIVE Studio", { channelId, detail: result.detail });
   }
 
   private async ensure(channelId: string): Promise<void> {

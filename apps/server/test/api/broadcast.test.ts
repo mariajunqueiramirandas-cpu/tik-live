@@ -43,7 +43,6 @@ class FakeLiveStudio implements LiveStudioClient {
   recording = false;
   scene = "Cena Principal";
   vibes: string[] = [];
-  injectedUrls: string[] = [];
   streamStatus: "stopped" | "paused" | "live" = "stopped";
   async probe(): Promise<LiveStudioProbe> {
     return {
@@ -56,7 +55,6 @@ class FakeLiveStudio implements LiveStudioClient {
       recording: this.recording,
       highlightAble: true,
       tiktokUsername: "curiosabolha",
-      stageInjected: this.injectedUrls.length > 0,
       sceneList: [
         {
           name: "Cena Principal",
@@ -101,10 +99,6 @@ class FakeLiveStudio implements LiveStudioClient {
   async triggerVibe(vibeId: string): Promise<{ ok: boolean; detail: string }> {
     this.vibes.push(vibeId);
     return { ok: true, detail: `Vibe "${vibeId}" acionada!` };
-  }
-  async injectStage(stageUrl: string): Promise<{ ok: boolean; detail: string }> {
-    this.injectedUrls.push(stageUrl);
-    return { ok: true, detail: 'Fonte "Vincular" (1080×1920, com áudio) adicionada.' };
   }
 }
 
@@ -234,7 +228,7 @@ describe("TikTok LIVE Studio automation", () => {
     studio.close();
   });
 
-  it("executes highlight, recording, scene, vibe, inject_stage, and sync_handle actions via /live-studio/action", async () => {
+  it("executes highlight, recording, scene, vibe, and sync_handle actions via /live-studio/action", async () => {
     const created = await server.json<{ channel: ChannelDto }>("/api/channels", { method: "POST", user: "actioncaster", json: { name: "Action Host" } });
     const channel = created.body.channel;
 
@@ -246,15 +240,6 @@ describe("TikTok LIVE Studio automation", () => {
     expect(syncRes.body.ok).toBe(true);
     expect(syncRes.body.channel?.tiktokUsername).toBe("curiosabolha");
     expect(syncRes.body.channel?.source).toBe("tiktok");
-
-    const injectRes = await server.json<{ ok: boolean; probe: LiveStudioProbe }>(
-      `/api/channels/${channel.id}/live-studio/action`,
-      { method: "POST", user: "actioncaster", json: { action: "inject_stage" } },
-    );
-    expect(injectRes.status).toBe(200);
-    expect(injectRes.body.ok).toBe(true);
-    expect(injectRes.body.probe.stageInjected).toBe(true);
-    expect(liveStudio.injectedUrls).toContain(channel.stageUrl);
 
     const sceneRes = await server.json<{ ok: boolean; probe: LiveStudioProbe }>(
       `/api/channels/${channel.id}/live-studio/action`,
