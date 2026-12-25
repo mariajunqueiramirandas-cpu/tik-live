@@ -1,42 +1,148 @@
 import { describe, expect, it } from "bun:test";
-import { nextTarget, StreamGoals } from "../../src/runtime/goals";
+import { GIFT_LADDER, MOODS, OUTFITS, PAINTS, ROBOT_EVENTS, ROOM_EVENT_INFO, ROOM_EVENTS, type RoomEvent, roomViewSchema, SHOW_EVENTS, VOICES } from "@tik-live/shared";
+import { PUSH_WORDS } from "../../src/runtime/arcade/push";
+import { RAFFLE_WORD, RUSH_WORDS } from "../../src/runtime/brain/director";
+import { normalize } from "../../src/runtime/games/answers";
+import { EVENT_MS, LAND_MS, RoomGoals, roundTarget, TASTE_MS, VOTE_MS } from "../../src/runtime/goals";
+import { ROBOT_STORMS, ROOM_NOTES } from "../../src/runtime/room-events";
 
-describe("stream goals (ADR-0036)", () => {
-  it("climbs a ladder on its own, or steps by the creator's number", () => {
-    expect(nextTarget("likes", 0)).toBe(500);
-    expect(nextTarget("likes", 500)).toBe(1_000);
-    expect(nextTarget("likes", 99_999)).toBe(100_000);
-    expect(nextTarget("likes", 250_000)).toBe(300_000);
-    expect(nextTarget("gifts", 0)).toBe(100);
-    expect(nextTarget("gifts", 12_000)).toBe(20_000);
-    expect(nextTarget("likes", 0, 3_000)).toBe(3_000);
-    expect(nextTarget("likes", 3_000, 3_000)).toBe(6_000);
-    expect(nextTarget("likes", 7_100, 3_000)).toBe(9_000);
+const MIN = 60_000;
+const room = (steps: { likes?: number; gifts?: number } = { likes: 100, gifts: 100 }) => new RoomGoals(SHOW_EVENTS, steps, EVENT_MS, 0);
+
+/** Runs the clock from `from` in steps, and returns everything that happened. */
+function run(goals: RoomGoals, from: number, to: number, free = true, viewers = 20) {
+  const happened = [];
+  for (let t = from; t <= to; t += 1_000) happened.push(...goals.tick(free, viewers, t).map((h) => ({ ...h, at: t })));
+  return happened;
+}
+
+describe("the room's events", () => {
+  it("has a name that fits the bar, a note for the host and its own words for every event", () => {
+    const taken = [...PAINTS, ...OUTFITS, ...VOICES, ...MOODS, ...RUSH_WORDS, RAFFLE_WORD, ...Object.values(PUSH_WORDS), "pega", "puxa", "nome"].map(normalize);
+    const words = ROOM_EVENTS.flatMap((event) => [...new Set([...ROOM_EVENT_INFO[event].words, ROOM_EVENT_INFO[event].vote])]).map(normalize);
+    // "novela" is a mood too: that only counts from who paid for it, and only one of the two is ever asked for at a time.
+    expect(words.filter((word) => word !== "novela" && taken.includes(word))).toEqual([]);
+    expect(new Set(words).size).toBe(words.length);
+    for (const event of ROOM_EVENTS) {
+      expect(ROOM_EVENT_INFO[event].name.length).toBeLessThanOrEqual(16);
+      expect(ROOM_NOTES[event].length).toBeGreaterThan(20);
+    }
+    for (const event of SHOW_EVENTS) expect(ROOM_EVENT_INFO[event].words.length).toBeGreaterThan(0);
+    for (const event of ROBOT_EVENTS) expect(ROBOT_STORMS[event]?.hits.length).toBeGreaterThan(0);
+    expect(GIFT_LADDER.length).toBeGreaterThan(0);
   });
 
-  it("reaches a goal once, the highest one a jump passed, and sets the next", () => {
-    const goals = new StreamGoals({ gifts: 50 });
-    expect(goals.update("likes", 499)).toBeNull();
-    expect(goals.update("likes", 1_200)).toEqual({ kind: "likes", target: 1_000, next: 2_500, level: 2 });
-    expect(goals.update("likes", 1_300)).toBeNull();
-    expect(goals.update("gifts", 160)).toEqual({ kind: "gifts", target: 150, next: 200, level: 2 });
-    expect(goals.view()).toEqual([
-      { kind: "likes", value: 1_300, target: 2_500, level: 2 },
-      { kind: "gifts", value: 160, target: 200, level: 2 },
-    ]);
-    expect(goals.describe()).toBe("likes 1,300 of 2,500 (goal 2); gifts 160 of 200 diamonds (goal 2)");
+  it("goes from the bar to the event, the event to the vote, and the vote to the next bar", () => {
+    const goals = room();
+    const first = goals.view(0).event;
+    expect(goals.gift("ana", "ana", 40, 0)).toBe(1); // a mark on the way
+    expect(goals.gift("bia", "bia", 60, 0)).toBe(0); // the goal is its own moment
+    const happened = run(goals, 0, LAND_MS + EVENT_MS + VOTE_MS + 5_000);
+    expect(happened.map((h) => h.type)).toEqual(["land", "start", "end", "vote", "next"]);
+    expect(happened[0]).toMatchObject({ event: first, taste: false, lastsMs: EVENT_MS });
+    expect(goals.view(0)).toMatchObject({ phase: "fill", thanks: ["bia", "ana"] });
+    expect(goals.view(0).event).not.toBe(first);
+    expect(roomViewSchema.parse(goals.view(0))).toEqual(goals.view(0));
   });
 
-  it("takes a baseline or a new target without a party, and starts over on a new stream", () => {
-    const goals = new StreamGoals();
-    goals.baseline("likes", 7_000);
-    expect(goals.view()[0]).toEqual({ kind: "likes", value: 7_000, target: 10_000, level: 1 });
-    expect(goals.setSteps({ likes: 20_000 })).toBe(true);
-    expect(goals.view()[0]?.target).toBe(20_000); // the creator's number is the first goal
-    expect(goals.setSteps({ likes: 20_000 })).toBe(false);
-    expect(goals.setSteps({ likes: 5_000 })).toBe(true);
-    expect(goals.view()[0]?.target).toBe(10_000); // already past 5,000: its next multiple
-    goals.reset();
-    expect(goals.view()[0]).toEqual({ kind: "likes", value: 0, target: 5_000, level: 1 });
+  it("opens a taste with likes, and likes make the real thing last", () => {
+    const goals = room();
+    goals.like("ana", "ana", 100, 0);
+    expect(run(goals, 0, LAND_MS + TASTE_MS + 2_000).map((h) => h.type)).toEqual(["land", "start", "end"]);
+    const back = LAND_MS + TASTE_MS + 3_000;
+    goals.gift("ana", "ana", 100, back);
+    run(goals, back, back + LAND_MS + 1_000);
+    const left = goals.view(back + LAND_MS + 1_000).leftMs;
+    goals.like("ana", "ana", 100, back + LAND_MS + 1_000);
+    goals.tick(true, 20, back + LAND_MS + 1_000);
+    expect(goals.view(back + LAND_MS + 1_000).leftMs).toBe(left + 30_000);
+  });
+
+  it("turns one huge gift into one longer event, with a fair start on the next bar", () => {
+    const goals = room();
+    goals.gift("ana", "ana", 1_030, 0);
+    const [land] = goals.tick(true, 20, 0);
+    expect(land).toMatchObject({ type: "land", lastsMs: EVENT_MS + 3 * MIN });
+    expect(goals.bars()[1]).toEqual({ kind: "gifts", value: 30, target: 100, level: 2 });
+    expect(goals.tick(true, 20, 1_000)).toEqual([]);
+  });
+
+  it("waits for the game on screen, and keeps what comes in meanwhile", () => {
+    const goals = room();
+    goals.gift("ana", "ana", 100, 0);
+    expect(run(goals, 0, 60_000, false)).toEqual([]);
+    expect(goals.view(0).waiting).toBe(true);
+    expect(goals.busy()).toBe(true);
+    expect(goals.tick(true, 20, 61_000)[0]?.type).toBe("land");
+  });
+
+  it("opens the event again if the bar filled while it was on", () => {
+    const goals = room();
+    goals.gift("ana", "ana", 100, 0);
+    run(goals, 0, LAND_MS + 5_000);
+    goals.gift("bia", "bia", 100, LAND_MS + 5_000);
+    const types = run(goals, LAND_MS + 6_000, 2 * LAND_MS + EVENT_MS + VOTE_MS + 5_000).map((h) => h.type);
+    expect(types).toEqual(["end", "vote", "next", "land", "start"]);
+  });
+
+  it("counts one weighed vote each, on words only, and the most votes win", () => {
+    const goals = room();
+    goals.gift("ana", "ana", 100, 0);
+    run(goals, 0, LAND_MS + EVENT_MS + 1_000);
+    const [a, b] = goals.view(0).options.map((option) => option.event) as [RoomEvent, RoomEvent];
+    expect(goals.vote("ana", "1")).toBe(false);
+    expect(goals.vote("ana", ROOM_EVENT_INFO[a].vote)).toBe(true);
+    goals.vote("ana", ROOM_EVENT_INFO[b].vote); // changed her mind
+    goals.vote("bia", `${ROOM_EVENT_INFO[a].vote.toLowerCase()}!`);
+    goals.vote("rei", ROOM_EVENT_INFO[b].vote, 5);
+    expect(goals.view(0).options).toEqual([{ event: a, votes: 1 }, { event: b, votes: 6 }]);
+    run(goals, LAND_MS + EVENT_MS + 2_000, LAND_MS + EVENT_MS + VOTE_MS + 3_000);
+    expect(goals.view(0).event).toBe(b);
+    expect(goals.vote("ana", ROOM_EVENT_INFO[a].vote)).toBe(false);
+  });
+
+  it("hears the event's word however it's stretched, once in a while from each person", () => {
+    const goals = new RoomGoals(["copa", ...SHOW_EVENTS.filter((event) => event !== "copa")], { gifts: 10 }, EVENT_MS, 0);
+    expect(goals.shout("ana", "gol", 0)).toBeUndefined();
+    goals.gift("ana", "ana", 10, 0);
+    run(goals, 0, LAND_MS + 1_000);
+    const now = LAND_MS + 1_000;
+    expect(goals.shout("ana", "GOOOOOL!!!", now)).toBe(0);
+    expect(goals.shout("ana", "gol", now + 100)).toBeNull(); // too soon, but not a message either
+    expect(goals.shout("bia", "gol gol gol", now)).toBe(0);
+    expect(goals.shout("bia", "que gol foi esse", now + 5_000)).toBeUndefined();
+    expect(goals.view(now).counts).toEqual([2]);
+  });
+
+  it("aims at what this room can do: with its size first, then its pace, down when it's too much, never up on the way", () => {
+    const goals = room({});
+    goals.open(200, 0);
+    const [likes, gifts] = goals.bars();
+    expect(likes?.target).toBe(5_000);
+    expect(gifts?.target).toBe(300);
+    const small = room({});
+    small.open(3, 0);
+    expect(small.bars()[1]?.target).toBe(30);
+    // Nobody gives: the bar comes down, never under what's in.
+    goals.gift("ana", "ana", 40, 0);
+    run(goals, 0, 20 * MIN);
+    const eased = goals.bars()[1]?.target as number;
+    expect(eased).toBeLessThan(300);
+    expect(eased).toBeGreaterThan(40);
+    expect([roundTarget(3), roundTarget(101), roundTarget(1_234), roundTarget(12_345)]).toEqual([10, 150, 1_500, 15_000]);
+  });
+
+  it("stops its clocks while the robot has the show, and starts over with the stream", () => {
+    const goals = room();
+    goals.gift("ana", "ana", 100, 0);
+    run(goals, 0, LAND_MS + 1_000);
+    const left = goals.view(LAND_MS + 1_000).leftMs;
+    goals.pause(LAND_MS + 1_000);
+    expect(goals.tick(true, 20, 30 * MIN)).toEqual([]);
+    goals.resume(30 * MIN);
+    expect(goals.view(30 * MIN).leftMs).toBe(left);
+    goals.reset(20, 31 * MIN);
+    expect(goals.view(31 * MIN)).toMatchObject({ phase: "fill", thanks: [] });
+    expect(goals.bars().map((bar) => bar.value)).toEqual([0, 0]);
   });
 });

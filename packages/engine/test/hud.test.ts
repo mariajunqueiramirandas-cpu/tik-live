@@ -3,13 +3,14 @@ import { describe, expect, it } from "bun:test";
 import type { Challenge } from "@tik-live/shared";
 import { alertDetail } from "../src/engine";
 import { alertVerb, nextLabel, nextMood, toastLine, toastSlots, voteTab } from "../src/text/hud";
-import { crownTarget, formatClock, goalLeft, goalNear, goalPercent, pickHeader, ringFraction, wrapLines } from "../src/text/kit";
-import { challengeBarText, challengeFraction, challengeHeadline, MomentQueue, nearLine, tileReveal, type MomentKind } from "../src/text/spotlight";
+import { formatClock, goalLeft, goalNear, goalPercent, pickHeader, ringFraction, wrapLines } from "../src/text/kit";
+import { lasting, TASTE_LABEL, thanksLine } from "../src/text/room";
+import { challengeBarText, challengeFraction, challengeHeadline, MomentQueue, tileReveal, type MomentKind } from "../src/text/spotlight";
 
 const likes: Challenge = { kind: "likes", title: "DESAFIO DAS CURTIDAS", detail: "toque na tela", value: 640, target: 1_000, remainingMs: 30_000, durationMs: 45_000, result: null, winner: null };
 const raffle: Challenge = { kind: "raffle", title: "SORTEIO RELÂMPAGO", detail: "digite EU", value: 1, target: 0, remainingMs: 20_000, durationMs: 25_000, result: null, winner: null };
 
-describe("gift powers, the dono da live and challenges (ADR-0039, ADR-0040)", () => {
+describe("gift powers, the king and challenges (ADR-0039, ADR-0040)", () => {
   it("counts down in minutes and seconds, never 'já já'", () => {
     expect(formatClock(299.2)).toBe("5:00");
     expect(formatClock(65)).toBe("1:05");
@@ -106,11 +107,9 @@ describe("the HUD's hooks (ADR-0049)", () => {
     expect(nextLabel("game", true)).toBe("COMEÇA JÁ JÁ");
   });
 
-  it("puts what to type on the vote's tab, and what takes the crown under the gifters", () => {
+  it("puts what to type on the vote's tab", () => {
     expect(voteTab(3)).toBe("VOTE: DIGITE 1 A 3");
     expect(voteTab(2)).toBe("VOTE: DIGITE 1 OU 2");
-    expect(crownTarget(25_300)).toBe("25,3 mil+");
-    expect(crownTarget(99)).toBe("99+");
   });
 
   it("wraps a line into rows that fit, cutting only the last one", () => {
@@ -130,20 +129,20 @@ describe("the HUD's hooks (ADR-0049)", () => {
 describe("the moment stage (ADR-0049)", () => {
   const everything = () => true;
 
-  it("says what's left for a goal in words, singular and plural", () => {
-    expect(nearLine({ kind: "likes", value: 4_420, target: 5_000 })).toBe("FALTAM 580 CURTIDAS PRA BATER A META!");
-    expect(nearLine({ kind: "likes", value: 4_999, target: 5_000 })).toBe("FALTA 1 CURTIDA PRA BATER A META!");
-    expect(nearLine({ kind: "gifts", value: 450, target: 500 })).toBe("FALTAM 50 DIAMANTES PRA BATER A META!");
-    expect(nearLine({ kind: "gifts", value: 499, target: 500 })).toBe("FALTA 1 DIAMANTE PRA BATER A META!");
+  it("names who took the room there, and how long that lasts", () => {
+    expect(thanksLine({ thanks: ["ana", "bia"], others: 0 })).toBe("ANA, BIA");
+    expect(thanksLine({ thanks: ["ana", "bia", "caio"], others: 12 })).toBe("ANA, BIA, CAIO E +12");
+    expect(lasting(180_000)).toBe("3 MIN");
+    expect(lasting(45_000)).toBe(TASTE_LABEL);
   });
 
   it("shows one moment at a time for six seconds, a goal almost reached first", () => {
     const queue = new MomentQueue();
     queue.push("rank-likes", 0);
     queue.push("rank-gifts", 0);
-    queue.push("near-likes", 0.5);
-    expect(queue.tick(1, true, everything)).toBe("near-likes");
-    expect(queue.tick(6.9, true, everything)).toBe("near-likes");
+    queue.push("goal", 0.5);
+    expect(queue.tick(1, true, everything)).toBe("goal");
+    expect(queue.tick(6.9, true, everything)).toBe("goal");
     expect(queue.tick(7.1, true, everything)).toBe("rank-gifts");
     expect(queue.tick(13.2, true, everything)).toBe("rank-likes");
     expect(queue.tick(19.3, true, everything)).toBeNull();
@@ -151,15 +150,15 @@ describe("the moment stage (ADR-0049)", () => {
 
   it("waits out a moment's cooldown, and ignores one already up or waiting", () => {
     const queue = new MomentQueue();
-    queue.push("near-gifts", 0);
-    expect(queue.tick(0, true, everything)).toBe("near-gifts");
-    queue.push("near-gifts", 1);
+    queue.push("goal", 0);
+    expect(queue.tick(0, true, everything)).toBe("goal");
+    queue.push("goal", 1);
     expect(queue.tick(6.5, true, everything)).toBeNull();
     // Shown at 0: back no sooner than 30 s later.
-    queue.push("near-gifts", 20);
+    queue.push("goal", 20);
     expect(queue.tick(20, true, everything)).toBeNull();
-    queue.push("near-gifts", 31);
-    expect(queue.tick(31, true, everything)).toBe("near-gifts");
+    queue.push("goal", 31);
+    expect(queue.tick(31, true, everything)).toBe("goal");
   });
 
   it("gives the stage away while something louder has it, and drops old news", () => {
@@ -178,22 +177,25 @@ describe("the moment stage (ADR-0049)", () => {
   it("skips what has nothing to show", () => {
     const queue = new MomentQueue();
     queue.push("rank-likes", 0);
-    queue.push("near-gifts", 0);
+    queue.push("goal", 0);
     const onlyLikes = (kind: MomentKind) => kind === "rank-likes";
     expect(queue.tick(0, true, onlyLikes)).toBe("rank-likes");
   });
 
-  it("brings the rankings back as a reminder when the stage has been quiet a while, taking turns", () => {
+  it("brings what the room is unlocking back when the stage has been quiet a while, with a ranking in between", () => {
     const queue = new MomentQueue();
     expect(queue.tick(0, true, everything)).toBeNull();
-    expect(queue.tick(44, true, everything)).toBeNull();
-    expect(queue.tick(45, true, everything)).toBe("rank-gifts");
-    expect(queue.tick(51, true, everything)).toBeNull();
-    expect(queue.tick(96, true, everything)).toBe("rank-likes");
-    // Nobody on the likers: the gifters again.
+    expect(queue.tick(29, true, everything)).toBeNull();
+    const shown: MomentKind[] = [];
+    for (let t = 30; t < 180; t++) {
+      const kind = queue.tick(t, true, everything);
+      if (kind && kind !== shown.at(-1)) shown.push(kind);
+    }
+    expect(shown).toEqual(["goal", "rank-gifts", "goal", "rank-likes", "goal"]);
+    // Goals off and nobody on the likers: the gifters.
     const giftsOnly = (kind: MomentKind) => kind === "rank-gifts";
-    expect(queue.tick(102, true, giftsOnly)).toBeNull();
-    expect(queue.tick(147, true, giftsOnly)).toBe("rank-gifts");
+    expect(queue.tick(190, true, giftsOnly)).toBeNull();
+    expect(queue.tick(230, true, giftsOnly)).toBe("rank-gifts");
   });
 });
 

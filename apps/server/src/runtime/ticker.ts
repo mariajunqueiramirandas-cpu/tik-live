@@ -3,7 +3,7 @@ import { PUSH_WORDS } from "./arcade/push";
 import { PERKS } from "./perks";
 
 /** The dearest step the ticker lists: the ones above only come up on the menu, so the line gets round to the small gifts sooner. */
-const TICKER_TOP = 1_000;
+const TICKER_TOP = 500;
 
 type TickerLine = Ticker["lines"][number];
 

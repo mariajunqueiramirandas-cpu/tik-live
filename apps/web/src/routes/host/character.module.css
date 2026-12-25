@@ -1,13 +1,13 @@
 @layer components {
   .editor {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
-    gap: var(--s-10);
+    grid-template-columns: minmax(0, 1fr) clamp(210px, 23%, 280px);
+    gap: var(--s-8);
     align-items: start;
   }
   .form {
     min-width: 0;
-    max-width: 720px;
+    container: editor / inline-size;
   }
   .tabBar {
     display: flex;
@@ -28,12 +28,12 @@
   }
   .tab {
     min-height: 34px;
-    padding: 0 var(--s-4);
+    padding: 0 var(--s-3);
     border: 0;
     border-radius: 7px;
     background: transparent;
     color: var(--haze);
-    font-weight: 650;
+    font-weight: 580;
   }
   .tab:hover {
     color: var(--ink);
@@ -51,6 +51,23 @@
     display: grid;
     gap: var(--s-6);
   }
+  @container editor (min-width: 610px) {
+    .panel[data-pairs] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+    .panel[data-pairs] > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+    .panel[data-pairs] textarea {
+      min-height: 160px;
+      max-height: 240px;
+      height: 100%;
+    }
+    .panel[data-pairs] .voiceRow select {
+      min-width: 0;
+    }
+  }
   .panel:focus-visible {
     outline: none;
   }
@@ -63,8 +80,36 @@
     max-width: 62ch;
   }
   .subhead {
-    font-weight: 650;
+    font-weight: 580;
     margin-bottom: var(--s-2);
+  }
+  .djStyles {
+    display: grid;
+    gap: var(--s-4);
+  }
+  .djTracks {
+    margin-top: var(--s-2);
+    color: var(--haze);
+    font-size: var(--t-13);
+  }
+  .djTracks summary {
+    cursor: pointer;
+  }
+  .djTracks ul {
+    display: grid;
+    gap: 2px;
+    margin: var(--s-2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .djTracks li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--s-2);
+    align-items: center;
+  }
+  .djTracks li span {
+    overflow-wrap: anywhere;
   }
   .voiceRow {
     display: flex;
@@ -128,9 +173,12 @@
     display: grid;
     gap: var(--s-3);
     width: 100%;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
   }
   .segment {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     gap: var(--s-3);
     padding: var(--s-4);
     border-radius: var(--r-panel);
@@ -152,7 +200,7 @@
     border-radius: 50%;
     background: var(--shelf);
     color: var(--haze);
-    font-weight: 700;
+    font-weight: 580;
     font-size: var(--t-13);
   }
   .grow {
@@ -219,25 +267,25 @@
     background: transparent;
     color: var(--ink);
     font-size: var(--t-13);
-    font-weight: 650;
+    font-weight: 580;
   }
   .emotion:hover {
     background: var(--bloom-soft);
-    border-color: rgb(255 95 210 / 0.5);
+    border-color: var(--hairline-strong);
   }
   .emotion:focus-visible {
     outline: none;
     box-shadow: var(--focus);
   }
 
-  @media (max-width: 1000px) {
+  @container workspace (width < 820px) {
     .editor {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .preview {
       position: static;
       order: -1;
-      grid-template-columns: 160px 1fr;
+      grid-template-columns: minmax(100px, 30%) minmax(0, 1fr);
       align-items: start;
     }
   }

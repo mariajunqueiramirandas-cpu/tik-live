@@ -1,4 +1,4 @@
-import { EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, type VoiceSettings } from "@tik-live/shared";
+import { djOn, EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, SHOW_MODES, showMode, type ShowMode, type VoiceSettings } from "@tik-live/shared";
 import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
@@ -11,9 +11,11 @@ import { browserTimeZone, timeIn, timeZoneLabel, timeZoneOptions } from "../../l
 import { useAutosave } from "../../lib/use-autosave";
 import { Button, ButtonLink } from "../../ui/Button";
 import { Banner, Panel, Skeleton } from "../../ui/Display";
+import { SHOW_MODE_TEXT } from "../../lib/show-modes";
 import { Chips, ColorField, Field, Input, Segmented, Select, Slider, Switch, TextArea } from "../../ui/Field";
 import { toast } from "../../ui/toast-store";
-import { useHost } from "./context";
+import { stageKeyOf, useHost } from "./context";
+import { DjTracks } from "./DjTracks";
 import s from "./character.module.css";
 
 const TABS = [
@@ -403,7 +405,7 @@ export default function Character() {
             <SaveIndicator state={saveState} />
           </div>
 
-          <Tabs.Content value="identity" className={s.panel}>
+          <Tabs.Content value="identity" className={s.panel} data-pairs="">
             <Field label="Nome" error={errors.name} count={{ value: persona.name.length, max: 32 }}>
               {(props) => <Input {...props} value={persona.name} maxLength={32} onChange={(e) => set("name", e.target.value)} />}
             </Field>
@@ -430,23 +432,32 @@ export default function Character() {
             <div className={s.stack}>
               <p className={s.subhead}>Som no palco</p>
               <Switch
-                label={`Deixar ${persona.name || channel.name} compor e tocar músicas curtas`}
-                hint="Batidas originais criadas na hora, tocando por baixo da voz. Você também pode pedir uma pelo estúdio."
-                checked={persona.sound?.music ?? true}
-                onChange={(music) => set("sound", { ...persona.sound, music, effects: persona.sound?.effects ?? true })}
-              />
-              <Switch
                 label="Efeitos sonoros para presentes, seguidores e jogos"
-                hint="Sininhos e fanfarras curtas, gerados no palco. Sem gravações."
+                hint="Sininhos e fanfarras curtas, gerados no palco."
                 checked={persona.sound?.effects ?? true}
                 onChange={(effects) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects })}
               />
               <Switch
-                label="DJ automático: música eletrônica sem parar"
-                hint="Faixas eletrônicas gravadas, de Kevin MacLeod, com licença Creative Commons (CC BY 4.0): pode tocar em live, com o crédito que aparece no palco. Não são hits famosos: esses têm direitos autorais e o TikTok silencia a live."
-                checked={persona.sound?.dj ?? false}
-                onChange={(dj) => set("sound", { music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, dj })}
+                label="Música na live, sem parar"
+                hint="Faixas gravadas por músicos, com licença que permite tocar em live. O crédito aparece no palco. Hits famosos não entram: têm direitos autorais e o TikTok silencia a live."
+                checked={djOn(persona)}
+                onChange={(dj) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, dj })}
               />
+              {djOn(persona) && (
+                <>
+                  <Switch
+                    label={`Deixar ${persona.name || channel.name} trocar a música`}
+                    hint="Quando o chat pede, num prêmio ou no hino de quem mandou presente. Só escolhe entre as faixas abaixo."
+                    checked={persona.sound?.music ?? true}
+                    onChange={(music) => set("sound", { ...persona.sound, music, effects: persona.sound?.effects ?? true })}
+                  />
+                  <DjTracks
+                    stageKey={stageKeyOf(channel.stageUrl)}
+                    styles={persona.sound?.styles}
+                    onChange={(styles) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, styles })}
+                  />
+                </>
+              )}
             </div>
           </Tabs.Content>
 
@@ -495,6 +506,12 @@ export default function Character() {
                 {(props) => <ColorField id={props.id} label="Água" value={persona.look.background} onChange={(background) => setLook({ background })} />}
               </Field>
             </div>
+            <Switch
+              label="Visual de Natal"
+              hint="Mostra o gorro, as luzes e a neve na prévia e na live em 24 e 25 de dezembro. Vale o fuso do apresentador ou, se não estiver definido, o de São Paulo."
+              checked={persona.christmas ?? true}
+              onChange={(christmas) => set("christmas", christmas)}
+            />
             {persona.look.character === "orb" && <ProfilePicture name={persona.name || channel.name} look={persona.look} />}
           </Tabs.Content>
 
@@ -517,47 +534,68 @@ export default function Character() {
                 <SegmentEditor segments={persona.segments} onChange={(segments) => set("segments", segments)} errors={errors} />
               </>
             )}
-            <Switch
-              label="O chat escolhe o jogo do último quadro"
-              hint={persona.autoShow ? "Perto do fim do penúltimo quadro, o palco abre uma votação com três minijogos. O mais votado é o jogo do último quadro." : "Perto do fim do penúltimo quadro, o palco abre uma votação com três minijogos. O mais votado é o jogo do último quadro. Precisa de pelo menos dois quadros."}
-              checked={persona.finalVote ?? true}
-              disabled={!persona.autoShow && persona.segments.length < 2}
-              onChange={(finalVote) => set("finalVote", finalVote)}
-            />
-            <Switch
-              label="Desafios e sorteios"
-              hint="A cada poucos minutos, um desafio para a sala toda: curtidas até a meta antes do tempo acabar, chuva de comentários ou um sorteio grátis (quem digitar EU participa, e quem ganhar escolhe o próximo jogo). Só com gente assistindo e fora dos minijogos."
-              checked={persona.challenges ?? true}
-              onChange={(challenges) => set("challenges", challenges)}
-            />
-            <Switch
-              label="A IA joga e o chat sabota"
-              hint="Toda live já começa com um robô jogando cinco joguinhos sem parar, sozinho e sem gastar IA para jogar. O preço do presente decide se ele ajuda ou atrapalha, um degrau de cada, e quanto mais caro, mais muda. O roteiro e os poderes de presente esperam. Dá para ligar e desligar também no estúdio."
-              checked={persona.arcade ?? false}
-              onChange={(arcade) => set("arcade", arcade)}
-            />
-            <Switch
-              label="Mostrar como apoiar a live"
-              hint="De tempos em tempos, o palco mostra um cartão com como apoiar (curtir, seguir, compartilhar e presentear) e o apresentador explica que é uma IA e que presentes ajudam a mantê-lo no ar. Quanto ele pede presentes você define em Segurança."
-              checked={persona.support ?? true}
-              onChange={(support) => set("support", support)}
-            />
-            <Switch
-              label="Metas de curtidas e presentes"
-              hint="O palco mostra duas barras, uma de curtidas e uma de diamantes, que enchem durante a live. Quando uma meta é batida, tem festa no palco, o apresentador comemora e a próxima meta começa."
-              checked={goals.show}
-              onChange={(show) => set("goals", { ...goals, show })}
-            />
-            {goals.show && (
-              <div className={s.gameRow}>
-                <Field label="Meta de curtidas" optional hint="Vazio: metas automáticas que vão subindo. Com um número, as próximas são os múltiplos dele." error={errors["goals.likes"] ? "Pelo menos 10" : null} className={s.goal}>
-                  {(props) => <Input {...props} type="number" min={10} step={100} placeholder="Automática" value={goals.likes ?? ""} onChange={(e) => setGoal("likes", e.target.valueAsNumber)} />}
-                </Field>
-                <Field label="Meta de diamantes" optional hint="Cada presente vale diamantes: uma rosa vale 1, um leão vale 29.999." error={errors["goals.gifts"] ? "Pelo menos 10" : null} className={s.goal}>
-                  {(props) => <Input {...props} type="number" min={10} step={10} placeholder="Automática" value={goals.gifts ?? ""} onChange={(e) => setGoal("gifts", e.target.valueAsNumber)} />}
-                </Field>
-              </div>
-            )}
+            <div className={s.panel} data-pairs="">
+              <Switch
+                label="O chat escolhe o jogo do último quadro"
+                hint={persona.autoShow ? "Perto do fim do penúltimo quadro, o palco abre uma votação com três minijogos. O mais votado é o jogo do último quadro." : "Perto do fim do penúltimo quadro, o palco abre uma votação com três minijogos. O mais votado é o jogo do último quadro. Precisa de pelo menos dois quadros."}
+                checked={persona.finalVote ?? true}
+                disabled={!persona.autoShow && persona.segments.length < 2}
+                onChange={(finalVote) => set("finalVote", finalVote)}
+              />
+              <Switch
+                label="Desafios e sorteios"
+                hint="A cada poucos minutos, um desafio para a sala toda: curtidas até a meta antes do tempo acabar, chuva de comentários ou um sorteio grátis (quem digitar EU participa, e quem ganhar escolhe o próximo jogo). Só com gente assistindo e fora dos minijogos."
+                checked={persona.challenges ?? true}
+                onChange={(challenges) => set("challenges", challenges)}
+              />
+              <Switch
+                label="O apresentador comanda a live"
+                hint="Ele escolhe como abrir a live, abre votação com o que o chat está discutindo, puxa jogo ou desafio, coloca a mensagem de alguém na tela e fica mais num papo bom ou sai de um que morreu. As regras do programa decidem se é hora. Seus próprios quadros ele nunca corta. Presentes, prêmios, metas e segurança ficam fora."
+                checked={persona.hostControls ?? true}
+                onChange={(hostControls) => set("hostControls", hostControls)}
+              />
+              <Field label="A IA joga e o chat sabota" hint={`${SHOW_MODE_TEXT[showMode(persona)].hint} Dá para trocar durante a live no estúdio.`}>
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={showMode(persona)}
+                    onChange={(e) => {
+                      const mode = e.target.value as ShowMode;
+                      set("arcade", mode === "robot");
+                      set("arcadeMixed", mode === "mixed");
+                    }}
+                  >
+                    {SHOW_MODES.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {SHOW_MODE_TEXT[mode].label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <Switch
+                label="Mostrar como apoiar a live"
+                hint="De tempos em tempos, o palco mostra um cartão com como apoiar (curtir, seguir, compartilhar e presentear) e o apresentador explica que é uma IA e que presentes ajudam a mantê-lo no ar. Quanto ele pede presentes você define em Segurança."
+                checked={persona.support ?? true}
+                onChange={(support) => set("support", support)}
+              />
+              <Switch
+                label="Metas de curtidas e presentes"
+                hint="O palco mostra duas barras, uma de curtidas e uma de diamantes, que enchem durante a live. Quando uma meta é batida, tem festa no palco, o apresentador comemora e a próxima meta começa."
+                checked={goals.show}
+                onChange={(show) => set("goals", { ...goals, show })}
+              />
+              {goals.show && (
+                <div className={s.gameRow}>
+                  <Field label="Meta de curtidas" optional hint="Quantas curtidas liberam uma palinha do próximo evento. Vazio: segue o ritmo da sala." error={errors["goals.likes"] ? "Pelo menos 10" : null} className={s.goal}>
+                    {(props) => <Input {...props} type="number" min={10} step={100} placeholder="Automática" value={goals.likes ?? ""} onChange={(e) => setGoal("likes", e.target.valueAsNumber)} />}
+                  </Field>
+                  <Field label="Meta de diamantes" optional hint="Quantos diamantes, somando a sala toda, abrem o evento. Vazio: segue o ritmo da sala." error={errors["goals.gifts"] ? "Pelo menos 10" : null} className={s.goal}>
+                    {(props) => <Input {...props} type="number" min={10} step={10} placeholder="Automática" value={goals.gifts ?? ""} onChange={(e) => setGoal("gifts", e.target.valueAsNumber)} />}
+                  </Field>
+                </div>
+              )}
+            </div>
           </Tabs.Content>
 
           <Tabs.Content value="rules" className={s.panel}>
@@ -578,7 +616,7 @@ export default function Character() {
       </div>
 
       <aside className={s.preview} aria-label="Prévia">
-        <CharacterPreview name={persona.name || channel.name} look={persona.look} line={line} />
+        <CharacterPreview name={persona.name || channel.name} look={persona.look} timezone={persona.timezone} christmas={persona.christmas} line={line} />
         <div className={s.tryLine}>
           <p className={s.subhead} id="try-heading">
             Testar uma fala

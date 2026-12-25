@@ -4,6 +4,7 @@ import {
   clip,
   GAME_KINDS,
   GAME_LABELS,
+  hostPicksMusic,
   isAutoSegment,
   LEADER_BOARDS,
   LEADERS_MAX,
@@ -15,13 +16,22 @@ import {
   type GameKind,
   type GiftAsks,
   type GiftPowers,
+  type GiftSumView,
+  type KingView,
   type GoalView,
+  ROBOT_EVENTS,
+  ROOM_EVENT_INFO,
+  type RoomEvent,
+  type RoomView,
+  SHOW_EVENTS,
   type LeaderBoard,
   type LeaderRow,
   type LikeRaceView,
   type LiveEvent,
   type Persona,
   RETIRED_GAME_KINDS,
+  festiveAt,
+  festiveNote,
   giftSound,
   type PerksCard,
   runOfShow,
@@ -29,6 +39,8 @@ import {
   type Segment,
   segmentKey,
   type ShowFocus,
+  showMode,
+  type ShowMode,
   type Sound,
   type SupportCard,
   type Ticker,
@@ -38,15 +50,19 @@ import {
 } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import { ArcadeSession } from "../arcade/session";
+import { type Caller, RobotVisits } from "../arcade/visits";
 import type { GameMaster } from "../games/master";
 import type { LoopRanking } from "../games/ranking";
 import { FinalVote, pickOptions, SoloPick, voteOptions } from "../games/vote";
 import { niceTarget, RoomChallenge } from "../challenges";
-import { type GoalReached, StreamGoals } from "../goals";
-import { GiftPerks, perksCard, perksSummary, VIP_MS, type Unlock } from "../perks";
+import { EVENT_MS, ROBOT_EVENT_MS, RoomGoals, type RoomHappening } from "../goals";
+import { ROBOT_STORMS, ROOM_NOTES } from "../room-events";
+import { KING_MIN, Throne } from "../king";
+import { GiftPerks, PATRON_MS, perksCard, perksSummary, type Unlock, voteWeight } from "../perks";
 import { nicknameAllowed, StagePowers } from "../stage-powers";
 import { arcadeTicker, supportTicker } from "../ticker";
 import { levelOf } from "./fans";
+import { HostControls, LATER_REST_MS, openingNote, HOST_GAME_ROUNDS } from "./controls";
 import { fade, GIFT_MOMENT_DIAMONDS, type Moment, restWorth, smallGiftWorth, takeFloor, WORTH, WORTH_SAYING } from "./floor";
 import { GIFT_WINDOW_MS, LIKE_WINDOW_MS, RollingBoard } from "../leaderboards";
 import { SegmentMeter, type SegmentScores } from "../segment-scores";
@@ -89,18 +105,24 @@ export interface StageNotifier {
   leaders?(board: LeaderBoard, rows: LeaderRow[], windowMin: number): void;
   /** The "how to support the show" card, or null to put the rankings back (ADR-0032). */
   support?(card: SupportCard | null): void;
-  /** The stream's like and gift goals; an empty list hides them (ADR-0036). */
+  /** How full the room's bars are; an empty list hides them (ADR-0058). */
   goals?(goals: GoalView[]): void;
+  /** What they unlock and where that stands, or null when goals are off (ADR-0058). */
+  room?(room: RoomView | null): void;
+  /** Things of the event on stage fly at the host: chat typed its word (ADR-0058). */
+  toss?(event: RoomEvent, word: number, n: number, by?: string): void;
   /** A viewer just reached a new fan level (ADR-0037). */
   fanLevel?(name: string, level: number): void;
-  /** A big call to people scrolling past, or null to take it down (ADR-0037). */
-  hook?(text: string | null): void;
+  /** A big call to people scrolling past, or null to take it down (ADR-0037). With `by`, what that viewer wrote (ADR-0059). */
+  hook?(text: string | null, by?: string): void;
   /** What each gift unlocks, big under the character, or null to take it down (ADR-0039, ADR-0041). */
   perks?(card: PerksCard | null): void;
   /** The always-on support ticker, or null to take it down (ADR-0041). */
   ticker?(ticker: Ticker | null): void;
-  /** The "dono da live" and how long their reign has left, or null when it ends (ADR-0039). */
-  boss?(boss: { name: string; leftMs: number } | null): void;
+  /** The king of the live and how long their reign has left, or null when it ends (ADR-0039). */
+  /** What the last gifter's gifts add up to and what that gets next, or null when no sum is running (ADR-0057). */
+  sum?(sum: GiftSumView | null): void;
+  boss?(boss: KingView | null): void;
   /** An alert: a viewer just took first place among the gifters (ADR-0039). */
   crown?(name: string): void;
   /** An alert: a gift just unlocked a power for this viewer (ADR-0039). */
@@ -177,6 +199,10 @@ export interface DirectorOptions {
   giftPerks?: () => boolean;
   /** Whether a name a viewer wrote for the host may go on stage and be spoken (ADR-0054). Unset: none may. */
   reviewNick?: (nick: string) => Promise<boolean>;
+  /** Whether a viewer's message may be printed on stage (ADR-0059). Unset: none may. */
+  reviewMessage?: (text: string) => Promise<boolean>;
+  /** The safety gate for words the host puts on stage without saying them (ADR-0059). */
+  reviewOnScreen?: (text: string) => Promise<boolean>;
   /** Draws raffle winners and the games a viewer picks from; Math.random when unset. */
   random?: () => number;
   log?: Logger;
@@ -195,6 +221,11 @@ const ARCADE_SEGMENT: Segment = {
 };
 const ARCADE_THANKS =
   "These gifts did something to your game (see Game): your reaction to that is the thank-you. Whoever wrecked you gets a theatrical scream, a plea or a vow of revenge with their name in it; whoever helped gets treated like the one who saved your life.";
+/** The menu changes with the robot (ADR-0060): said big, before it does. */
+const ROBOT_BANNER = "O ROBÔ VAI JOGAR · PRESENTE AJUDA OU FERRA ELE";
+/** Picks that wait for the robot to go are kept, not dropped. */
+const PICKS_MAX = 3;
+const HELD_PICKS_MAX = 10;
 /** With a game to watch, silence is fine for longer. */
 const ARCADE_DEAD_AIR = 2.5;
 const ARCADE_CUE_HALF_LIFE_MS = 6_000;
@@ -248,6 +279,8 @@ const IDEAS_MAX = 4;
 /** Turns whose last lines give way when someone's waiting. */
 const YIELDING: ReadonlySet<string> = new Set(["react", "show", "filler", "thread", "milestone", "segment_change"]);
 const CHAT_SAMPLE = 12;
+/** An automatic show may open with any of its first segments (ADR-0059). */
+const OPENING_SEGMENTS = 3;
 /** A ranking goes to the stage at most this often. */
 const LEADERS_EVERY_MS = 1_000;
 const WINDOWS: Record<LeaderBoard, number> = { likes: LIKE_WINDOW_MS, gifts: GIFT_WINDOW_MS };
@@ -315,10 +348,12 @@ const PICK_ROUNDS = 3;
 /** A picked game waits this long after the last one ends. */
 const PICK_BREAK_MS = 8_000;
 const PICK_TITLE = "Escolha do próximo jogo";
-/** A party for the whole room when it reaches the gift goal (ADR-0054): longer as the goals climb. */
-const ROOM_PARTY_MS = 45_000;
-const ROOM_PARTY_STEP_MS = 15_000;
-const ROOM_PARTY_MAX_MS = 2 * 60_000;
+/** What chat throws goes to the stage together, this often (ADR-0058); a mark on the way to a goal throws this many at once. */
+const TOSS_EVERY_MS = 250;
+const TOSS_MAX = 12;
+/** An event the room unlocked waits this long at most for a viewer choosing a game. */
+const EVENT_WAIT_MS = 45_000;
+const MARK_TOSS = 6;
 /**
  * Entrances (ADR-0054): someone who gifted this much on earlier streams gets
  * one when they come in, once a stream, spaced out. Their history needs a
@@ -329,8 +364,11 @@ const BACK_BIG_DIAMONDS = 1_000;
 const BACK_LOAD_MS = 1_500;
 const BACK_GAP_MS = 10_000;
 const BACK_MAX_WAITING = 20;
-/** Taking first place among the gifters is news at most this often. */
-const CROWN_GAP_MS = 20_000;
+/** How much sooner whoever gave is answered (added to what the message is worth, 25 to 125), and the king. */
+const KING_BOOST = 80;
+function patronBoost(sum: number): number {
+  return sum >= 300 ? 65 : sum >= 99 ? 58 : sum >= 20 ? 50 : sum >= 5 ? 45 : 20;
+}
 /**
  * Room challenges (ADR-0040): a like rush, a free raffle and a comment rush
  * in turn, the first a few minutes in, then every few minutes, only with
@@ -343,13 +381,13 @@ const CHALLENGE_RETRY_MS = 20_000;
 const CHALLENGE_MIN_VIEWERS = 2;
 const CHALLENGE_MS: Record<(typeof CHALLENGES)[number], number> = { likes: 45_000, raffle: 25_000, chat: 30_000 };
 const CHALLENGE_SEND_MS = 250;
-const RUSH_WORDS = ["BORA", "LIVE", "SALVE", "TOP", "AMO"];
-const RAFFLE_WORD = "EU";
+export const RUSH_WORDS = ["BORA", "LIVE", "SALVE", "TOP", "AMO"];
+export const RAFFLE_WORD = "EU";
 /** How many likes a minute the room has been sending, over this long. */
 const LIKE_RATE_MS = 3 * 60_000;
 /** What the room gets for beating a challenge: the host does one of these right away. */
 const CHALLENGE_PRIZES: ReadonlyArray<{ prize: string; needsMusic?: boolean }> = [
-  { prize: "play a short victory song with play_music and sing one short line over it", needsMusic: true },
+  { prize: "put on a hype track with play_music and sing one short victory line over it", needsMusic: true },
   { prize: "give the room a spicy hot take on something everyone argues about, and defend it" },
   { prize: "replay the moment like an over-the-top football narrator" },
   { prize: "rate the room from 0 to 10 with a funny reason" },
@@ -427,7 +465,7 @@ const FILLER_BEATS: ReadonlyArray<{ beat: string; needsChat?: boolean; needsGoal
   { beat: "follow up on something a viewer told you earlier, by name.", needsChat: true },
   { beat: "tell a tiny story or a funny observation that fits your character, two sentences at most." },
   { beat: "welcome anyone who just arrived, say in one line what this show is about, and invite them to say hi." },
-  { beat: "cheer chat on toward the stream's goals: say how many likes or diamonds are left to the next one.", needsGoals: true },
+  { beat: "get chat curious about what the room is unlocking on screen (see Goals): say what happens when it opens and why you dread it or can't wait for it. Never only a number.", needsGoals: true },
   { beat: "start a quick challenge chat can answer in one word." },
   { beat: "call a roll: ask everyone watching to type 1 in chat (or the city they're in) so you can see who's here." },
   { beat: "pick one viewer who chatted recently and interview them by name with one fun, unexpected question.", needsChat: true },
@@ -529,9 +567,17 @@ export class Director {
   private viewers = 0;
   private peakViewers = 0;
   private pendingMilestone: number | undefined;
-  /** The stream's like and gift goals (ADR-0036), and the ones reached that the host hasn't celebrated yet. */
-  private readonly goals: StreamGoals;
-  private pendingGoals: GoalReached[] = [];
+  /** What the room unlocks together (ADR-0058): in the show, and against or for the robot while it plays. */
+  private readonly showRoom: RoomGoals;
+  private readonly robotRoom: RoomGoals;
+  private roomKey = "";
+  /** Since when an event that was reached has been waiting. */
+  private eventSince = 0;
+  private stormAt = 0;
+  private stormStep = 0;
+  /** What chat threw since the last time the stage heard, by word. */
+  private tossed: { counts: number[]; by: string } | null = null;
+  private tossedAt = -Infinity;
   /** Fan level-ups waiting for the host to mention them, by viewer. */
   private pendingLevels = new Map<string, { name: string; level: number }>();
   /** When the newest of these happened. */
@@ -562,7 +608,7 @@ export class Director {
   /** The last turn was a gift's thank-you. */
   private justThanked = false;
   /** Things from earlier in the show worth coming back to (from the chronicler). */
-  private ideas: Array<{ text: string; at: number }> = [];
+  private ideas: Array<{ text: string; at: number; own?: boolean }> = [];
   /** Ideas for quiet moments, in this stream's own order. */
   private readonly fillerBeats: typeof FILLER_BEATS;
   private fillerBeat = 0;
@@ -571,8 +617,7 @@ export class Director {
   /** The host's last line asked the room something. */
   private askedRoom = false;
   private recentChat: string[] = [];
-  private music: { title: string; endsAt: number } | null = null;
-  /** The automatic DJ's track (ADR-0045), so the host can say what's playing. */
+  /** The DJ's track (ADR-0055), so the host can say what's playing. */
   private dj: { title: string; artist: string; endsAt: number } | null = null;
   /** Who sent the most likes (last 15 minutes) and diamonds (last hour). */
   private readonly boards: Record<LeaderBoard, RollingBoard>;
@@ -600,15 +645,17 @@ export class Director {
   private readonly powers = new StagePowers();
   private powersKey = "";
   private perksTurn = 0;
-  /** Who gifted since the last gift goal, newest last: the next party carries their names. */
-  private goalGifters: string[] = [];
   /** People who may get an entrance, and everyone already looked at this stream. */
   private arriving: Array<{ viewer: Viewer; at: number }> = [];
   private readonly greeted = new Set<string>();
   private backAt = -Infinity;
-  private bossShown: string | null = null;
+  private sumKey = "";
+  /** The king of the live (ADR-0057), and what the stage last heard about it. */
+  private readonly throne = new Throne();
+  private kingKey = "";
+  private kingId: string | null = null;
   private pick: { ballot: SoloPick; closesAt: number } | null = null;
-  private pendingPicks: Array<{ id: string; name: string; reason: "gift" | "raffle" }> = [];
+  private pendingPicks: Array<{ id: string; name: string; reason: "gift" | "raffle" | "king" }> = [];
   /** The game a viewer picked, and the announcement it waits for (so the host says who chose it before it starts). */
   private pickedGame: { config: GameConfig; by: string; cue: ShowCue } | null = null;
   private anthems: string[] = [];
@@ -630,11 +677,17 @@ export class Director {
   /** First-time viewers who just arrived, to welcome by name. */
   private newcomers: Array<{ id: string; name: string; at: number }> = [];
   private welcomedAt = -Infinity;
-  /** The robot's games (ADR-0053). `arcadeOff` is the owner turning them off by hand, until the stream ends. */
+  /** The robot's games (ADR-0053), its visits (ADR-0060), and how the owner wants the rest of this stream to run, when it isn't how the persona says. */
   private readonly arcade: ArcadeSession;
-  private arcadeOff = false;
+  private readonly visits = new RobotVisits();
+  private modeNow: ShowMode | null = null;
+  /** Gifts that did something to the robot's game. */
+  private readonly robotGifts = new WeakSet<LiveEvent>();
   private pushSentAt = -Infinity;
   private readonly random: () => number;
+  /** What the host asks its own show to do (ADR-0059). */
+  private readonly controls: HostControls;
+  private challengedAt = -Infinity;
   private readonly engine: TurnEngine;
   private readonly now: () => number;
 
@@ -655,8 +708,60 @@ export class Director {
     this.lastEventAt = this.startedAt;
     this.standby = options.startInStandby ?? false;
     this.boards = { likes: new RollingBoard(this.now, LIKE_WINDOW_MS), gifts: new RollingBoard(this.now, GIFT_WINDOW_MS) };
-    this.goals = new StreamGoals(goalSteps(this.persona));
+    const steps = goalSteps(this.persona);
+    this.showRoom = new RoomGoals(SHOW_EVENTS, steps, EVENT_MS, this.now(), this.showSeed);
+    this.robotRoom = new RoomGoals(ROBOT_EVENTS, steps, ROBOT_EVENT_MS, this.now(), this.showSeed);
+    this.robotRoom.pause(this.now());
     const blocklist = options.blocklist ?? (() => []);
+    this.controls = new HostControls(
+      {
+        on: () => this.controlsOn() && this.opened && !this.paused && !this.standby && !this.reactOnly(),
+        viewers: () => this.viewers,
+        arcade: () => this.arcade.active(),
+        robotMayCome: () => this.showMode() === "mixed" && this.visits.hostMayCall(this.now()),
+        robotMayGo: () => this.visits.hostMayEnd(this.now()),
+        callRobot: () => this.announceRobot("host", null),
+        sendRobotOff: () => this.visits.lastRun(),
+        busy: () => this.roomBusy(),
+        stageFree: () => this.hookHideAt === Infinity && this.perksHideAt === Infinity,
+        challengesOn: () => this.persona.challenges !== false,
+        lastChallengeAt: () => this.challengedAt,
+        gamesOn: () => options.games !== undefined,
+        lastGame: () => ({ kind: options.games?.lastKind() ?? null, endedAt: options.games?.lastEndedAt() ?? -Infinity }),
+        segment: () => ({
+          startedAt: this.segmentStartedAt,
+          auto: isAutoSegment(this.planned()),
+          more: this.show.length > 1,
+          gameDue: this.segmentGame(this.segmentIndex) !== undefined && (options.games?.lastEndedAt() ?? -Infinity) < this.segmentStartedAt,
+        }),
+        startGame: (kind) => options.games?.start({ kind, rounds: HOST_GAME_ROUNDS }, "host", this.chatSample()).ok ?? false,
+        startChallenge: (kind, word) => this.startChallenge(kind, this.now(), { word, announced: true }),
+        putUp: (text, by) => {
+          this.options.stage.hook?.(text, by);
+          this.hookHideAt = this.now() + HOOK_SHOW_MS;
+        },
+        stretch: (ms) => {
+          this.segmentExtraMs += ms;
+          if (this.vote) this.vote.closesAt += ms;
+        },
+        wrapUp: () => {
+          const now = this.now();
+          // Chat still gets its vote on the last segment's game.
+          const cutTo = now + (this.votesHere() ? VOTE_LEAD_MS : 0);
+          this.segmentExtraMs -= Math.max(0, this.segmentEndsAt() - cutTo);
+          this.segmentJudged = true;
+        },
+        startWith: (option) => this.startWith(option),
+        keepIdea: (text) => (this.ideas = [...this.ideas, { text, at: this.now(), own: true }].slice(-IDEAS_MAX)),
+        tell: (cue) => this.eventCues.push(cue),
+        sound: (sound) => this.sound(sound),
+        blocklist,
+        reviewMessage: (text) => options.reviewMessage?.(text) ?? Promise.resolve(false),
+        random: this.random,
+        ...(options.log ? { log: options.log } : {}),
+      },
+      this.now,
+    );
     this.engine = new TurnEngine({
       host: options.host,
       speech: options.speech,
@@ -666,6 +771,8 @@ export class Director {
       ...(options.chronicler ? { chronicler: options.chronicler } : {}),
       ...(options.hostFacts ? { hostFacts: options.hostFacts } : {}),
       ...(options.actions ? { actions: options.actions } : {}),
+      controls: (control, offered, message) => this.controls.request(control, offered, message),
+      ...(options.reviewOnScreen ? { reviewOnScreen: options.reviewOnScreen } : {}),
       ...(options.lastStream ? { lastStream: options.lastStream } : {}),
       onTurn: (turn) => options.hooks?.onTurn?.(turn),
       onSummary: (summary) => options.hooks?.onSummary?.(summary),
@@ -711,14 +818,54 @@ export class Director {
 
   // ---- the robot's games (ADR-0053) -------------------------------------------------
 
-  /** The robot takes the show: one game, or all of them in turn. The run of show waits for it to finish. */
-  startArcade(only: ArcadeKind | null = null): void {
+  /** How this stream runs: as the persona says, unless the owner changed it in the studio. */
+  showMode(): ShowMode {
+    return this.modeNow ?? showMode(this.persona);
+  }
+
+  /** The owner changes how the rest of this stream runs. */
+  setShowMode(mode: ShowMode): void {
     const now = this.now();
-    this.arcadeOff = false;
+    if (mode === this.showMode()) return;
+    this.modeNow = mode === showMode(this.persona) ? null : mode;
+    if (this.visits.coming()) this.cancelRobot();
+    if (mode === "robot") {
+      // A visit under way goes on as the show; its sums and picks wait as they did.
+      if (this.visits.visiting()) this.visits.forget(now);
+    } else if (this.arcade.active()) this.leaveArcade();
+    if (mode === "mixed" && this.opened) this.visits.open(now);
+  }
+
+  /** Seconds until the robot comes in, once it's announced. */
+  robotInSec(): number | null {
+    const coming = this.visits.coming();
+    return coming && Math.max(0, Math.ceil((coming.at - this.now()) / 1_000));
+  }
+
+  /**
+   * The robot takes the show: one game, or all of them in turn. The run of
+   * show waits for it to finish. On a show with visits it's announced first,
+   * and stays for one.
+   */
+  startArcade(only: ArcadeKind | null = null): boolean {
+    if (this.showMode() === "mixed") {
+      if (this.visits.coming() || this.visits.visiting()) return true;
+      if (this.underway()) return false;
+      this.announceRobot("owner", only);
+      return true;
+    }
+    this.modeNow = showMode(this.persona) === "robot" ? null : "robot";
+    this.enterArcade(only);
+    return true;
+  }
+
+  private enterArcade(only: ArcadeKind | null): void {
+    const now = this.now();
     if (!this.arcade.active()) {
       // What the segment did so far counts; the time the robot plays isn't any segment's.
       this.learn(now, this.segmentIndex);
       if (this.vote) this.closeVote(false, now);
+      this.controls.closeVote();
       if (this.challenge.shown()) {
         this.challenge.stop();
         this.options.stage.challenge?.(null);
@@ -728,28 +875,117 @@ export class Director {
       this.hideHook();
       this.hidePerks();
     }
-    this.arcade.start(only, this.viewers);
+    if (!this.arcade.active()) {
+      this.showRoom.pause(now);
+      this.robotRoom.resume(now);
+      if (this.robotRoom.bars().every((bar) => bar.value === 0)) this.robotRoom.open(this.viewers, now);
+    }
+    this.arcade.start(only, this.viewers, this.visits.visiting());
+    this.publishRoom(now);
     this.publishGoals();
     this.options.stage.segment(ARCADE_SEGMENT);
     this.options.hooks?.onSegment?.(ARCADE_SEGMENT);
     this.options.log?.info(`the robot starts playing (${only ?? "every game in turn"})`);
   }
 
-  /** Back to the run of show, where it was. `byOwner`: it stays off for the rest of this stream. */
-  stopArcade(byOwner = true): boolean {
+  /** The owner wants the robot off the stage: until its next visit, or for the rest of this stream. */
+  stopArcade(): boolean {
+    if (this.visits.coming()) {
+      this.cancelRobot();
+      this.visits.open(this.now());
+      return true;
+    }
     if (!this.arcade.active()) return false;
+    if (!this.visits.visiting()) this.modeNow = showMode(this.persona) === "robot" ? "normal" : null;
+    this.leaveArcade();
+    return true;
+  }
+
+  /** Back to the run of show, where it was. */
+  private leaveArcade(): void {
     const now = this.now();
-    this.arcadeOff = byOwner;
+    const visit = this.visits.visiting();
     this.arcade.stop();
+    const lasted = this.visits.end(now);
+    this.perks.wake(now);
+    this.robotRoom.pause(now);
+    this.showRoom.resume(now);
+    this.publishRoom(now);
     this.publishGoals();
     this.meter.endSegment(now);
     this.meter.startSegment(now);
-    this.restartSegmentClock(now);
+    // A visit takes nothing from the segment it came into: its time goes on where it stopped.
+    if (visit) this.segmentExtraMs += lasted;
+    else this.restartSegmentClock(now);
     this.options.stage.segment(this.segment());
     this.options.hooks?.onSegment?.(this.segment());
     this.remember({ at: now, kind: "show", text: `You stopped playing. Back to the show: ${this.segment().title}` });
     this.options.log?.info("the robot stops playing");
-    return true;
+    if (!visit) return;
+    // What gifts do changed back: the menu says so at once.
+    if (this.perksOn()) this.perksCardAt = now;
+    this.eventCues.push({
+      at: now,
+      note: "Your robot just finished playing and the normal show is back. Say so in one line, with a joke about how it went, and that gifts are prizes again, as the card on screen shows. Don't ask for any and don't say prices.",
+      line: "O robô foi descansar! Voltamos ao normal, e presente volta a ser prêmio.",
+      history: "The robot went to rest, and gifts are prizes again.",
+    });
+  }
+
+  // ---- the robot's visits (ADR-0060) ------------------------------------------------
+
+  /** The robot is on its way: the banner goes up now, and what gifts do changes when it's here. */
+  private announceRobot(by: Caller, only: ArcadeKind | null): void {
+    const now = this.now();
+    this.visits.announce(by, only, now);
+    this.hidePerks();
+    this.options.stage.hook?.(ROBOT_BANNER);
+    this.hookHideAt = Infinity;
+    this.sound("start");
+    this.options.log?.info(`the robot is coming (called by the ${by})`);
+    if (by === "host") return;
+    this.eventCues.push({
+      at: now,
+      stillTrue: () => this.visits.coming() !== null,
+      note: "In a few seconds your little robot comes in to play a game for a few minutes. Announce it in one short line, with swagger, and warn that gifts stop being prizes for now: some help it, some wreck it. Don't ask for any.",
+      line: "Segura que o robô vai jogar! Agora presente ajuda ou ferra ele.",
+      history: "The robot was announced.",
+    });
+  }
+
+  private cancelRobot(): void {
+    this.visits.forget(this.now());
+    this.options.stage.hook?.(null);
+  }
+
+  /** Brings the robot in, on the host's call or the show's, and sees it off between two runs. */
+  private runVisits(now: number, covered: boolean): void {
+    const { visits } = this;
+    if (visits.visiting()) {
+      if (!visits.both(now)) this.perks.rest(now);
+      if (visits.leaving(now) && this.arcade.betweenRuns() && this.room().on() === null) this.leaveArcade();
+      return;
+    }
+    const coming = visits.coming();
+    if (coming) {
+      if (now < coming.at || covered) return;
+      this.options.stage.hook?.(null);
+      visits.begin(now);
+      this.enterArcade(coming.only);
+      return;
+    }
+    if (!visits.due(now, now >= this.segmentEndsAt()) || this.reactOnly() || this.controls.holding(now)) return;
+    // Picks somebody paid for but that haven't opened yet can wait; nothing under way is ever cut.
+    if (!this.roomBusy(this.robotOverdue(now))) this.announceRobot("show", null);
+  }
+
+  /** The robot should have been here a while ago: viewers' picks that haven't opened wait until it has. */
+  private robotOverdue(now: number): boolean {
+    return this.showMode() === "mixed" && !this.reactOnly() && this.visits.due(now, false);
+  }
+
+  private picksWait(now: number): boolean {
+    return this.visits.coming() !== null || this.visits.visiting() || this.robotOverdue(now);
   }
 
   arcadeStatus(): ReturnType<ArcadeSession["status"]> {
@@ -758,12 +994,18 @@ export class Director {
 
   /** Keeps the robot's game going, and starts it by itself on channels that want it on. */
   private runArcade(now: number): void {
-    if (!this.arcade.active()) {
-      if (this.persona.arcade !== true || this.arcadeOff || !this.opened || this.paused) return;
-      this.startArcade();
-    }
     const covered = this.options.games?.isActive() === true || this.options.ranking?.isRevealing() === true;
+    const mode = this.showMode();
+    if (!this.arcade.active()) {
+      if (!this.opened || this.paused) return;
+      // The room's event finishes first.
+      if (mode === "robot") {
+        if (!this.roomOn()) this.enterArcade(null);
+      } else if (mode === "mixed") this.runVisits(now, covered);
+      if (!this.arcade.active()) return;
+    }
     this.arcade.tick(covered);
+    if (this.visits.visiting()) this.runVisits(now, covered);
     // Nothing's owed to a game that's under a minigame: its news is old by the time it's back.
     if (covered && this.arcade.peekCue() && now - (this.arcade.peekCue()?.at ?? now) > EVENT_CUE_TTL_MS) this.arcade.takeCue();
   }
@@ -771,10 +1013,8 @@ export class Director {
   /** Applies an edited persona without restarting the show. */
   reconfigure(persona: Persona): void {
     const currentId = this.planned().id;
-    if (persona.arcade !== this.persona.arcade) {
-      this.arcadeOff = false;
-      if (persona.arcade !== true) this.stopArcade(false);
-    }
+    const mode = showMode(persona);
+    const modeChanged = mode !== showMode(this.persona);
     const wasAuto = this.persona.autoShow === true;
     const isAuto = persona.autoShow === true;
     // The automatic plan doesn't depend on the persona: it stays as it is until the loop ends.
@@ -785,16 +1025,18 @@ export class Director {
     }
     if (wasAuto !== isAuto) this.segmentDraws.clear();
     const goalsWere = this.goalsOn();
+    if (modeChanged) {
+      this.setShowMode(mode);
+      this.modeNow = null;
+    }
     this.persona = persona;
     this.show = show;
-    const stepsChanged = this.goals.setSteps(goalSteps(persona));
+    const stepsChanged = [this.showRoom, this.robotRoom].map((room) => room.setSteps(goalSteps(persona), this.viewers, this.now())).some(Boolean);
     if (goalsWere !== this.goalsOn()) {
-      // Whichever takes over picks up from the counts so far, without celebrating them.
-      this.goals.baseline("likes", this.counters.likes);
-      this.goals.baseline("gifts", this.counters.diamonds);
+      // Milestones pick up from the likes so far, without celebrating them.
       this.nextMilestone = nextLikeMilestone(this.counters.likes);
-      this.pendingGoals = [];
       this.pendingMilestone = undefined;
+      this.publishRoom(this.now());
     }
     if (stepsChanged || goalsWere !== this.goalsOn()) this.publishGoals();
     if (!this.supportOn()) {
@@ -873,8 +1115,11 @@ export class Director {
       this.voteCue = null;
       this.finalGame = null;
       this.loops = 0;
-      this.stopArcade(false);
-      this.arcadeOff = false;
+      if (this.visits.coming()) this.cancelRobot();
+      if (this.arcade.active()) this.leaveArcade();
+      this.visits.clear();
+      this.arcade.forget();
+      this.modeNow = null;
       this.meter.endStream();
       this.clearShowExtras();
       this.publishHud(this.now(), true);
@@ -914,11 +1159,9 @@ export class Director {
         this.arcade.like(event.viewer.id, this.boardName(event.viewer), event.count, joinedMidStream ? event.count : this.counters.likes - likesBefore);
         if (joinedMidStream) {
           this.nextMilestone = nextLikeMilestone(this.counters.likes);
-          this.goals.baseline("likes", this.counters.likes);
         } else if (this.goalsOn()) {
-          // The like goal takes the milestones' place: one celebration, not two.
-          const reached = this.goals.update("likes", this.counters.likes);
-          if (!this.arcade.active()) this.reachGoal(reached);
+          // The room's bar takes the milestones' place: one celebration, not two. The robot's games have a race of their own for likes.
+          if (!this.arcade.active()) this.showRoom.like(event.viewer.id, this.boardName(event.viewer), this.counters.likes - likesBefore, this.now());
         } else if (this.counters.likes >= this.nextMilestone) {
           let crossed = this.nextMilestone;
           while (nextLikeMilestone(crossed) <= this.counters.likes) crossed = nextLikeMilestone(crossed);
@@ -944,16 +1187,20 @@ export class Director {
         this.stirred(this.now());
         this.counters.diamonds += event.diamonds;
         this.meter.gift(event.diamonds);
-        const top = this.boards.gifts.top(1)[0]?.name;
         this.boards.gifts.add(event.viewer.id, this.boardName(event.viewer), event.diamonds);
-        tags.push(...this.crown(top), ...this.unlockPerks(event, debut));
+        tags.push(...this.unlockPerks(event, debut));
         if (debut) tags.push("the first gift they ever sent here, make them feel it");
-        this.noteGoalGifter(this.boardName(event.viewer));
         // While the robot plays, that's what a gift does: its price says whether it helps or wrecks (ADR-0053).
         const hit = this.arcade.gift(event.diamonds, event.count, this.boardName(event.viewer));
-        if (hit) tags.push(hit);
+        if (hit) {
+          tags.push(hit);
+          this.robotGifts.add(event);
+        } else if (!this.arcade.active() && this.visits.both(this.now())) {
+          this.arcade.owe(event.diamonds, event.count, this.boardName(event.viewer));
+        }
         if (this.goalsOn()) {
-          this.reachGoal(this.goals.update("gifts", this.counters.diamonds));
+          const marks = this.room().gift(event.viewer.id, this.boardName(event.viewer), event.diamonds, this.now());
+          if (marks) this.passMark(this.boardName(event.viewer));
           this.publishGoals();
         }
         // Gifts during an open round power it up for everyone (ADR-0029).
@@ -981,19 +1228,29 @@ export class Director {
       case "chat":
       case "question":
         this.counters.messages += 1;
+        // A word for the room's event, or a vote for the next one (ADR-0058). A game on screen hears it too.
+        if (this.roomChat(event)) {
+          if (!this.options.games?.isActive() || !this.options.games.handleChat(event)) this.options.hooks?.onEvent?.(event, { queued: false, reason: "room event" });
+          return;
+        }
         // An answer to a game round is the game's, not a message for the host.
         if (this.options.games?.handleChat(event)) {
           this.options.hooks?.onEvent?.(event, { queued: false, reason: "game answer" });
           return;
         }
         // So is a ballot in the vote on the last segment's game.
-        if (this.vote?.ballot.cast(event.viewer.id, event.text)) {
+        if (this.vote?.ballot.cast(event.viewer.id, event.text, this.voteWeight(event.viewer.id))) {
           this.options.hooks?.onEvent?.(event, { queued: false, reason: "vote" });
           return;
         }
         // And the one viewer picking the next game, and entries in a challenge or the raffle.
         if (this.pick?.ballot.cast(event.viewer.id, event.text)) {
           this.options.hooks?.onEvent?.(event, { queued: false, reason: "pick" });
+          return;
+        }
+        // Or a ballot in a vote the host opened (ADR-0059).
+        if (this.controls.cast(event.viewer.id, event.text, this.voteWeight(event.viewer.id))) {
+          this.options.hooks?.onEvent?.(event, { queued: false, reason: "vote" });
           return;
         }
         if (this.changePower(event)) {
@@ -1053,26 +1310,17 @@ export class Director {
     this.engine.unsaid("blocked", [{ text, meta }]);
   }
 
-  /** The automatic DJ started a track, or stopped (ADR-0045). Only the brief mentions it: tracks change too often to narrate. */
+  /** The DJ started a track, or stopped (ADR-0055). Only the brief mentions it: tracks change too often to narrate. */
   noteDj(track: { title: string; artist: string; endsAt: number } | null): void {
     this.dj = track;
   }
 
-  /** Music went on (or off) on stage. */
-  noteMusic(track: { title: string; endsAt: number; byHost: boolean } | null): void {
-    if (!track) {
-      this.music = null;
-      return;
-    }
-    this.music = { title: track.title, endsAt: track.endsAt };
-    this.remember({
-      at: this.now(),
-      kind: "show",
-      text: track.byHost ? `Your piece "${track.title}" started playing on stage.` : `The channel owner put on "${track.title}".`,
-    });
+  /** The host had the DJ put on another track. */
+  noteHostMusic(track: { title: string; artist: string }): void {
+    this.remember({ at: this.now(), kind: "show", text: `You had the DJ put on "${track.title}" by ${track.artist}.` });
   }
 
-  /** Asks the host to do something on its next turn (from the studio), e.g. compose a beat. */
+  /** Asks the host to do something on its next turn (from the studio). */
   request(note: string): void {
     this.pendingRequest = note;
   }
@@ -1119,7 +1367,7 @@ export class Director {
    */
   upNext(now = this.now()): Array<{ kind: UpNextKind; title: string; at: number }> {
     const items: Array<{ kind: UpNextKind; title: string; at: number }> = [];
-    if (this.arcade.active()) return items;
+    if (this.arcade.active() || this.visits.coming()) return items;
     const segments = this.show;
     const games = this.options.games;
     const ranking = this.options.ranking;
@@ -1151,7 +1399,16 @@ export class Director {
   }
 
   /** Chat's vote on the last segment's game, for the studio. */
-  voteStatus(now = this.now()): { segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null {
+  voteStatus(now = this.now()): { title?: string; segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null {
+    const own = this.controls.voteView();
+    if (own) {
+      return {
+        title: own.title,
+        segment: this.segment().title,
+        options: own.options.map((label, i) => ({ label, votes: own.tally[i] ?? 0 })),
+        closesInSec: Math.max(0, Math.ceil((own.closesAt - now) / 1000)),
+      };
+    }
     const vote = this.vote;
     if (!vote) return null;
     const tally = vote.ballot.tally();
@@ -1190,14 +1447,18 @@ export class Director {
     this.peakViewers = this.viewers;
     this.nextMilestone = LIKE_MILESTONES[0] as number;
     this.pendingMilestone = undefined;
-    this.goals.reset();
-    this.pendingGoals = [];
+    this.showRoom.reset(this.viewers, this.now());
+    this.robotRoom.reset(this.viewers, this.now());
+    if (!this.arcade.active()) this.robotRoom.pause(this.now());
+    else this.showRoom.pause(this.now());
+    this.tossed = null;
     this.pendingLevels.clear();
     this.publishGoals();
     this.clearBoards();
     this.clearShowExtras();
     this.likeLog = [];
     // A new stream has its own records.
+    this.arcade.forget();
     if (this.arcade.active()) this.arcade.start(this.arcade.only(), this.viewers);
   }
 
@@ -1225,12 +1486,16 @@ export class Director {
     this.options.ranking?.tick(idle);
     const now = this.now();
     this.runArcade(now);
+    this.runRoom(now);
     this.maybeOpenVote(now);
     this.maybeClosePick(now);
+    if (this.pendingPicks.length) this.maybeOpenPick(now);
+    this.controls.tick(now);
     this.maybeChallenge(now);
-    this.maybeEndBoss(now);
+    this.watchThrone(now);
     this.maybeEntrance(now);
     this.publishPowers(now);
+    this.publishSum(now);
     this.maybeShowPerks(now);
     this.maybeShowSupport(now);
     this.maybeFlourish(now);
@@ -1306,27 +1571,28 @@ export class Director {
     const games = this.options.games;
     const ranking = this.options.ranking;
     const game =
-      [games?.hostContext() ?? ranking?.hostContext(), this.arcade.hostContext(), this.voteContext(), this.pickContext(now), this.challenge.describe(now), this.bossContext(now), this.powers.describe(now)].filter(Boolean).join("\n") ||
+      [games?.hostContext() ?? ranking?.hostContext(), this.arcade.hostContext(), this.visits.coming() ? "Your robot is about to come in and play." : undefined, this.voteContext(), this.controls.context(now), this.pickContext(now), this.challenge.describe(now), this.kingContext(now), this.powers.describe(now)].filter(Boolean).join("\n") ||
       undefined;
     const segment = this.segment();
     const segmentEndsAt = this.segmentEndsAt();
+    const festive = festiveAt(this.persona, now);
     const base = {
       segment,
       stats: { viewers: this.viewers, likes: this.counters.likes, uptimeMinutes: this.stats().uptimeMinutes },
       clock: describeClock(now, this.persona.timezone),
       segmentLeftMin: Math.max(0, Math.ceil((segmentEndsAt - now) / 60_000)),
-      ...(this.goalsOn() && !this.arcade.active() ? { goals: this.goals.describe() } : {}),
+      ...(this.goalsOn() ? { goals: this.room().describe(now, !this.arcade.active()) } : {}),
       ...(game ? { game } : {}),
-      ...(this.music && this.music.endsAt > now
-        ? { music: `"${this.music.title}" is playing (${Math.ceil((this.music.endsAt - now) / 1000)} s left).` }
-        : this.dj && this.dj.endsAt > now
-          ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` }
-          : {}),
+      ...(festive ? { festive: festiveNote(festive, now, this.persona.timezone) } : {}),
+      ...(this.dj && this.dj.endsAt > now ? { music: `The DJ is playing "${this.dj.title}" by ${this.dj.artist}.` } : {}),
       originAt: now,
     };
 
     if (!this.opened) {
       this.opened = true;
+      this.room().open(this.viewers, now);
+      this.publishGoals();
+      this.visits.open(now);
       this.scheduleSupport(now);
       this.hookAt = now + HOOK_FIRST_MS;
       this.flourishAt = now + FLOURISH_EVERY_MS;
@@ -1335,10 +1601,70 @@ export class Director {
       // Whoever woke the show up gets greeted in the opening, not answered again right after it.
       const focus = this.takeFocus();
       const insight = this.insight(this.segmentIndex);
-      return { ...base, kind: "opening", items: focus.items, ...(insight ? { insight } : {}) };
+      return { ...base, kind: "opening", items: focus.items, ...(insight ? { insight } : {}), ...(this.controlsOn() ? this.freeOpening() : {}) };
     }
 
-    return takeFloor(this.moments(now, base));
+    return this.controls.offer(takeFloor(this.moments(now, base)));
+  }
+
+  // ---- the host's own calls (ADR-0059) ------------------------------------------------
+
+  private controlsOn(): boolean {
+    return this.persona.hostControls !== false;
+  }
+
+  /** What the host asked its show to do this stream, and how often it was told no. */
+  controlUsage(): ReturnType<HostControls["usage"]> {
+    return this.controls.usage();
+  }
+
+  challengeRunning(): boolean {
+    return this.challenge.running();
+  }
+
+  /** A game, a vote, a challenge or somebody's pick is on: the robot never cuts one short. */
+  private underway(): boolean {
+    const { games, ranking } = this.options;
+    return games?.isActive() === true || ranking?.isRevealing() === true || this.challenge.shown() || this.vote !== null || this.controls.voting() || this.pick !== null || this.pickedGame !== null || this.roomOn();
+  }
+
+  /** Something with a clock has the room: the host's own ideas for it wait. */
+  private roomBusy(picksCanWait = false): boolean {
+    return (
+      this.underway() ||
+      this.giftsWaiting() ||
+      this.visits.coming() !== null ||
+      (this.pendingPicks.length > 0 && !picksCanWait) ||
+      this.anthems.length > 0 ||
+      // An event the room unlocked is next (ADR-0058), unless the robot has waited longer.
+      (this.eventBusy() && !picksCanWait)
+    );
+  }
+
+  /** The host opens the way it wants. On an automatic show, it may also start from another of the first segments. */
+  private freeOpening(): Partial<TurnPlan> {
+    const choose = this.persona.autoShow === true && this.showMode() !== "robot" && this.segmentIndex === 0;
+    const segments = choose ? this.show.slice(0, Math.min(OPENING_SEGMENTS, this.show.length - 2)) : [];
+    const opening = openingNote({ random: this.random, lastStream: this.engine.recallsLastStream, segments });
+    return { opening, ...(segments.length > 1 ? { controls: ["start"] as const } : {}) };
+  }
+
+  /** The host opens with another segment of the automatic show: it goes first, and the others keep their order. */
+  private startWith(option: number): void {
+    const chosen = this.show[option - 1];
+    if (!chosen || option < 2 || option > OPENING_SEGMENTS || this.segmentIndex !== 0 || this.loops > 0 || this.persona.autoShow !== true) return;
+    this.show = [chosen, ...this.show.filter((segment) => segment !== chosen)];
+    const now = this.now();
+    this.segmentDraws.clear();
+    this.meter.startSegment(now);
+    this.restartSegmentClock(now);
+    this.options.stage.segment(chosen);
+    this.options.hooks?.onSegment?.(chosen);
+  }
+
+  /** Chat votes on the last segment's game during this one, and hasn't yet. */
+  private votesHere(): boolean {
+    return this.segmentIndex === this.show.length - 2 && this.persona.finalVote !== false && !this.finalGame;
   }
 
   /**
@@ -1400,7 +1726,7 @@ export class Director {
       });
     }
 
-    // A gift's anthem, once no round is waiting on answers (music never plays over one).
+    // A gift's anthem, once no round is waiting on answers (the host never changes the music over one).
     if (this.anthems.length && games?.status()?.phase !== "open") {
       add("anthem", WORTH.anthem, () => {
         const name = this.anthems.shift() as string;
@@ -1412,7 +1738,7 @@ export class Director {
     // A game in progress (or the podium) finishes before the segment moves on (a forced change already stopped a segment's game).
     const segmentEndsAt = this.segmentEndsAt();
     const quiet = this.reactOnly();
-    const gameHolds = this.forcedSegment === undefined && (this.arcade.active() || games?.isActive() === true || ranking?.isRevealing() === true);
+    const gameHolds = this.forcedSegment === undefined && (this.arcade.active() || this.visits.coming() !== null || games?.isActive() === true || ranking?.isRevealing() === true);
     const segmentDue = this.show.length > 1 && !gameHolds && now >= segmentEndsAt;
     // Overdue because chat kept the host talking past the end (not because the room was empty): move on now.
     const heldUp = segmentDue && now - segmentEndsAt >= SEGMENT_OVERDUE_MS && this.lastTurnAt >= segmentEndsAt;
@@ -1475,7 +1801,7 @@ export class Director {
       ...base,
       kind: "thanks",
       items: gifts,
-      ...(this.arcade.hostContext() ? { note: ARCADE_THANKS } : {}),
+      ...(this.arcade.hostContext() && gifts.some((item) => item.events.some((event) => this.robotGifts.has(event))) ? { note: ARCADE_THANKS } : {}),
       ...(also ? { also } : {}),
       originAt: Math.min(...gifts.map((item) => item.event.at)),
     };
@@ -1545,10 +1871,9 @@ export class Director {
   private hasMilestone(now: number): boolean {
     if (now - this.milestoneAt >= MILESTONE_TTL_MS) {
       this.pendingMilestone = undefined;
-      this.pendingGoals = [];
       this.pendingLevels.clear();
     }
-    return this.pendingMilestone !== undefined || this.pendingGoals.length > 0 || (this.pendingLevels.size > 0 && now - this.levelTalkAt >= LEVEL_TALK_GAP_MS);
+    return this.pendingMilestone !== undefined || (this.pendingLevels.size > 0 && now - this.levelTalkAt >= LEVEL_TALK_GAP_MS);
   }
 
   private takeMilestone(): { note: string; line: string } | undefined {
@@ -1559,9 +1884,7 @@ export class Director {
       const crossed = this.pendingMilestone;
       moments.push({ note: `the stream just passed ${crossed.toLocaleString("en-US")} likes`, line: `Passamos de ${crossed.toLocaleString("pt-BR")} curtidas` });
     }
-    for (const goal of this.pendingGoals) moments.push(goalMoment(goal));
     this.pendingMilestone = undefined;
-    this.pendingGoals = [];
     const now = this.now();
     if (this.pendingLevels.size > 0 && now - this.levelTalkAt >= LEVEL_TALK_GAP_MS) {
       const ups = [...this.pendingLevels.values()].sort((a, b) => b.level - a.level).slice(0, 3);
@@ -1596,7 +1919,7 @@ export class Director {
   /** The quiet moment's call to people scrolling past, when one is due: its note for the host, with the offer big on stage. */
   private takeHook(): string | undefined {
     const now = this.now();
-    if (now < this.hookAt || this.arcade.active() || this.options.games?.isActive() || this.challenge.shown()) return undefined;
+    if (now < this.hookAt || this.visits.coming() || this.eventBusy() || this.arcade.active() || this.options.games?.isActive() || this.challenge.shown()) return undefined;
     const hooks = this.perksOn() && this.giftAsks() === "active" ? [...HOOKS, PERKS_HOOK] : HOOKS;
     const hook = hooks[this.hookIndex++ % hooks.length] as (typeof HOOKS)[number];
     this.hookAt = now + HOOK_EVERY_MS;
@@ -1639,6 +1962,12 @@ export class Director {
     return !this.arcade.active() && (this.options.giftPerks?.() ?? true);
   }
 
+  /** Whether a gift gets its prize: not while it does something to the robot's game, except right after a switch (ADR-0060). */
+  private prizesOn(): boolean {
+    const robotTakesIt = this.arcade.active() && !(this.visits.visiting() && (this.arcade.isCovered() || this.visits.both(this.now())));
+    return !robotTakesIt && (this.options.giftPerks?.() ?? true);
+  }
+
   /** The always-on support ticker (ADR-0041), sent again only when what it says changes. */
   private publishTicker(): void {
     const on = this.supportOn();
@@ -1660,72 +1989,120 @@ export class Director {
     this.options.stage.ticker?.(on ? supportTicker({ perks, asks }) : null);
   }
 
-  /** A gift that takes first place among the gifters: an alert now, and a word in the host's thank-you. */
-  private crown(before: string | undefined): string[] {
-    const now = this.now();
-    const top = this.boards.gifts.top(1)[0]?.name;
-    if (!before || !top || top === before || now - this.crownAt < CROWN_GAP_MS) return [];
-    this.crownAt = now;
-    this.options.stage.crown?.(top);
-    this.sound("fanfare");
-    return [`took first place among the gifters from ${before}`];
-  }
-
   /** What a gift unlocked: on stage now, and what the host should know when it thanks the gift. */
   private unlockPerks(event: Extract<LiveEvent, { kind: "gift" }>, debut: boolean): string[] {
-    if (!this.perksOn()) return [];
+    if (!(this.options.giftPerks?.() ?? true)) return [];
     const now = this.now();
     const name = this.boardName(event.viewer);
-    const unlock: Unlock | null = this.perks.gift(event.viewer.id, name, event.diamonds, now, debut);
+    const { id } = event.viewer;
+    const unlocked = this.unlock(event, name, debut, now);
+    const sum = this.perks.patron(id, now);
+    // Whoever gives is answered sooner, the more the sooner.
+    if (this.throne.at(now)?.id !== id) this.options.triage.promote(id, sum >= 5 ? "vip" : "patron", patronBoost(sum), now + PATRON_MS);
+    const crowned = this.throne.offer(id, name, this.perks.total(id, now), now);
+    if (!crowned) {
+      this.publishKing(now);
+      return unlocked;
+    }
+    const before = this.kingId && this.kingId !== id ? this.kingName : "";
+    this.enthrone(now);
+    return [...unlocked, `is the new KING OF THE LIVE, for giving the most right now${before ? `, and took the crown from ${before}` : ""}: bow, and give them a royal title`];
+  }
+
+  /** The step or steps a gift gets (ADR-0054). While the robot plays, a gift does something to its game instead. */
+  private unlock(event: Extract<LiveEvent, { kind: "gift" }>, name: string, debut: boolean, now: number): string[] {
+    const unlock: Unlock | null = this.perks.gift(event.viewer.id, name, event.diamonds, now, debut, this.prizesOn());
+    this.publishSum(now);
     if (!unlock) return [];
-    const { perk } = unlock;
+    const { perk, own, gives } = unlock;
+    if (own) this.options.stage.perk?.(name, own.label);
     this.options.stage.perk?.(name, perk.label);
     this.options.stage.fx?.("stars", 1.5);
     this.sound("levelup");
-    const reign = perk.gives.boss;
-    if (!reign) this.options.triage.promote(event.viewer.id, "vip", now + VIP_MS);
     // The pick opens with the thank-you, which tells them how to choose (one turn, not two).
-    const pick = perk.gives.pick ? this.queuePick(event.viewer.id, name, "gift", now, false) : undefined;
-    if (perk.gives.anthem) this.anthems = [...this.anthems, name].slice(-2);
-    if (reign) {
-      // The old dono da live keeps cutting the line, and gets the rest of the reign back afterwards.
-      if (unlock.dethroned) this.options.triage.demote(unlock.dethroned.id);
-      this.showBoss(now);
-      this.options.stage.fx?.("fireworks", 2.5);
-      this.remember({ at: now, kind: "show", text: `${name} is the dono da live for the next ${reign / 60_000} minutes${unlock.dethroned ? `, taking the crown from ${unlock.dethroned.name}, who gets it back afterwards` : ""}.` });
-    }
+    const pick = gives.pick ? this.queuePick(event.viewer.id, name, "gift", now, false) : undefined;
+    if (gives.anthem) this.anthems = [...this.anthems, name].slice(-2);
+    const waits = gives.pick && !pick && this.picksWait(now) ? "; they pick the next game as soon as the robot is done playing" : "";
     const choose = pick ? `; the card on screen shows their pick of the next game (${pick}): tell ${name} to type the number now, they have ${PICK_MS / 1000} seconds` : "";
-    const given = this.powers.give(perk.gives, event.viewer.id, name, perk.diamonds, now);
+    const given = this.powers.give(gives, event.viewer.id, name, perk.diamonds, now);
     // Up at once, not on the next tick.
     this.publishPowers(now);
     const what = given.notes.length ? ` (${given.notes.join("; ")})` : "";
     const change = given.words.length ? `; they can type a word to change it, shown on stage (${given.words.slice(0, 4).join(", ")}...)` : "";
-    return [`unlocked ${perk.label}: ${name} ${perk.note}${what}${change}${unlock.dethroned ? `, and took the crown from ${unlock.dethroned.name}` : ""}; make it a moment${choose}`];
+    const summed = own ? ` with ${own.label} for this gift, and ${perk.label} because their gifts in the last minutes added up` : ` ${perk.label}`;
+    return [`unlocked${summed}: ${name} ${perk.note}${what}${change}; make it a moment${choose}${waits}`];
   }
 
-  private showBoss(now: number): void {
-    const boss = this.perks.boss(now);
-    this.bossShown = boss?.id ?? null;
-    this.options.stage.boss?.(boss ? { name: boss.name, leftMs: boss.until - now } : null);
-    if (boss) this.options.triage.promote(boss.id, "boss", boss.until);
+  // ---- the king of the live (ADR-0057) ---------------------------------------------
+
+  private kingName = "";
+
+  private voteWeight(viewerId: string): number {
+    return voteWeight(this.perks.patron(viewerId, this.now()), this.throne.at(this.now())?.id === viewerId);
   }
 
-  /** The reign ends on its own: the crown comes off the stage. */
-  private maybeEndBoss(now: number): void {
-    if (!this.bossShown) return;
-    const boss = this.perks.boss(now);
-    if (boss?.id === this.bossShown) return;
-    if (boss) {
-      this.showBoss(now);
-      this.remember({ at: now, kind: "show", text: `The reign ended and the crown went back to ${boss.name}, who still had time left.` });
-      return;
+  /** The crown is on somebody new: their entrance, and what a king gets. */
+  private enthrone(now: number): void {
+    const king = this.throne.at(now);
+    if (!king) return;
+    this.options.stage.crown?.(king.name);
+    this.options.stage.fx?.("fireworks", 2.5);
+    this.sound("fanfare");
+    this.dethrone(now);
+    this.kingId = king.id;
+    this.kingName = king.name;
+    this.options.triage.promote(king.id, "king", KING_BOOST, king.until);
+    if (!this.arcade.active() || this.visits.visiting()) this.queuePick(king.id, king.name, "king", now);
+    this.remember({ at: now, kind: "show", text: `${king.name} is the king of the live now.` });
+    this.publishKing(now);
+  }
+
+  /** Whoever had the crown is still answered as someone who gave. */
+  private dethrone(now: number): void {
+    if (!this.kingId) return;
+    const sum = this.perks.patron(this.kingId, now);
+    this.options.triage.promote(this.kingId, "vip", patronBoost(sum), sum ? now + PATRON_MS : now);
+    this.kingId = null;
+  }
+
+  /** The crown changes hands on its own when a king's safe minutes end, or comes off when the reign does. */
+  private watchThrone(now: number): void {
+    const king = this.throne.at(now);
+    if (king && king.id !== this.kingId) {
+      const before = this.kingName;
+      this.enthrone(now);
+      this.eventCues.push({
+        at: now,
+        note: `${king.name} just took the crown${before ? ` from ${before}` : ""} for giving the most: they're the king of the live now. Announce it like a coronation, by name, in one or two short sentences.`,
+        line: `Temos um novo rei: ${king.name}!`,
+        history: `${king.name} took the crown.`,
+      });
+    } else if (!king && this.kingId) {
+      this.remember({ at: now, kind: "show", text: `${this.kingName}'s reign just ended: the crown is free.` });
+      this.dethrone(now);
     }
-    this.bossShown = null;
-    this.options.stage.boss?.(null);
-    this.remember({ at: now, kind: "show", text: "The dono da live's reign just ended: the crown is up for grabs again." });
+    this.publishKing(now);
+  }
+
+  private publishKing(now: number): void {
+    const king = this.throne.at(now);
+    const next = this.throne.next(now);
+    const key = king ? `${king.id}/${king.sum}/${king.until}/${next?.id ?? ""}/${next?.sum ?? ""}` : "";
+    if (key === this.kingKey) return;
+    this.kingKey = key;
+    this.options.stage.boss?.(king && { name: king.name, leftMs: king.until - now, beat: (next?.sum ?? king.sum) + 1, ...(next ? { next: { name: next.name, inMs: Math.max(0, king.safeUntil - now) } } : {}) });
   }
 
   // ---- the gift ladder's changes to the show (ADR-0054) ------------------------------
+
+  /** The sum on stage is a fact about the last gift, never something the host brings up. */
+  private publishSum(now: number): void {
+    const sum = this.perksOn() ? this.perks.sum(now) : null;
+    const key = sum ? `${sum.id}/${sum.diamonds}/${sum.until}` : "";
+    if (key === this.sumKey) return;
+    this.sumKey = key;
+    this.options.stage.sum?.(sum && { name: sum.name, diamonds: sum.diamonds, target: sum.next.diamonds, prize: sum.next.card, leftMs: sum.until - now });
+  }
 
   /** Sends the stage what gifts are changing, when that changed. */
   private publishPowers(now: number): void {
@@ -1760,22 +2137,6 @@ export class Director {
     this.remember({ at: now, kind: "show", text: `A viewer named you: your badge says "${nick}" now.` });
   }
 
-  private noteGoalGifter(name: string): void {
-    this.goalGifters = [...this.goalGifters.filter((other) => other !== name), name].slice(-50);
-  }
-
-  /** The gift goal is the whole room's: everyone who gave toward it is on the party's sign. */
-  private startRoomParty(level: number): void {
-    const names = [...this.goalGifters].reverse();
-    this.goalGifters = [];
-    if (!names.length || !this.perksOn()) return;
-    const shown = names.slice(0, 2).map((name) => clip(name, 14));
-    const rest = names.length - shown.length;
-    const now = this.now();
-    this.powers.roomParty(rest > 0 ? `${shown.join(", ")} e +${rest}` : shown.join(" e "), Math.min(ROOM_PARTY_MAX_MS, ROOM_PARTY_MS + ROOM_PARTY_STEP_MS * Math.max(0, level - 2)), now);
-    this.publishPowers(now);
-  }
-
   /** Someone came in (or spoke for the first time): they may be due an entrance. */
   private noteEntrance(viewer: Viewer): void {
     if (this.greeted.has(viewer.id) || !this.perksOn()) return;
@@ -1802,10 +2163,10 @@ export class Director {
     this.arriving = [...supporters.slice(-BACK_MAX_WAITING), ...waiting];
   }
 
-  private bossContext(now: number): string | undefined {
-    const boss = this.perks.boss(now);
-    if (!boss) return undefined;
-    return `Dono da live: ${boss.name}, for ${Math.max(1, Math.ceil((boss.until - now) / 60_000))} more min (a gift power): treat them like royalty, give them a royal title, and do what they ask when it's safe and playful.`;
+  private kingContext(now: number): string | undefined {
+    const king = this.throne.at(now);
+    if (!king) return undefined;
+    return `King of the live: ${king.name}, for ${Math.max(1, Math.ceil((king.until - now) / 60_000))} more min (whoever gives the most in five minutes, from ${KING_MIN} diamonds): treat them like royalty, give them a royal title, and do what they ask when it's safe and playful.`;
   }
 
   /**
@@ -1813,14 +2174,14 @@ export class Director {
    * before it. Returns the options when it opened right away; with `cue`
    * off, the caller's own line announces them.
    */
-  private queuePick(id: string, name: string, reason: "gift" | "raffle", now: number, cue = true): string | undefined {
+  private queuePick(id: string, name: string, reason: "gift" | "raffle" | "king", now: number, cue = true): string | undefined {
     if (!this.options.games || this.pick?.ballot.viewerId === id || this.pendingPicks.some((p) => p.id === id)) return undefined;
-    this.pendingPicks = [...this.pendingPicks, { id, name, reason }].slice(-3);
+    this.pendingPicks = [...this.pendingPicks, { id, name, reason }].slice(this.picksWait(now) ? -HELD_PICKS_MAX : -PICKS_MAX);
     return this.maybeOpenPick(now, cue);
   }
 
   private maybeOpenPick(now: number, cue = true): string | undefined {
-    if (this.pick || this.pickedGame) return undefined;
+    if (this.pick || this.pickedGame || this.picksWait(now)) return undefined;
     const next = this.pendingPicks.shift();
     if (!next) return undefined;
     const ballot = new SoloPick(next.id, next.name, pickOptions(this.random, this.options.games?.status()?.kind), next.reason);
@@ -1829,7 +2190,7 @@ export class Director {
     this.sound("start");
     if (!cue) return options;
     const pick = this.pick;
-    const why = next.reason === "gift" ? "unlocked it with a gift" : "won the raffle";
+    const why = next.reason === "gift" ? "unlocked it with a gift" : next.reason === "king" ? "is the new king of the live" : "won the raffle";
     this.eventCues.push({
       at: now,
       closesAt: pick.closesAt,
@@ -1872,18 +2233,21 @@ export class Director {
     return `${pick.ballot.name} is choosing the next game (only their message counts, ${Math.max(0, Math.ceil((pick.closesAt - now) / 1000))} s left): ${pick.ballot.labels.map((label, i) => `${i + 1}) ${label}`).join(", ")}.`;
   }
 
+  private canPlayMusic(): boolean {
+    return hostPicksMusic(this.persona) && this.options.actions?.playMusic !== undefined;
+  }
+
   private anthemNote(name: string): string {
-    const music = this.persona.sound?.music !== false && this.options.actions?.playMusic !== undefined;
-    return music
-      ? `${name} unlocked a personal anthem with a gift. Say one short line introducing "o hino de ${name}", then compose it with play_music: a short, upbeat original piece with their name in the title. Sing two short original lines about ${name} as your speech, their name in them.`
+    return this.canPlayMusic()
+      ? `${name} unlocked a personal anthem with a gift. Say one short line introducing "o hino de ${name}", then put on a hype track with play_music as its beat. Rap or sing two short original lines about ${name} as your speech, their name in them.`
       : `${name} unlocked a personal anthem with a gift. Rap or sing two short original lines about ${name}, with their name in them, with all the drama of a stadium anthem.`;
   }
 
   /** The showcase of what each gift unlocks, now and then, under the character (never over a game, a challenge or a call to passers-by). */
   private maybeShowPerks(now: number): void {
     if (now >= this.perksHideAt) this.hidePerks();
-    if (now < this.perksCardAt || this.standby || !this.perksOn()) return;
-    if (this.options.games?.isActive() || this.challenge.shown() || this.hookHideAt !== Infinity) {
+    if (now < this.perksCardAt || this.standby || !this.perksOn() || this.visits.coming()) return;
+    if (this.eventBusy() || this.options.games?.isActive() || this.challenge.shown() || this.hookHideAt !== Infinity) {
       this.perksCardAt = now + PERKS_RETRY_MS;
       return;
     }
@@ -1901,13 +2265,15 @@ export class Director {
   /** Everything gift powers and challenges put on the show belongs to one stream. */
   private clearShowExtras(): void {
     this.perks.clear();
+    this.publishSum(this.now());
     this.powers.clear();
     this.publishPowers(this.now());
-    this.goalGifters = [];
     this.arriving = [];
     this.greeted.clear();
-    if (this.bossShown) this.options.stage.boss?.(null);
-    this.bossShown = null;
+    this.throne.clear();
+    this.kingId = null;
+    this.kingName = "";
+    this.publishKing(this.now());
     this.pick = null;
     this.pendingPicks = [];
     this.pickedGame = null;
@@ -1919,6 +2285,8 @@ export class Director {
       this.options.stage.challenge?.(null);
     }
     this.challengeKey = "";
+    this.challengedAt = -Infinity;
+    this.controls.clearStream();
     this.newcomers = [];
   }
 
@@ -1945,15 +2313,19 @@ export class Director {
     if (ended) this.challengeEnded(ended, now);
     if (now < this.challengeAt || this.challenge.shown() || !this.opened || this.paused || this.standby || this.persona.challenges === false) return;
     // Not while gifts hold the floor either: it would run out before the host could announce it.
-    const busy = this.giftsWaiting() || this.options.games?.isActive() || this.options.ranking?.isRevealing() || this.arcade.active() || this.pick || this.vote || this.reactOnly();
+    const busy = this.giftsWaiting() || this.options.games?.isActive() || this.options.ranking?.isRevealing() || this.arcade.active() || this.visits.coming() || this.pick || this.vote || this.controls.holding(now) || this.reactOnly() || this.eventBusy();
     if (busy || this.viewers < CHALLENGE_MIN_VIEWERS) {
       this.challengeAt = now + CHALLENGE_RETRY_MS;
       return;
     }
-    const kind = CHALLENGES[this.challengeIndex++ % CHALLENGES.length] as (typeof CHALLENGES)[number];
+    this.startChallenge(CHALLENGES[this.challengeIndex++ % CHALLENGES.length] as (typeof CHALLENGES)[number], now);
+  }
+
+  /** Puts a challenge on stage. One the host called itself (`announced`) needs no announcement. */
+  private startChallenge(kind: (typeof CHALLENGES)[number], now: number, own: { word?: string | undefined; announced?: boolean } = {}): void {
     const durationMs = CHALLENGE_MS[kind];
     const seconds = durationMs / 1000;
-    const word = kind === "raffle" ? RAFFLE_WORD : (RUSH_WORDS[Math.floor(this.random() * RUSH_WORDS.length)] as string);
+    const word = own.word ?? (kind === "raffle" ? RAFFLE_WORD : (RUSH_WORDS[Math.floor(this.random() * RUSH_WORDS.length)] as string));
     const target =
       kind === "likes"
         ? niceTarget(Math.min(100_000, Math.max(50, this.viewers * 12, this.likesPerMinute(now) * (seconds / 60) * 1.6)))
@@ -1961,10 +2333,12 @@ export class Director {
           ? niceTarget(Math.min(300, Math.max(10, this.viewers * 1.2)))
           : 0;
     this.challenge.start({ kind, target, durationMs, word }, now);
-    this.challengeAnnounced = false;
+    this.challengeAnnounced = own.announced === true;
+    this.challengedAt = now;
     this.challengeAt = now + CHALLENGE_EVERY_MS;
     this.hideHook();
     this.sound("start");
+    if (own.announced) return;
     const notes = {
       likes: {
         note: `Like challenge, on screen now: ${target.toLocaleString("en-US")} likes in ${seconds} seconds! Rally everyone to tap the screen nonstop, with huge energy, and say there's a prize if they make it.`,
@@ -2022,7 +2396,7 @@ export class Director {
       stage.fx?.("fireworks", 3);
       stage.fx?.("confetti", 2);
       this.sound("fanfare");
-      const prizes = CHALLENGE_PRIZES.filter((p) => !p.needsMusic || (this.persona.sound?.music !== false && this.options.actions?.playMusic !== undefined));
+      const prizes = CHALLENGE_PRIZES.filter((p) => !p.needsMusic || this.canPlayMusic());
       const prize = (prizes[this.prizeIndex++ % prizes.length] as (typeof CHALLENGE_PRIZES)[number]).prize;
       this.eventCues.push({
         at: now,
@@ -2063,15 +2437,150 @@ export class Director {
     return this.persona.goals?.show !== false;
   }
 
-  /** A goal was just reached: a big moment on stage now, and the host celebrates it at the next free turn. */
-  private reachGoal(reached: GoalReached | null): void {
-    if (!reached) return;
-    this.pendingGoals = [...this.pendingGoals.filter((goal) => goal.kind !== reached.kind), reached];
-    this.milestoneAt = this.now();
-    this.options.stage.fx?.(reached.kind === "likes" ? "hearts" : "fireworks", 3);
-    this.options.stage.fx?.("confetti", 2);
-    this.sound("fanfare");
-    if (reached.kind === "gifts") this.startRoomParty(reached.level);
+  // ---- what the room unlocks (ADR-0058) --------------------------------------------
+
+  private room(): RoomGoals {
+    return this.arcade.active() ? this.robotRoom : this.showRoom;
+  }
+
+  /** The room's event has the stage: the show's games and challenges wait for it. */
+  private eventBusy(): boolean {
+    return this.goalsOn() && this.room().busy();
+  }
+
+  /** An event is landing or on, or chat is choosing the next: not just waiting for its turn. */
+  private roomOn(): boolean {
+    if (!this.goalsOn()) return false;
+    const { phase } = this.room().view(this.now());
+    return phase !== "fill";
+  }
+
+  /** The event waited for a game already (or long enough): nothing else goes ahead of it. */
+  private eventTurn(now: number): boolean {
+    return (this.options.games?.lastEndedAt() ?? -Infinity) > this.eventSince || now - this.eventSince > EVENT_WAIT_MS;
+  }
+
+  private runRoom(now: number): void {
+    if (!this.goalsOn()) return;
+    const room = this.room();
+    const { games, ranking } = this.options;
+    // A viewer who gave to pick the next game gets it first. Only one: with gifts coming in all the time, the event would never start.
+    if (!room.view(now).waiting) this.eventSince = now;
+    const picking = !this.arcade.active() && !this.eventTurn(now) && (this.pick !== null || this.pickedGame !== null || this.pendingPicks.length > 0);
+    const free = this.opened && !this.paused && !picking && !this.visits.coming() && !games?.isActive() && !ranking?.isRevealing() && !this.challenge.shown();
+    const level = room.bars().map((bar) => `${bar.level}/${bar.target}`).join();
+    for (const happened of room.tick(free, this.viewers, now)) this.roomHappened(happened, now);
+    if (room.bars().map((bar) => `${bar.level}/${bar.target}`).join() !== level) this.publishGoals();
+    const storm = room.on();
+    if (storm && this.arcade.active()) this.runStorm(storm, now);
+    this.flushToss(now);
+    this.publishRoom(now);
+  }
+
+  private roomHappened(happened: RoomHappening, now: number): void {
+    const { stage } = this.options;
+    const say = (note: string, line: string, history: string, extra: Partial<ShowCue> = {}) => this.eventCues.push({ at: now, note, line, history, ...extra });
+    const room = this.room();
+    if (happened.type === "vote") {
+      const [a, b] = happened.options.map((event) => ROOM_EVENT_INFO[event]) as [(typeof ROOM_EVENT_INFO)[RoomEvent], (typeof ROOM_EVENT_INFO)[RoomEvent]];
+      this.sound("start");
+      say(
+        `Chat is choosing the next room event right now, for free: typing ${a.vote} is for "${a.name}" (${a.about}), typing ${b.vote} is for "${b.name}" (${b.about}). Say both words and campaign for the one that's worse for you, or beg against it. Two short sentences.`,
+        `Escolham a próxima! Digita ${a.vote} pra ${a.name}, ou ${b.vote} pra ${b.name}!`,
+        `Chat is voting on the next room event: "${a.name}" or "${b.name}".`,
+        { stillTrue: () => room.view(this.now()).phase === "vote" },
+      );
+      return;
+    }
+    const info = ROOM_EVENT_INFO[happened.event];
+    const words = info.words.join(info.words.length > 2 ? ", " : " or ");
+    if (happened.type === "land") {
+      stage.fx?.("fireworks", 3);
+      stage.fx?.("confetti", 2);
+      this.sound("fanfare");
+      this.hideHook();
+      this.hidePerks();
+      const what = happened.taste ? `a ${happened.lastsMs / 1000}-second taste of "${info.name}", with likes` : `"${info.name}" for ${Math.round(happened.lastsMs / 60_000)} minutes`;
+      say(
+        `The whole room just unlocked ${what}! Thank them by name (${happened.by}) in a few words, then start it, already in it: ${ROOM_NOTES[happened.event]}${words ? ` Tell chat to type ${words} now.` : ""} Three short sentences at most.`,
+        `Vocês liberaram: ${info.name}! ${info.about}.${info.words.length ? ` Digita ${info.words.join(" ou ")}!` : ""}`,
+        `The room unlocked the event "${info.name}", thanks to ${happened.by}.`,
+        { stillTrue: () => room.busy() },
+      );
+    } else if (happened.type === "start") {
+      this.sound("start");
+      this.stormAt = now;
+      this.stormStep = 0;
+    } else if (happened.type === "end") {
+      this.sound("reveal");
+      this.tossed = null;
+      const verdict = happened.event === "tribunal" ? tribunalVerdict(happened.counts) : "";
+      const total = happened.counts.reduce((sum, n) => sum + n, 0);
+      if (verdict) {
+        say(`The trial is over. The verdict from chat: ${verdict}. React to your sentence in one theatrical line.`, `A sentença saiu: ${verdict.startsWith("CULPADA") ? "culpada" : "inocente"}!`, `The trial ended: ${verdict}.`);
+      } else this.remember({ at: now, kind: "show", text: `The event "${info.name}" is over${total ? `; chat typed its word ${total} times` : ""}.` });
+    } else this.remember({ at: now, kind: "show", text: `Chat chose the next room event${happened.votes ? `, with ${happened.votes} votes` : ""}: "${info.name}".` });
+  }
+
+  /** What happens to the robot during its event: one hit after another, from the whole room. A hit between two runs waits for the next. */
+  private runStorm(event: RoomEvent, now: number): void {
+    const storm = ROBOT_STORMS[event];
+    if (!storm || now < this.stormAt) return;
+    const [side, tier] = storm.hits[this.stormStep % storm.hits.length] as (typeof storm.hits)[number];
+    if (!this.arcade.roomHit(side, tier)) return;
+    this.stormStep += 1;
+    this.stormAt = now + storm.everyMs;
+  }
+
+  /** On the way to the goal: a small piece of what's coming, at once. */
+  private passMark(by: string): void {
+    const { event } = this.room().view(this.now());
+    this.sound("levelup");
+    this.options.stage.fx?.("stars", 1.5);
+    const storm = ROBOT_STORMS[event];
+    if (storm) this.arcade.roomHit(storm.hits[0]?.[0] ?? "hurt", 1);
+    else this.options.stage.toss?.(event, 0, MARK_TOSS, by);
+  }
+
+  /** Votes and the event's words are the room's, not messages for the host. */
+  private roomChat(event: Extract<LiveEvent, { kind: "chat" | "question" }>): boolean {
+    if (!this.goalsOn()) return false;
+    const room = this.room();
+    const { id } = event.viewer;
+    if (room.vote(id, event.text, this.voteWeight(id))) return true;
+    const now = this.now();
+    const word = room.shout(id, event.text, now);
+    if (word === undefined) return false;
+    if (word === null) return true;
+    this.stirred(now);
+    this.tossed ??= { counts: [], by: "" };
+    this.tossed.counts[word] = (this.tossed.counts[word] ?? 0) + 1;
+    this.tossed.by = this.boardName(event.viewer);
+    this.flushToss(now);
+    return true;
+  }
+
+  private flushToss(now: number): void {
+    const { tossed } = this;
+    const event = this.room().on();
+    if (!tossed || !event || now - this.tossedAt < TOSS_EVERY_MS) return;
+    this.tossed = null;
+    this.tossedAt = now;
+    tossed.counts.forEach((n, word) => {
+      if (n) this.options.stage.toss?.(event, word, Math.min(TOSS_MAX, n), tossed.by);
+    });
+  }
+
+  /** Sends the stage what the room is unlocking, when that changed. */
+  private publishRoom(now: number): void {
+    const key = this.goalsOn() ? `${this.arcade.active()}|${this.room().key()}` : "";
+    if (key === this.roomKey) return;
+    this.roomKey = key;
+    this.options.stage.room?.(this.roomView(now));
+  }
+
+  roomView(now = this.now()): RoomView | null {
+    return this.goalsOn() ? this.room().view(now) : null;
   }
 
   private publishGoals(): void {
@@ -2081,8 +2590,8 @@ export class Director {
   /** The stream's goals as the stage shows them; none when they're turned off. */
   goalsView(): GoalView[] {
     if (!this.goalsOn()) return [];
-    // While the robot plays, likes have one job on screen: the room's goal against it (ADR-0053).
-    return this.arcade.active() ? this.goals.view().filter((goal) => goal.kind !== "likes") : this.goals.view();
+    // While the robot plays, likes have one job on screen: the room's race against it (ADR-0053).
+    return this.arcade.active() ? this.robotRoom.bars().filter((bar) => bar.kind !== "likes") : this.showRoom.bars();
   }
 
   /** Moves to the next segment in the rotation; the last one ends the loop, and its podium goes first. */
@@ -2144,7 +2653,7 @@ export class Director {
     this.chatStreak = 0;
     const segment = this.segment();
     const game = this.options.games?.fillerNote();
-    const next = game ?? (this.takeSupportTalk() ? this.supportTalk() : `get on with "${segment.title}": ${segment.prompt}`);
+    const next = game ?? (this.takeSupportTalk() ? this.supportTalk() : (this.takeIdea(this.now(), true) ?? `get on with "${segment.title}": ${segment.prompt}`));
     return {
       ...base,
       kind: "show",
@@ -2160,6 +2669,8 @@ export class Director {
     if (this.options.ranking?.isRevealing()) return "The loop's podium is on screen. Celebrate the top players by name in a line or two and invite everyone to play in the next loop.";
     const playing = this.arcade.fillerNote();
     if (playing && !(this.now() >= this.supportTalkAt)) return playing;
+    const event = this.goalsOn() && !this.arcade.active() ? this.room().on() : null;
+    if (event) return `"${ROOM_EVENT_INFO[event].name}" is on, unlocked by the room. Stay in it, one or two short sentences, something new: ${ROOM_NOTES[event]}`;
     const segment = this.segment();
     // The support explanation is rarer, so it goes first when both are due; the call to passers-by takes the next quiet moment.
     if (this.takeSupportTalk()) return `Keep the show alive for "${segment.title}". This time, ${this.supportTalk()}`;
@@ -2183,17 +2694,19 @@ export class Director {
   }
 
   /** Something from earlier in this very show beats an idea off a list. It goes in the room, as data: it may retell what a viewer wrote. */
-  private takeIdea(now: number): string | undefined {
+  private takeIdea(now: number, ownOnly = false): string | undefined {
     this.ideas = this.ideas.filter((idea) => now - idea.at < IDEA_TTL_MS);
-    const idea = this.ideas.shift();
+    // One the host kept for later rests first, or it isn't "later".
+    const idea = this.ideas.find((one) => (one.own ? now - one.at >= LATER_REST_MS : !ownOnly));
     if (!idea) return undefined;
+    this.ideas = this.ideas.filter((one) => one !== idea);
     this.remember({ at: now, kind: "idea", text: idea.text });
     return "Come back to the newest <idea> in the room, in your own way, as if it had just crossed your mind. If it doesn't fit the mood anymore, say something new instead.";
   }
 
   /** How the host explains supporting the show and what gifts get; with gift powers on, it names a couple of them too. */
   private supportTalk(): string {
-    const benefits = this.goalsOn() ? [...GIFT_BENEFITS, "every gift moves the gift goal on screen"] : GIFT_BENEFITS;
+    const benefits = this.goalsOn() ? [...GIFT_BENEFITS, `every diamond brings the whole room closer to "${ROOM_EVENT_INFO[this.room().view(this.now()).event].name}" (${ROOM_EVENT_INFO[this.room().view(this.now()).event].about})`] : GIFT_BENEFITS;
     const talk = `${SUPPORT_TALK[this.giftAsks()]} The benefits of gifting here (name two or three, in your own words): ${benefits.join("; ")}.`;
     if (!this.perksOn()) return talk;
     return `${talk} Then say the show has gift powers, the show's own rules (${perksSummary()}), and name one or two${this.giftAsks() === "active" ? " with energy" : ", to the whole room, without asking anyone by name"}.`;
@@ -2309,8 +2822,7 @@ export class Director {
       return;
     }
     // The segment chat votes in keeps time for the vote; an open vote runs to its end.
-    const votesHere = this.segmentIndex === this.show.length - 2 && this.persona.finalVote !== false;
-    const cutTo = now + (votesHere ? VOTE_LEAD_MS : 0);
+    const cutTo = now + (this.votesHere() ? VOTE_LEAD_MS : 0);
     if (live && live.score <= COLD_SEGMENT && isAutoSegment(segment) && !this.vote && cutTo < endsAt) {
       this.segmentExtraMs -= endsAt - cutTo;
       this.segmentJudged = true;
@@ -2344,7 +2856,7 @@ export class Director {
   /** Opens the vote on the last segment's game near the end of the second-to-last segment (ADR-0029). */
   private maybeOpenVote(now: number): void {
     const segments = this.show;
-    if (this.vote || this.arcade.active() || !this.opened || this.persona.finalVote === false || segments.length < 2) return;
+    if (this.vote || this.controls.voting() || this.arcade.active() || this.visits.coming() || !this.opened || this.persona.finalVote === false || segments.length < 2) return;
     if (this.segmentIndex !== segments.length - 2 || this.finalGame) return;
     const endsAt = this.segmentEndsAt();
     if (now < Math.max(this.segmentStartedAt + VOTE_MIN_DELAY_MS, endsAt - VOTE_LEAD_MS)) return;
@@ -2353,7 +2865,7 @@ export class Director {
     const last = segments[segments.length - 1] as Segment;
     const options = ballot.labels.map((label, i) => `${i + 1}) ${label}`).join(", ");
     this.voteCue = {
-      note: `Chat gets to choose the minigame for the final segment, "${last.title}": ${options}. Announce it with energy, read the options, and tell chat to type the number (one vote each). The vote closes when this segment ends.`,
+      note: `Chat gets to choose the minigame for the final segment, "${last.title}": ${options}. Announce it with energy, read the options, and tell chat to type the number (one vote each; a gift lately makes it count for more, as the card says). The vote closes when this segment ends.`,
       line: `Vocês escolhem o jogo do quadro final! ${ballot.labels.map((label, i) => `${i + 1} para ${label}`).join(", ")}. Digitem o número!`,
       history: `A vote opened for the final segment's game: ${options}.`,
     };
@@ -2395,9 +2907,8 @@ export class Director {
     if (stage.vote) {
       // One viewer's pick of the next game goes over chat's vote while it's open (ADR-0039).
       const pick = this.pick;
-      const vote = this.vote;
-      const tally = vote?.ballot.tally() ?? [];
-      const key = pick ? `pick:${pick.ballot.viewerId}:${pick.ballot.labels.join("|")}` : vote ? `${vote.ballot.labels.join("|")}:${tally.join(",")}` : "";
+      const vote = this.controls.voteView() ?? (this.vote && { title: VOTE_TITLE, options: [...this.vote.ballot.labels], tally: this.vote.ballot.tally() });
+      const key = pick ? `pick:${pick.ballot.viewerId}:${pick.ballot.labels.join("|")}` : vote ? `${vote.title}:${vote.options.join("|")}:${vote.tally.join(",")}` : "";
       if (force || (key !== this.voteKey && (key === "" || this.voteKey === "" || pick !== null || now - this.voteSentAt >= LEADERS_EVERY_MS))) {
         this.voteKey = key;
         this.voteSentAt = now;
@@ -2405,7 +2916,7 @@ export class Director {
           pick
             ? { title: PICK_TITLE, options: pick.ballot.labels, tally: [], by: pick.ballot.name }
             : vote
-              ? { title: VOTE_TITLE, options: vote.ballot.labels, tally }
+              ? { title: vote.title, options: vote.options, tally: vote.tally }
               : null,
         );
       }
@@ -2468,6 +2979,7 @@ export class Director {
   private maybeStartSegmentGame(now: number): void {
     const games = this.options.games;
     const picked = this.pickedGame;
+    if (this.roomOn() || (this.eventBusy() && this.eventTurn(now))) return;
     const announced = picked !== null && !this.eventCues.includes(picked.cue);
     if (games && picked && announced && this.opened && !games.isActive() && !this.options.ranking?.isRevealing() && now - games.lastEndedAt() >= PICK_BREAK_MS) {
       const started = games.start(picked.config, "pick", this.chatSample());
@@ -2478,9 +2990,10 @@ export class Director {
       }
       return;
     }
-    if (this.arcade.active()) return;
+    if (this.arcade.active() || this.visits.coming() || this.eventBusy()) return;
     const config = this.segmentGame(this.segmentIndex);
     // Not gated on a quiet room: on a busy stream it never is, and the game's cue gets its own turn.
+    if (this.controls.holding(now)) return;
     if (!games || !config || !this.opened || games.isActive() || this.options.ranking?.isRevealing() || this.reactOnly()) return;
     if (now - this.segmentStartedAt < SEGMENT_GAME_DELAY_MS || now - games.lastEndedAt() < GAME_BREAK_MS) return;
     const left = this.segmentEndsAt() - now;
@@ -2565,14 +3078,8 @@ function goalSteps(persona: Persona): { likes?: number; gifts?: number } {
   return { ...(goals?.likes ? { likes: goals.likes } : {}), ...(goals?.gifts ? { gifts: goals.gifts } : {}) };
 }
 
-/** What the host celebrates for a goal reached: a note for the model (English numbers), a line for the offline host. */
-function goalMoment(goal: GoalReached): { note: string; line: string } {
-  const en = (n: number) => n.toLocaleString("en-US");
-  const pt = (n: number) => n.toLocaleString("pt-BR");
-  return goal.kind === "likes"
-    ? { note: `the stream just reached its like goal of ${en(goal.target)} likes (thank chat; the next goal is ${en(goal.next)})`, line: `Batemos a meta de ${pt(goal.target)} curtidas! Próxima meta: ${pt(goal.next)}` }
-    : {
-        note: `the stream just reached its gift goal of ${en(goal.target)} diamonds (thank the gifters; the next goal is ${en(goal.next)} diamonds)`,
-        line: `Batemos a meta de ${pt(goal.target)} diamantes! Próxima meta: ${pt(goal.next)}`,
-      };
+/** "CULPADA, 80 to 41", or nothing when nobody voted. */
+function tribunalVerdict([guilty = 0, innocent = 0]: readonly number[]): string {
+  if (!guilty && !innocent) return "";
+  return guilty >= innocent ? `CULPADA, ${guilty} to ${innocent}` : `INOCENTE, ${innocent} to ${guilty}`;
 }

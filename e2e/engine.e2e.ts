@@ -95,6 +95,44 @@ test("the AI notice stays readable at rest, in a game and during a big gift", as
   expect(await letters(), "under a big gift").toBeGreaterThan(60);
 });
 
+test("Christmas puts a hat on the host, gives way to a gift's outfit, and leaves the AI notice alone", async ({ page }) => {
+  // The hat's red, above the eyes.
+  const red = async () => {
+    let n = 0;
+    for (let y = 230; y <= 320; y += 6) for (let x = 440; x <= 600; x += 8) {
+      const [r, g, b] = await probe(page, x, y);
+      if (r > 190 && g < 80 && b < 80) n++;
+    }
+    return n;
+  };
+  const show = async (festive: boolean, t: number) => {
+    await page.evaluate((on) => (window as any).__lab.natal(on), festive);
+    // Its code loads the first time.
+    await page.waitForTimeout(500);
+    await page.evaluate((at) => (window as any).__lab.frame(at), t);
+  };
+  await page.evaluate(() => (window as any).__lab.frame(2));
+  const before = await red();
+  await show(true, 6);
+  expect(await red(), "the hat").toBeGreaterThan(before + 60);
+  let letters = 0;
+  for (let y = 172; y <= 204; y += 2) for (let x = 50; x <= 200; x += 4) if (brightness(await probe(page, x, y)) > 620) letters++;
+  expect(letters, "the AI notice").toBeGreaterThan(60);
+  await page.evaluate(() => {
+    (window as any).__lab.ladder("20", false);
+    (window as any).__lab.frame(9);
+  });
+  const dressed = await red();
+  await page.evaluate(() => {
+    (window as any).__lab.powers(null);
+    (window as any).__lab.frame(12);
+  });
+  expect(await red(), "the hat is back").toBeGreaterThan(dressed + 40);
+  await show(false, 16);
+  expect(await red(), "the everyday look").toBeLessThan(before + 10);
+  expect(await page.evaluate(() => (window as any).__lab.telemetry().error)).toBeNull();
+});
+
 test("up next and the rankings show under the badge, and leave when emptied", async ({ page }) => {
   // The panel's top-left corner area, clear of the orb and the alerts.
   const lit = async () => {
@@ -137,7 +175,7 @@ test("up next and the rankings show under the badge, and leave when emptied", as
   expect(await lit(), "panels faded out").toBeLessThanOrEqual(before + 2);
 });
 
-test("the goals show right of the character, turn gold when one is reached, and leave when hidden", async ({ page }) => {
+test("what the room is unlocking shows right of the character, lands as a poster, and leaves when hidden", async ({ page }) => {
   // The goal bars' area: right of the character, under the title's chips.
   const area = async (match: (rgba: Rgba) => boolean) => {
     let n = 0;
@@ -145,7 +183,6 @@ test("the goals show right of the character, turn gold when one is reached, and 
     return n;
   };
   const bright = (rgba: Rgba) => brightness(rgba) > 450;
-  const gold = ([r, g, b]: Rgba) => r > 180 && g > 140 && b < 120;
   await page.evaluate(() => (window as any).__lab.frame(2));
   const before = await area(bright);
   await page.evaluate(() => {
@@ -153,12 +190,18 @@ test("the goals show right of the character, turn gold when one is reached, and 
     (window as any).__lab.frame(3);
   });
   expect(await area(bright), "goal text and bars").toBeGreaterThan(before + 8);
-  const goldBefore = await area(gold);
+  // The poster's sheet, under the character.
+  const poster = async () => {
+    let n = 0;
+    for (let y = 720; y <= 1160; y += 40) for (let x = 100; x <= 980; x += 40) if (brightness(await probe(page, x, y)) > 380) n++;
+    return n;
+  };
+  const posterBefore = await poster();
   await page.evaluate(() => {
     (window as any).__lab.reachGoal();
     (window as any).__lab.frame(3.5);
   });
-  expect(await area(gold), "the goal reached turns gold").toBeGreaterThan(goldBefore + 4);
+  expect(await poster(), "the poster").toBeGreaterThan(posterBefore + 60);
   expect((await page.evaluate(() => (window as any).__lab.telemetry())).error).toBeNull();
   await page.evaluate(() => {
     (window as any).__lab.goals(false);
@@ -203,10 +246,10 @@ test("the support line stays up under the goals, and the gift showcase shows und
     for (let y = y0; y <= y1; y += 6) for (let x = x0; x <= x1; x += step) if (match(await probe(page, x, y))) n++;
     return n;
   };
-  // The support line sits right under the goals (they end near y 405), the showcase in the moment stage under the character.
-  const ticker = () => count(744, 1020, 424, 520, 12, gold);
+  // The support line sits right under the goals (they end near y 440), the showcase in the moment stage under the character.
+  const ticker = () => count(744, 1020, 464, 560, 12, gold);
   // Its lines take turns (gold for gifts, white for the free ways to help): up is any bright text there.
-  const tickerUp = () => count(744, 1020, 424, 520, 8, (rgba) => brightness(rgba) > 450);
+  const tickerUp = () => count(744, 1020, 464, 560, 8, (rgba) => brightness(rgba) > 450);
   const showcase = () => count(70, 1010, 710, 844, 30, gold);
   await page.evaluate(() => (window as any).__lab.frame(2));
   const before = { ticker: await ticker(), tickerUp: await tickerUp(), showcase: await showcase() };
@@ -263,9 +306,10 @@ test("up next rests on the moment stage, and a goal almost reached takes it over
   await page.evaluate(() => {
     const lab = (window as any).__lab;
     lab.apply({ t: "goals", goals: [{ kind: "likes", value: 4_420, target: 5_000, level: 2 }] });
+    lab.room("fill", "baile");
     lab.frame(5);
   });
-  expect(await stage(), "the likes goal's bar across the stage").toBeGreaterThan(before.stage + 20);
+  expect(await stage(), "what the room is about to unlock, across the stage").toBeGreaterThan(before.stage + 20);
   expect(await ring(), "up next steps aside").toBeLessThanOrEqual(before.ring + 2);
   expect((await page.evaluate(() => (window as any).__lab.telemetry())).error).toBeNull();
 });
@@ -395,4 +439,24 @@ test("a gift paints the wall and takes the title, and both come off when it ends
   await page.evaluate(() => (window as any).__lab.frame(10));
   const after = await wall();
   expect(after.red, "back to vermilion").toBeGreaterThan(after.blue * 1.5);
+});
+
+test("the host can put a viewer's message under the character, and a vote of its own beside it", async ({ page }) => {
+  await page.evaluate(() => (window as any).__lab.frame(2));
+  const yellow = ([r, g, b]: Rgba) => r > 200 && g > 150 && b < 120;
+  const votes = async () => {
+    let n = 0;
+    for (let y = 170; y <= 480; y += 12) for (let x = 60; x <= 330; x += 12) if (yellow(await probe(page, x, y))) n++;
+    return n;
+  };
+  const before = await votes();
+  await page.evaluate(() => {
+    const lab = (window as any).__lab;
+    lab.message();
+    lab.hostVote();
+    lab.frame(3.5);
+  });
+  await page.locator("canvas").first().screenshot({ path: "test-results/stage-pictures/host-controls.png" });
+  expect(await votes(), "the vote's yellow sheet").toBeGreaterThan(before + 20);
+  expect((await page.evaluate(() => (window as any).__lab.telemetry())).error).toBeNull();
 });

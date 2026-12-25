@@ -174,6 +174,8 @@ describe("StageHub pacing", () => {
     hub.hook("COMENTA SEU NOME E GANHA UM APELIDO");
     expect(obs.sent.find((m) => m.t === "alert")).toMatchObject({ kind: "level", name: "duda", level: 7 });
     expect(attach("late", "program").sent.find((m) => m.t === "hook")).toMatchObject({ text: "COMENTA SEU NOME E GANHA UM APELIDO" });
+    hub.hook("pizza doce é crime", "leo");
+    expect(attach("message", "program").sent.find((m) => m.t === "hook")).toMatchObject({ text: "pizza doce é crime", by: "leo" });
     hub.hook(null);
     expect(attach("later", "program").sent.some((m) => m.t === "hook")).toBe(false);
     after();
@@ -197,12 +199,12 @@ describe("StageHub pacing", () => {
     expect(late.sent.find((m) => m.t === "goals")).toMatchObject({ goals: goals(520, 1_000, 2) });
     after();
   });
-  it("sends gift powers, the dono da live and challenges, and replays what's still up with its clock moved on", () => {
+  it("sends gift powers, the king and challenges, and replays what's still up with its clock moved on", () => {
     const { hub, attach, clock, after } = setup();
     const obs = attach("obs", "program");
-    const card = { title: "Poderes do presente", rows: [{ diamonds: 5, text: "Fura-fila" }, { diamonds: 199, text: "Dono da live" }] };
+    const card = { title: "Poderes do presente", rows: [{ diamonds: 5, text: "Fura-fila" }, { diamonds: 199, text: "Batiza a IA" }] };
     hub.perks(card);
-    hub.boss({ name: "mari", leftMs: 300_000 });
+    hub.boss({ name: "mari", leftMs: 300_000, beat: 121 });
     hub.crown("caio");
     hub.perk("duda", "Fura-fila");
     hub.raffleWinner("lu");
@@ -217,7 +219,7 @@ describe("StageHub pacing", () => {
     clock.advance(20_000);
     const late = attach("late", "program");
     expect(late.sent.find((m) => m.t === "perks")).toMatchObject({ card });
-    expect(late.sent.find((m) => m.t === "boss")).toMatchObject({ boss: { name: "mari", leftMs: 280_000 } });
+    expect(late.sent.find((m) => m.t === "boss")).toMatchObject({ boss: { name: "mari", leftMs: 280_000, beat: 121 } });
     expect(late.sent.find((m) => m.t === "challenge")).toMatchObject({ challenge: { value: 10, remainingMs: 25_000 } });
     expect(late.sent.find((m) => m.t === "vote")).toMatchObject({ vote: { by: "mari" } });
     expect(late.sent.some((m) => m.t === "alert")).toBe(false);

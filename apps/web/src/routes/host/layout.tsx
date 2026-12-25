@@ -1,4 +1,4 @@
-import { Copy, MoreHorizontal, Play, Square, Trash2 } from "lucide-react";
+import { ChartNoAxesColumn, Radio, Settings2, ShieldCheck, UserRound, Copy, MoreHorizontal, Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate, useParams } from "react-router";
 import { HostSwatch } from "../../components/Brand";
@@ -15,11 +15,11 @@ import type { HostContext } from "./context";
 import s from "./host.module.css";
 
 const TABS = [
-  { to: "", label: "Estúdio", end: true },
-  { to: "character", label: "Personagem" },
-  { to: "safety", label: "Segurança" },
-  { to: "setup", label: "Configuração" },
-  { to: "analytics", label: "Desempenho" },
+  { to: "", Icon: Radio, label: "Estúdio", end: true },
+  { to: "character", Icon: UserRound, label: "Personagem" },
+  { to: "safety", Icon: ShieldCheck, label: "Segurança" },
+  { to: "setup", Icon: Settings2, label: "Configuração" },
+  { to: "analytics", Icon: ChartNoAxesColumn, label: "Desempenho" },
 ];
 
 function Uptime({ seconds }: { seconds: number }) {
@@ -58,11 +58,11 @@ export default function HostLayout() {
 
   const look = channel.persona.look;
   return (
-    <div className={s.host} style={{ "--host-a": look.primary, "--host-b": look.secondary } as React.CSSProperties}>
+    <div className={s.host}>
       <header className={s.header}>
         <div className={s.identity}>
           <span className={s.avatar} data-live={status === "live" || undefined} data-square={look.character === "voice-line" || undefined}>
-            <HostSwatch look={look} size={52} />
+            <HostSwatch look={look} size={42} />
           </span>
           <div className={s.titles}>
             <h1 className={s.name}>{channel.name}</h1>
@@ -124,7 +124,7 @@ export default function HostLayout() {
           const to = tab.to ? `${base}/${tab.to}` : base;
           return (
             <NavLink key={tab.label} to={to} end={tab.end} className={({ isActive }) => cx(s.tab, isActive && s.tabActive)} viewTransition {...prefetchProps(to)}>
-              {tab.label}
+              <tab.Icon aria-hidden size={16} /> {tab.label}
             </NavLink>
           );
         })}

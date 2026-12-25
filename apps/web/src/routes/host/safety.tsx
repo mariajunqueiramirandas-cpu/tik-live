@@ -49,15 +49,15 @@ export default function Safety() {
 
   return (
     <div className={s.layout}>
-      <div className={s.settings}>
-        <div className={s.head}>
-          <div className={p.sectionHead}>
-            <h2>O que {channel.name} não fala</h2>
-            <p>Toda fala é conferida antes de ser dita. Aqui você adiciona seus próprios limites.</p>
-          </div>
-          <SaveIndicator state={state} />
+      <div className={s.head}>
+        <div className={p.sectionHead}>
+          <h2>O que {channel.name} não fala</h2>
+          <p>Toda fala é conferida antes de ser dita. Aqui você adiciona seus próprios limites.</p>
         </div>
+        <SaveIndicator state={state} />
+      </div>
 
+      <div className={s.settings}>
         <Field
           label="Nível de cuidado"
           hint={
@@ -82,6 +82,16 @@ export default function Safety() {
           )}
         </Field>
 
+        <Field label="Palavras bloqueadas" optional hint="O apresentador nunca fala essas palavras, e mensagens do chat com elas são ignoradas. Aperte Enter depois de cada uma.">
+          {(props) => <Chips {...props} values={safety.blocklist} onChange={(blocklist) => setSafety((v) => ({ ...v, blocklist }))} max={500} maxLength={60} placeholder="Adicione uma palavra ou frase" />}
+        </Field>
+
+        <Field label="Assuntos a evitar" optional hint="O apresentador foge desses assuntos, mesmo quando perguntam. Exemplo: política, outros streamers, meu nome real.">
+          {(props) => <Chips {...props} values={safety.avoidTopics} onChange={(avoidTopics) => setSafety((v) => ({ ...v, avoidTopics }))} max={30} maxLength={60} placeholder="Adicione um assunto" />}
+        </Field>
+      </div>
+
+      <div className={s.settings}>
         <Field
           label="Pedidos de presente"
           hint={
@@ -126,18 +136,10 @@ export default function Safety() {
 
         <Switch
           label="Poderes do presente"
-          hint="Uma escada de 15 faixas, de 1 a 29.999 diamantes: cada uma muda algo na hora, com o nome de quem mandou. 10 pintam o palco, 20 vestem o apresentador, 50 mudam a voz, 199 viram dono da live, 299 escolhem um apelido (checado antes de aparecer), 1.000 abrem um baile. O palco mostra a tabela de vez em quando. No modo leve, o apresentador explica os poderes para todo mundo, sem pedir para ninguém."
+          hint="Uma escada de 15 faixas, de 1 a 1.000 diamantes: cada uma muda algo na hora, com o nome de quem mandou. 10 pintam o palco, 20 vestem o apresentador, 50 mudam a voz, 199 escolhem um apelido (checado antes de aparecer), 399 abrem um baile. O que a pessoa manda soma por 5 minutos, e quem dá mais vira rei da live por 10. O palco mostra a tabela de vez em quando. No modo leve, o apresentador explica os poderes para todo mundo, sem pedir para ninguém."
           checked={safety.giftPerks ?? true}
           onChange={(giftPerks) => setSafety((v) => ({ ...v, giftPerks }))}
         />
-
-        <Field label="Palavras bloqueadas" optional hint="O apresentador nunca fala essas palavras, e mensagens do chat com elas são ignoradas. Aperte Enter depois de cada uma.">
-          {(props) => <Chips {...props} values={safety.blocklist} onChange={(blocklist) => setSafety((v) => ({ ...v, blocklist }))} max={500} maxLength={60} placeholder="Adicione uma palavra ou frase" />}
-        </Field>
-
-        <Field label="Assuntos a evitar" optional hint="O apresentador foge desses assuntos, mesmo quando perguntam. Exemplo: política, outros streamers, meu nome real.">
-          {(props) => <Chips {...props} values={safety.avoidTopics} onChange={(avoidTopics) => setSafety((v) => ({ ...v, avoidTopics }))} max={30} maxLength={60} placeholder="Adicione um assunto" />}
-        </Field>
       </div>
 
       <Panel className={s.blocked} aria-labelledby="blocked-heading">

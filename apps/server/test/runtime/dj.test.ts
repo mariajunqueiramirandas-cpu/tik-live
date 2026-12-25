@@ -2,16 +2,29 @@ import { describe, expect, it } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DJ_CATALOG, djCredit, djTrack, type DjTrack } from "@tik-live/shared";
+import { djTrack, type DjMood, type DjSound, type DjStyle, type DjTrack } from "@tik-live/shared";
 import { AudioStore } from "../../src/runtime/audio-store";
 import { Dj, DJ_CROSSFADE_MS } from "../../src/runtime/dj";
-import { DjCache, looksLikeMp3, parseRange } from "../../src/runtime/dj-cache";
+import { DjCache, parseRange } from "../../src/runtime/dj-cache";
+import { mp3Seconds } from "../../src/runtime/mp3";
 import type { Peer } from "../../src/runtime/peer";
 import { StageHub } from "../../src/runtime/stage-hub";
+import { fakeMp3 } from "../mp3-fixture";
 import { fakeClock, persona } from "./helpers";
 
-const tracks = (n: number): DjTrack[] =>
-  Array.from({ length: n }, (_, i) => ({ id: `t${i}`, title: `Track ${i}`, artist: "A", seconds: 60 + i, bpm: 120, upstream: `https://example.test/t${i}.mp3` }));
+const make = (id: string, mood: DjMood = "groove", style: DjStyle = "disco"): DjTrack => ({
+  id,
+  title: `Track ${id}`,
+  artist: "A",
+  style,
+  mood,
+  seconds: 100,
+  license: "CC0 1.0",
+  source: "example.test",
+  page: "https://example.test/",
+  upstream: `https://example.test/${id}.mp3`,
+});
+const tracks = (n: number, mood: DjMood = "groove"): DjTrack[] => Array.from({ length: n }, (_, i) => make(`${mood}${i}`, mood));
 
 /** A manual `after`: `fire()` runs the pending timer. */
 function manualTimer() {
@@ -36,83 +49,201 @@ function manualTimer() {
   };
 }
 
-function setup(list = tracks(5), random: () => number = Math.random) {
+/** The disk, by hand: `land` puts tracks on it. */
+function fakeStock(ready: readonly DjTrack[]) {
+  const lengths = new Map(ready.map((t) => [t.id, t.seconds]));
+  const listeners = new Set<() => void>();
+  return {
+    error: null as string | null,
+    wanted: [] as string[],
+    stock(list: readonly DjTrack[]) {
+      this.wanted.push(...list.map((t) => t.id));
+    },
+    seconds: (id: string) => lengths.get(id),
+    lastError() {
+      return this.error;
+    },
+    onChange(fn: () => void) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    land(track: DjTrack, seconds = track.seconds) {
+      lengths.set(track.id, seconds);
+      for (const fn of listeners) fn();
+    },
+    get listening() {
+      return listeners.size;
+    },
+  };
+}
+
+function setup(list = tracks(5), options: { ready?: readonly DjTrack[]; random?: () => number } = {}) {
   const clock = fakeClock();
   const timer = manualTimer();
-  const sent: Array<{ track: DjTrack | null; startedAt?: number; next?: DjTrack }> = [];
-  const warmed: string[] = [];
+  const stock = fakeStock(options.ready ?? list);
+  const sent: Array<{ id: string | null; startedAt?: number; next?: string }> = [];
+  const show = { mood: "groove" as DjMood };
   const dj = new Dj({
-    stage: { dj: (track, startedAt, next) => void sent.push({ track, ...(startedAt !== undefined ? { startedAt } : {}), ...(next ? { next } : {}) }) },
-    warm: (track) => void warmed.push(track.id),
-    tracks: list,
-    random,
+    stage: { dj: (track, startedAt, next) => void sent.push({ id: track?.id ?? null, ...(startedAt !== undefined ? { startedAt } : {}), ...(next ? { next: next.id } : {}) }) },
+    stock,
+    mood: () => show.mood,
+    tracks: (styles) => (styles?.length ? list.filter((t) => styles.includes(t.style)) : list),
+    random: options.random ?? Math.random,
     now: clock.now,
     after: timer.after,
   });
-  return { dj, clock, timer, sent, warmed };
+  /** Plays on for `n` tracks and returns their ids. */
+  const run = (n: number) => {
+    for (let i = 0; i < n; i++) timer.fire();
+    return sent.slice(-n).map((s) => s.id!);
+  };
+  return { dj, clock, timer, sent, stock, show, run };
 }
-
-describe("the catalog", () => {
-  it("is credited Creative Commons music with unique ids and incompetech files", () => {
-    expect(DJ_CATALOG.length).toBeGreaterThanOrEqual(30);
-    expect(new Set(DJ_CATALOG.map((t) => t.id)).size).toBe(DJ_CATALOG.length);
-    for (const track of DJ_CATALOG) {
-      expect(track.id).toMatch(/^[a-z0-9-]+$/);
-      expect(track.upstream.startsWith("https://incompetech.com/music/royalty-free/mp3-royaltyfree/")).toBe(true);
-      expect(track.upstream.endsWith(".mp3")).toBe(true);
-      expect(track.seconds).toBeGreaterThan(60);
-      expect(djTrack(track.id)).toBe(track);
-    }
-    expect(djTrack("cipher")?.upstream).toEndWith("/Cipher2.mp3");
-    expect(djTrack("rising-tide-faster")?.upstream).toEndWith("/Rising%20Tide%20(faster).mp3");
-    expect(djCredit(DJ_CATALOG[0]!)).toBe("Kevin MacLeod (incompetech.com) · CC BY 4.0");
-  });
-});
 
 describe("Dj", () => {
   it("plays every track once before any repeats, and never the same one twice in a row", () => {
-    // A random source that keeps the order: the reshuffle has to swap the repeat away.
-    const { dj, timer, sent } = setup(tracks(4), () => 0.999);
+    const { dj, sent, run } = setup(tracks(4));
     dj.start();
-    for (let i = 0; i < 11; i++) timer.fire();
-    const ids = sent.map((s) => s.track!.id);
-    expect(ids).toHaveLength(12);
+    run(11);
+    const ids = sent.map((s) => s.id);
     for (let cycle = 0; cycle < 3; cycle++) expect(new Set(ids.slice(cycle * 4, cycle * 4 + 4)).size).toBe(4);
     for (let i = 1; i < ids.length; i++) expect(ids[i]).not.toBe(ids[i - 1]);
   });
 
-  it("starts the next track a crossfade before this one ends, and says which comes after", () => {
-    const { dj, clock, timer, sent, warmed } = setup();
+  it("starts the next track a crossfade before the file ends, by its measured length", () => {
+    const list = tracks(5);
+    const { dj, clock, timer, sent, stock } = setup(list, { ready: [] });
     dj.start();
-    const first = sent[0]!;
-    expect(first.startedAt).toBe(clock.now());
-    expect(timer.ms).toBe(first.track!.seconds * 1000 - DJ_CROSSFADE_MS);
-    expect(warmed).toEqual([first.next!.id]);
+    // Published as 100 s, really 61: without measuring, the show would be silent for the difference.
+    for (const track of list) stock.land(track, 61);
+    expect(sent[0]!.startedAt).toBe(clock.now());
     clock.advance(timer.ms!);
     timer.fire();
-    // What was announced as next is what plays.
-    expect(sent[1]!.track).toBe(first.next!);
-    expect(dj.nowPlaying()).toMatchObject({ track: first.next, startedAt: clock.now(), endsAt: clock.now() + first.next!.seconds * 1000 });
+    expect(timer.ms).toBe(61_000 - DJ_CROSSFADE_MS);
+    expect(dj.nowPlaying()).toMatchObject({ track: { seconds: 61 }, endsAt: clock.now() + 61_000 });
   });
 
-  it("skips to the next track and fades out on stop", () => {
-    const { dj, sent } = setup();
-    expect(dj.skip()).toBe(false);
+  it("only puts on what's on disk: it waits with nothing, then starts with the first track that lands", () => {
+    const list = tracks(6);
+    const { dj, sent, stock, run } = setup(list, { ready: [] });
+    dj.start();
+    expect(sent).toEqual([]);
+    expect(stock.wanted).toHaveLength(6);
+    stock.error = "archive.org: HTTP 503";
+    expect(dj.status()).toEqual({ track: null, sound: null, stock: { ready: 0, total: 6, error: "archive.org: HTTP 503" } });
+    stock.land(list[3]!);
+    expect(sent.map((s) => s.id)).toEqual(["groove3"]);
+    // The only one there is loops until another lands, and then "next" is that other one.
+    expect(run(1)).toEqual(["groove3"]);
+    expect(dj.skip()).toBeNull();
+    stock.land(list[1]!);
+    expect(dj.skip()?.id).toBe("groove1");
+    expect(new Set(run(2))).toEqual(new Set(["groove1", "groove3"]));
+    expect(dj.status()).toMatchObject({ track: { artist: "A" }, stock: { ready: 2, total: 6 } });
+  });
+
+  it("follows the show's mood from the next track on, and borrows when a mood has too little", () => {
+    const { dj, show, run } = setup([...tracks(5, "groove"), ...tracks(5, "hype"), ...tracks(2, "calm")]);
+    dj.start();
+    expect(run(10).some((id) => id.startsWith("calm"))).toBe(false);
+    show.mood = "hype";
+    expect(run(6).every((id) => id.startsWith("hype"))).toBe(true);
+    // Two calm tracks alone would loop all night.
+    show.mood = "calm";
+    expect(new Set(run(12)).size).toBeGreaterThan(4);
+  });
+
+  it("switches at once when asked, to the mood asked for", () => {
+    const { dj, sent } = setup([...tracks(6), ...tracks(2, "hype")]);
+    expect(dj.skip()).toBeNull();
     dj.start();
     dj.start(); // already running: nothing new
     expect(sent).toHaveLength(1);
-    expect(dj.skip()).toBe(true);
-    expect(sent[1]!.track).toBe(sent[0]!.next!);
+    expect(dj.skip("hype")?.mood).toBe("hype");
+    expect(sent.at(-1)!.id).toStartWith("hype");
+    // Without one, it's what was announced as next.
+    const { next } = sent.at(-1)!;
+    expect(dj.skip()?.id).toBe(next!);
     dj.stop();
-    expect(sent.at(-1)).toEqual({ track: null });
-    expect(dj.running).toBe(false);
+    expect(sent.at(-1)).toEqual({ id: null });
     expect(dj.nowPlaying()).toBeNull();
+  });
+
+  it("moves on when the stage can't play a track, and leaves that one out for a while", () => {
+    const { dj, sent, run, clock } = setup(tracks(5));
+    dj.start();
+    const bad = sent[0]!.id!;
+    dj.hear("something-else", "failed");
+    expect(sent).toHaveLength(1);
+    dj.hear(bad, "loading");
+    expect(dj.status().sound).toBe("loading");
+    dj.hear(bad, "failed");
+    expect(sent).toHaveLength(2);
+    expect(run(8)).not.toContain(bad);
+    clock.advance(15 * 60_000);
+    expect(run(6)).toContain(bad);
+  });
+
+  it("stops skipping when every track fails: then it's the stage, and the studio says so", () => {
+    const { dj, sent } = setup(tracks(8));
+    dj.start();
+    const fail = () => {
+      const { id } = sent.at(-1)!;
+      for (const sound of ["loading", "failed", "failed"] as DjSound[]) dj.hear(id!, sound);
+    };
+    for (let i = 0; i < 6; i++) fail();
+    expect(sent).toHaveLength(4);
+    expect(dj.status()).toMatchObject({ sound: "failed" });
+    // It plays again: from here, a bad track is skipped like before.
+    dj.hear(sent.at(-1)!.id!, "playing");
+    fail();
+    expect(sent).toHaveLength(5);
+  });
+
+  it("moves on when a file runs out early", () => {
+    const { dj, sent } = setup();
+    dj.start();
+    dj.hear(sent[0]!.id!, "ended");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("changes styles without cutting a track that still fits", () => {
+    const list = [make("a"), make("b"), make("c", "groove", "lofi"), make("d", "groove", "lofi")];
+    const { dj, sent, stock, run } = setup(list);
+    dj.start();
+    dj.setStyles(["disco", "lofi"]);
+    expect(sent).toHaveLength(1);
+    const other = djStyleOf(list, sent[0]!.id!) === "disco" ? "lofi" : "disco";
+    dj.setStyles([other]);
+    expect(sent).toHaveLength(2);
+    expect(run(4).every((id) => djStyleOf(list, id) === other)).toBe(true);
+    dj.stop();
+    expect(stock.listening).toBe(0);
+  });
+});
+
+const djStyleOf = (list: readonly DjTrack[], id: string) => list.find((t) => t.id === id)?.style;
+
+describe("mp3Seconds", () => {
+  it("measures a file by its frames, whatever comes before or after them", () => {
+    expect(mp3Seconds(fakeMp3(60))).toBeCloseTo(60, 1);
+    // Cut short in the middle of a download: only what's there counts.
+    const whole = fakeMp3(60);
+    expect(mp3Seconds(whole.slice(0, whole.length / 2))).toBeCloseTo(30, 0);
+    const junk = new Uint8Array(whole.length + 128);
+    junk.set(whole);
+    junk.fill(0x20, whole.length);
+    expect(mp3Seconds(junk)).toBeCloseTo(60, 1);
+  });
+
+  it("is zero for anything else", () => {
+    expect(mp3Seconds(new TextEncoder().encode("<!doctype html><p>not found</p>".repeat(100)))).toBe(0);
+    expect(mp3Seconds(new Uint8Array([0xff]))).toBe(0);
+    expect(mp3Seconds(new Uint8Array())).toBe(0);
   });
 });
 
 describe("DjCache", () => {
-  const mp3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 1, 2, 3]);
-
   async function withDir(run: (dir: string) => Promise<void>) {
     const dir = await mkdtemp(path.join(tmpdir(), "dj-test-"));
     try {
@@ -121,53 +252,91 @@ describe("DjCache", () => {
       await rm(dir, { recursive: true, force: true });
     }
   }
-
-  it("fetches a track once, even when asked twice at the same time, and serves it from disk after", () =>
-    withDir(async (dir) => {
-      const calls: string[] = [];
-      const fetcher = (async (url: string) => {
+  /** A cache over `answer`, with its retries fired by hand; `settled` waits until `n` tracks landed or failed. */
+  function open(dir: string, answer: (url: string) => Response | Promise<Response>, options: { fetching?: boolean } = {}) {
+    const calls: string[] = [];
+    const timer = manualTimer();
+    const cache = new DjCache({
+      dir,
+      ...options,
+      after: timer.after,
+      fetch: (async (url: string) => {
         calls.push(url);
-        return new Response(mp3, { headers: { "content-type": "audio/mpeg" } });
-      }) as unknown as typeof fetch;
-      const cache = new DjCache({ dir, fetch: fetcher });
-      const track = tracks(1)[0]!;
-      const [a, b] = await Promise.all([cache.file(track), cache.file(track)]);
-      expect(a).toBe(path.join(dir, "t0.mp3"));
-      expect(b).toBe(a);
-      expect(await cache.file(track)).toBe(a);
-      expect(calls).toEqual([track.upstream]);
-      expect(new Uint8Array(await Bun.file(a!).arrayBuffer())).toEqual(mp3);
-      // Nothing half-written is left behind.
-      expect(await readdir(dir)).toEqual(["t0.mp3"]);
-    }));
+        return answer(url);
+      }) as unknown as typeof fetch,
+    });
+    const settled = (n: number) =>
+      new Promise<void>((resolve) => {
+        const off = cache.onChange(() => {
+          if (--n === 0) {
+            off();
+            resolve();
+          }
+        });
+      });
+    return { cache, calls, timer, settled };
+  }
 
-  it("refuses what isn't an MP3, and waits before trying a failed track again", () =>
+  it("gets every track once, ahead of time, and finds them on disk after a restart", () =>
     withDir(async (dir) => {
-      const clock = fakeClock();
-      let body: Uint8Array = new TextEncoder().encode("<html>not found</html>");
-      let calls = 0;
-      const fetcher = (async () => {
-        calls += 1;
-        return new Response(body);
-      }) as unknown as typeof fetch;
-      const cache = new DjCache({ dir, fetch: fetcher, now: clock.now });
-      const track = tracks(1)[0]!;
-      expect(await cache.file(track)).toBeNull();
-      body = mp3;
-      expect(await cache.file(track)).toBeNull(); // still in the back-off window
-      expect(calls).toBe(1);
-      clock.advance(5 * 60_000);
-      expect(await cache.file(track)).toBe(path.join(dir, "t0.mp3"));
-      expect(calls).toBe(2);
-      expect(await readdir(dir)).toEqual(["t0.mp3"]);
+      const list = tracks(5);
+      const first = open(dir, () => new Response(fakeMp3(60)));
+      let done = first.settled(5);
+      first.cache.stock(list);
+      first.cache.stock(list);
+      expect(first.cache.file(list[0]!)).toBeNull();
+      await done;
+      expect(first.calls.toSorted()).toEqual(list.map((t) => t.upstream));
+      expect(first.cache.file(list[0]!)).toBe(path.join(dir, "groove0.mp3"));
+      expect(first.cache.seconds("groove0")).toBeCloseTo(60, 1);
+      expect((await readdir(dir)).toSorted()).toEqual(list.map((t) => `${t.id}.mp3`));
+
+      const second = open(dir, () => new Response("down", { status: 503 }));
+      done = second.settled(5);
+      second.cache.stock(list);
+      await done;
+      expect(second.calls).toEqual([]);
+      expect(list.every((t) => second.cache.ready(t.id))).toBe(true);
     }));
 
-  it("recognizes MP3s by their ID3 tag or frame sync", () => {
-    expect(looksLikeMp3(mp3)).toBe(true);
-    expect(looksLikeMp3(new Uint8Array([0xff, 0xfb, 0x90, 0x64]))).toBe(true);
-    expect(looksLikeMp3(new TextEncoder().encode("<!doctype html>"))).toBe(false);
-    expect(looksLikeMp3(new Uint8Array([0xff]))).toBe(false);
-  });
+  it("keeps trying a track that failed, waiting longer each time, and says why meanwhile", () =>
+    withDir(async (dir) => {
+      const [track] = tracks(1);
+      const answers = [new Response("busy", { status: 503 }), new Response("<html>not found</html>"), new Response(fakeMp3(5)), new Response(fakeMp3(60))];
+      const { cache, timer, settled } = open(dir, () => answers.shift()!);
+      for (const [error, wait] of [["example.test: HTTP 503", 30_000], ["example.test: not a whole MP3", 60_000], ["example.test: not a whole MP3", 120_000]] as const) {
+        const done = settled(1);
+        if (wait === 30_000) cache.stock([track!]);
+        else timer.fire();
+        await done;
+        expect(cache.lastError()).toBe(error);
+        expect(cache.ready(track!.id)).toBe(false);
+        expect(timer.ms).toBe(wait);
+      }
+      const done = settled(1);
+      timer.fire();
+      await done;
+      expect(cache.ready(track!.id)).toBe(true);
+      expect(cache.lastError()).toBeNull();
+      // Nothing half-written is left behind.
+      expect(await readdir(dir)).toEqual(["groove0.mp3"]);
+    }));
+
+  it("fetches a damaged file again, and fetches nothing when told not to", () =>
+    withDir(async (dir) => {
+      const [track] = tracks(1);
+      await Bun.write(path.join(dir, "groove0.mp3"), "half a file");
+      const offline = open(dir, () => new Response(fakeMp3(60)), { fetching: false });
+      offline.cache.stock([track!]);
+      await Bun.sleep(20);
+      expect(offline.calls).toEqual([]);
+      expect(offline.cache.ready("groove0")).toBe(false);
+      const { cache, settled } = open(dir, () => new Response(fakeMp3(60)));
+      const done = settled(1);
+      cache.stock([track!]);
+      await done;
+      expect(cache.ready("groove0")).toBe(true);
+    }));
 
   it("parses single byte ranges", () => {
     expect(parseRange(undefined, 100)).toBeNull();
@@ -229,6 +398,28 @@ describe("StageHub and the DJ", () => {
     const fresh = new FakePeer("fresh");
     hub.attach(fresh, "program");
     expect(fresh.sent.some((m) => m.t === "dj")).toBe(false);
+    audio.close();
+  });
+
+  it("passes on what stages on air hear: the best of them, never a preview or an older track", () => {
+    const audio = new AudioStore();
+    const hub = new StageHub({ channelId: "c1", stageKey: "key123", name: persona.name, look: persona.look, audio });
+    const heard: Array<[string, DjSound]> = [];
+    hub.setDjListener((id, sound) => heard.push([id, sound]));
+    hub.attach(new FakePeer("obs"), "program");
+    hub.attach(new FakePeer("cloud"), "broadcast");
+    hub.attach(new FakePeer("dash"), "preview");
+    hub.dj(djTrack("werq")!);
+    const say = (peer: string, id: string, sound: DjSound) => hub.handleMessage(peer, { v: 1, t: "telemetry", fps: 60, frameP95: 4, quality: 0, dj: { id, sound } });
+    say("dash", "werq", "playing");
+    say("obs", "realizer", "failed");
+    expect(heard).toEqual([]);
+    say("obs", "werq", "playing");
+    say("cloud", "werq", "failed");
+    // One stage still has sound: the track isn't pulled from under it.
+    expect(heard).toEqual([["werq", "playing"], ["werq", "playing"]]);
+    say("obs", "werq", "failed");
+    expect(heard.at(-1)).toEqual(["werq", "failed"]);
     audio.close();
   });
 });

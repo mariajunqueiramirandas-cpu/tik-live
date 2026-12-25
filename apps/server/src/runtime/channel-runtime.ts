@@ -1,17 +1,17 @@
-import { Mistral } from "@mistralai/mistralai";
+import type { MistralClient } from "./mistral";
 import {
+  djOn,
   injectEventSchema,
   isUnlimited,
-  MUSIC_LIBRARY,
-  musicTrackSchema,
-  passSeconds,
   runOfShow,
+  showMode,
   viewerName,
   type InjectEvent,
   type LiveEvent,
   type LiveEventSummary,
-  type MusicTrack,
+  type DjMood,
   type Plan,
+  type RoomView,
   type RuntimeSnapshot,
   type RuntimeStatus,
   type StudioCommand,
@@ -48,7 +48,7 @@ import { TikTokSource } from "./sources/tiktok";
 import type { EventSource } from "./sources/types";
 import type { StageHub } from "./stage-hub";
 import { StreamRecorder } from "./stream-recorder";
-import { InactivityWatch } from "./inactivity";
+import { INACTIVITY_TIMEOUT_REASON, InactivityWatch } from "./inactivity";
 import type { StudioFeed } from "./studio-feed";
 import { UsageMeter, type UsageReport } from "./usage";
 import { SpeechPipeline, type SpeechCue } from "./voice/pipeline";
@@ -58,11 +58,11 @@ import { TtsError, type TtsProvider } from "./voice/tts";
 export interface RuntimeContext {
   db: Db;
   config: AppConfig;
-  mistral: Mistral | null;
+  mistral: MistralClient | null;
   log: Logger;
   now?: () => number;
-  /** Warms the automatic DJ's next track on disk (ADR-0045). */
-  djCache?: Pick<DjCache, "warm">;
+  /** The DJ's tracks on disk (ADR-0055). Without it there's no music. */
+  djCache?: DjCache;
 }
 
 export interface ChannelRuntimeOptions {
@@ -77,13 +77,18 @@ export interface ChannelRuntimeOptions {
   makeHost?: (channel: ChannelRow) => HostBrain;
   makeTts?: (channel: ChannelRow) => TtsProvider;
   onStatus?: (status: RuntimeStatus, detail: string) => void;
+  /**
+   * TikTok's inactivity window passed without the operator resuming the show.
+   * The manager uses it to end the live.
+   */
+  onWarningTimeout?: (reason: string) => void | Promise<void>;
 }
 
 const FLUSH_MS = 5_000;
 const USAGE_FLUSH_EVERY = 3; // flush ticks
 const SAY_LIMIT_PER_MINUTE = 10;
 const BUDGET_WARN_RATIO = 0.8;
-/** The host composes at most one piece of music this often. */
+/** The host puts on a track itself at most this often. */
 const HOST_MUSIC_GAP_MS = 90_000;
 /** The owner hears about a failing voice at most this often. */
 const VOICE_NOTICE_GAP_MS = 10 * 60_000;
@@ -115,11 +120,10 @@ export class ChannelRuntime {
   private director!: Director;
   private games!: GameMaster;
   private ranking!: LoopRanking;
-  /** The piece of music on stage, if any. */
-  private music: { title: string; endsAt: number; byHost: boolean } | null = null;
   private hostMusicAt = -Infinity;
-  /** The automatic DJ (ADR-0045), while it's turned on. */
+  /** The DJ (ADR-0055), while it's turned on. */
   private dj: Dj | null = null;
+  private djStyles = "";
   private source!: EventSource;
   private recorder!: StreamRecorder;
   private readonly meter: UsageMeter;
@@ -128,6 +132,8 @@ export class ChannelRuntime {
   private flushTimer: ReturnType<typeof setInterval> | undefined;
   private readonly inactivity: InactivityWatch;
   private inactivityTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the open check is what paused the host, so we only undo our own pause. */
+  private warningPaused = false;
   private flushCount = 0;
   private lastTickAt: number;
   private budgetWarned = false;
@@ -283,12 +289,14 @@ export class ChannelRuntime {
             }),
           }
         : {}),
-      actions: { playMusic: (track) => void this.playMusic(track, true) },
+      actions: { playMusic: (mood) => this.hostMusic(mood) },
       blocklist: () => this.channel.safety.blocklist,
       ...(lastStream ? { lastStream } : {}),
       giftAsks: () => this.channel.safety.giftAsks ?? "light",
       giftPerks: () => this.channel.safety.giftPerks !== false,
       reviewNick: (nick) => this.gate.checkNickname(nick),
+      reviewMessage: (text) => this.gate.checkViewerMessage(text),
+      reviewOnScreen: async (text) => (await this.gate.check(text, "Words the host puts on screen: a quick vote, or the word of a challenge.")).safe,
       giftsFirst: () => (this.channel.safety.giftFloor ?? "first") === "first",
       log: this.log,
       now: this.now,
@@ -338,11 +346,13 @@ export class ChannelRuntime {
     this.flushTimer = undefined;
     clearTimeout(this.inactivityTimer);
     this.inactivityTimer = undefined;
+    this.inactivity.acknowledge();
+    this.warningPaused = false;
     this.director?.stop();
     this.speech?.stop();
-    this.stopMusic();
     this.dj?.stop();
     this.dj = null;
+    this.options.stage.setDjListener(null);
     this.options.stage.setCueListener(null);
     await this.source?.stop().catch((err) => this.log.warn("source stop failed", err));
     this.accrue();
@@ -395,6 +405,10 @@ export class ChannelRuntime {
         this.notice("warn", "paused", "Apresentador pausado. Nada será dito até você retomar.");
         return { ok: true };
       case "resume":
+        if (this.acknowledgeInactivity()) {
+          this.notice("info", "inactivity_acknowledged", "Confirmação de atividade do TikTok dispensada: o apresentador foi retomado antes do prazo.");
+        }
+        this.warningPaused = false;
         this.director.resume();
         this.notice("info", "resumed", "Apresentador retomado.");
         return { ok: true };
@@ -434,109 +448,91 @@ export class ChannelRuntime {
         this.games.stop();
         return { ok: true };
       case "arcade_start":
-        this.director.startArcade(command.game ?? null);
-        return { ok: true };
+        return this.director.startArcade(command.game ?? null) ? { ok: true } : { ok: false, error: "Tem um jogo, uma votação ou um prêmio rolando. Chame o robô quando acabar." };
       case "arcade_stop":
         return this.director.stopArcade() ? { ok: true } : { ok: false, error: "O robô não está jogando." };
-      case "music_play": {
-        if (this.channel.persona.sound?.music === false) return { ok: false, error: "A música está desligada para este apresentador. Ligue em Personagem." };
-        if (command.library) {
-          const track = musicTrackSchema.parse(MUSIC_LIBRARY[command.library]);
-          void this.playMusic(track, false);
-          return { ok: true };
-        }
-        if (command.prompt && !(this.host instanceof MistralHost)) {
-          // The offline host can't compose; play something from the library instead.
-          const ids = Object.keys(MUSIC_LIBRARY);
-          const pick = ids[Math.floor(Math.random() * ids.length)] as string;
-          void this.playMusic(musicTrackSchema.parse(MUSIC_LIBRARY[pick]), false);
-          return { ok: true };
-        }
-        if (command.prompt) {
-          this.director.request(
-            `Compose and play a short original piece with the play_music tool, in this style: "${command.prompt}". Introduce it in one short line first.`,
-          );
-          return { ok: true };
-        }
-        return { ok: false, error: "Escolha uma música ou descreva uma." };
-      }
-      case "music_stop":
-        this.stopMusic();
+      case "show_mode":
+        this.director.setShowMode(command.mode);
         return { ok: true };
       case "dj_skip":
-        return this.dj?.skip() ? { ok: true } : { ok: false, error: "O DJ está desligado. Ligue no estúdio ou em Personagem." };
+        if (!this.dj) return { ok: false, error: "A música está desligada. Ligue no estúdio ou em Personagem." };
+        return this.dj.skip(command.mood) ? { ok: true } : { ok: false, error: "Ainda não tem outra faixa pronta no servidor." };
       case "reset":
-        // Clears what's on stage without ending the stream: the line being said, any game or podium, the music,
+        // Clears what's on stage without ending the stream: the line being said, any game or podium,
         // and the counters and leaderboards of this stream session (viewer memory is kept).
         this.speech.stop();
         this.games.stop();
         this.ranking.stop();
-        this.stopMusic();
         this.director.resetSession();
         this.notice("info", "reset", "Live reiniciada: palco limpo e placares zerados.");
         return { ok: true };
     }
   }
 
-  /** Starts or stops the automatic DJ to match the persona's switch (ADR-0045). */
+  /** Starts, stops or restyles the DJ to match the persona (ADR-0055). */
   private syncDj(): void {
-    const on = this.channel.persona.sound?.dj === true;
-    if (on && !this.dj) {
-      const stage = this.options.stage;
-      const cache = this.options.ctx.djCache;
-      this.dj = new Dj({
-        stage: {
-          dj: (track, startedAt, next) => {
-            stage.dj(track, startedAt, next);
-            this.director?.noteDj(track && startedAt !== undefined ? { title: track.title, artist: track.artist, endsAt: startedAt + track.seconds * 1000 } : null);
-          },
-        },
-        ...(cache ? { warm: (track) => cache.warm(track) } : {}),
-        now: this.now,
-      });
-      this.dj.start();
-      this.log.info("dj on");
-    } else if (!on && this.dj) {
+    const cache = this.options.ctx.djCache;
+    const { persona } = this.channel;
+    if (!cache || !djOn(persona)) {
+      if (!this.dj) return;
       this.dj.stop();
       this.dj = null;
+      this.options.stage.setDjListener(null);
       this.log.info("dj off");
+      return;
     }
+    const styles = persona.sound?.styles;
+    const key = JSON.stringify(styles ?? []);
+    if (this.dj) {
+      if (key !== this.djStyles) this.dj.setStyles(styles);
+      this.djStyles = key;
+      return;
+    }
+    const stage = this.options.stage;
+    const dj = new Dj({
+      stage: {
+        dj: (track, startedAt, next) => {
+          stage.dj(track, startedAt, next);
+          this.director?.noteDj(track && startedAt !== undefined ? { title: track.title, artist: track.artist, endsAt: startedAt + track.seconds * 1000 } : null);
+        },
+      },
+      stock: cache,
+      mood: () => this.musicMood(),
+      ...(styles ? { styles } : {}),
+      now: this.now,
+    });
+    this.dj = dj;
+    this.djStyles = key;
+    stage.setDjListener((id, sound) => {
+      if (sound === "failed") this.log.warn(`dj: the stage couldn't play ${id}`);
+      dj.hear(id, sound);
+    });
+    dj.start();
+    this.log.info("dj on");
   }
 
-  /** Puts a piece of music on stage. The host's own pieces are rate-limited and checked like speech. */
-  private async playMusic(track: MusicTrack, byHost: boolean): Promise<void> {
-    if (this.channel.persona.sound?.music === false) return;
+  /** What the show feels like now: waiting for the live, a game (ours or the robot's), or the ordinary show. */
+  private musicMood(): DjMood {
+    if (this.status === "standby") return "calm";
+    return this.games?.isActive() || this.director?.arcadeStatus() ? "hype" : "groove";
+  }
+
+  /** The host puts on a track: a viewer asked, a prize, a gift's anthem. */
+  private hostMusic(mood: DjMood): void {
     const now = this.now();
-    if (byHost) {
-      if (now - this.hostMusicAt < HOST_MUSIC_GAP_MS) {
-        this.log.info("skipped the host's music: it played some a moment ago");
-        return;
-      }
-      if (this.games.status()?.phase === "open") {
-        this.log.info("skipped the host's music: a game round is open");
-        return;
-      }
-      this.hostMusicAt = now;
-      // The title is shown on stage, so it passes the same gate as speech.
-      const verdict = await this.gate.check(track.title, "The title of a short piece of music the host composed.");
-      if (!verdict.safe) {
-        this.log.warn(`blocked the host's music title (${verdict.reason})`);
-        return;
-      }
+    if (now - this.hostMusicAt < HOST_MUSIC_GAP_MS) {
+      this.log.info("skipped the host's music: it put some on a moment ago");
+      return;
     }
-    if (this.status === "stopped" || this.status === "stopping") return;
-    const endsAt = this.now() + passSeconds(track.bpm, track.bars) * track.repeat * 1000;
-    this.music = { title: track.title, endsAt, byHost };
-    this.options.stage.music(track, endsAt);
-    this.director.noteMusic({ title: track.title, endsAt, byHost });
-    this.log.info(`playing "${track.title}" (${byHost ? "composed by the host" : "from the library"})`);
-  }
-
-  private stopMusic(): void {
-    if (!this.music) return;
-    this.music = null;
-    this.options.stage.music(null);
-    this.director?.noteMusic(null);
+    if (this.games.status()?.phase === "open") {
+      this.log.info("skipped the host's music: a game round is open");
+      return;
+    }
+    const track = this.dj?.skip(mood);
+    if (!track) return;
+    this.hostMusicAt = now;
+    this.director.noteHostMusic(track);
+    this.log.info(`the host put on "${track.title}" (${mood})`);
   }
 
   /** Called once a minute by the manager: accrues live time and enforces the AI budgets. */
@@ -597,15 +593,15 @@ export class ChannelRuntime {
       segments: segments.map((s) => ({ id: s.id, title: s.title, ...(s.game ? { game: s.game.kind } : {}) })),
       game: this.games?.status() ?? null,
       arcade: this.director?.arcadeStatus() ?? null,
+      showMode: this.director?.showMode() ?? showMode(this.channel.persona),
+      robotInSec: this.director?.robotInSec() ?? null,
       upNext: (this.director?.upNext() ?? []).map((item) => ({ kind: item.kind, title: item.title, inSec: Math.max(0, Math.ceil((item.at - this.now()) / 1000)) })),
       leaders: this.director?.leaders() ?? { likes: [], gifts: [] },
       ranking: this.ranking?.status() ?? { rows: [], games: 0, revealing: false },
       goals: this.director?.goalsView() ?? [],
+      roomEvent: roomEvent(this.director?.roomView() ?? null),
       vote: this.director?.voteStatus() ?? null,
-      music: this.music && this.music.endsAt > this.now()
-        ? { title: this.music.title, endsInSec: Math.ceil((this.music.endsAt - this.now()) / 1000), byHost: this.music.byHost }
-        : null,
-      dj: this.djStatus(),
+      dj: this.dj?.status() ?? null,
       stats: {
         viewers: stats?.viewers ?? 0,
         likes: stats?.likes ?? 0,
@@ -645,13 +641,6 @@ export class ChannelRuntime {
   }
 
   // ---- internals ----------------------------------------------------------
-
-  private djStatus(): RuntimeSnapshot["dj"] {
-    const playing = this.dj?.nowPlaying();
-    if (!playing) return null;
-    const { track, endsAt } = playing;
-    return { id: track.id, title: track.title, artist: track.artist, endsInSec: Math.max(0, Math.ceil((endsAt - this.now()) / 1000)) };
-  }
 
   private setStatus(status: RuntimeStatus, detail: string): void {
     if (status !== this.status) this.since = this.now();
@@ -712,13 +701,44 @@ export class ChannelRuntime {
     const check = this.inactivity.begin(event);
     if (!check) return;
     this.log.warn(`TikTok pediu confirmação de atividade (${check.verifyDurationInSec} s para responder)`);
+    // The check is the owner's to answer: stop the show so nothing is said while they're away.
+    this.warningPaused ||= !this.director.isPaused();
+    this.director.pause();
     this.notice(
       "warn",
       "inactivity_check",
-      `O TikTok pediu para confirmar que você está ao vivo. Responda no TikTok LIVE Studio em até ${check.verifyDurationInSec} s, ou a live será encerrada por inatividade.`,
+      `O TikTok pediu confirmação de que você está ao vivo. O apresentador foi pausado automaticamente. Responda no TikTok LIVE Studio e clique em "Retomar" no painel em até ${check.verifyDurationInSec} s; se não retomar a tempo, a live será encerrada automaticamente.`,
     );
     clearTimeout(this.inactivityTimer);
-    this.inactivityTimer = setTimeout(() => this.closeInactivity(), check.verifyDurationInSec * 1000);
+    this.inactivityTimer = setTimeout(() => void this.onInactivityTimeout(check.captchaRecordId), check.verifyDurationInSec * 1000);
+  }
+
+  /**
+   * TikTok's window passed with the check still open: the owner never resumed.
+   * Announce the end and let the manager stop the channel.
+   */
+  private async onInactivityTimeout(captchaRecordId: string): Promise<void> {
+    this.inactivityTimer = undefined;
+    const open = this.inactivity.current();
+    // A new check, an acknowledgement or the stream's end already closed this one.
+    if (!open || open.captchaRecordId !== captchaRecordId) return;
+    if (this.inactivity.windowPassed() !== "window_passed") return;
+    // Past this point the live is no longer ours to end.
+    if (this.status !== "live") {
+      if (this.warningPaused) {
+        this.warningPaused = false;
+        this.director.resume();
+      }
+      return;
+    }
+    this.warningPaused = false;
+    this.log.warn(`TikTok inactivity check ${captchaRecordId} expired without acknowledgement`);
+    this.notice("error", "inactivity_timeout", "O prazo da confirmação de atividade do TikTok passou sem confirmação no painel. A live está sendo encerrada automaticamente.");
+    try {
+      await this.options.onWarningTimeout?.(INACTIVITY_TIMEOUT_REASON);
+    } catch (err) {
+      this.log.error("could not end the live after the TikTok inactivity check expired", err);
+    }
   }
 
   /** Closes the open check: at the stream's end time, or once its window has passed. */
@@ -731,6 +751,18 @@ export class ChannelRuntime {
     } else if (outcome === "window_passed") {
       this.notice("info", "inactivity_window_passed", "O prazo da confirmação de atividade passou. O painel não recebe a resposta: confira no TikTok se a live continua.");
     }
+    // The stream is over; undo the pause we caused so the next live starts speaking.
+    if (endedAt !== undefined && this.warningPaused) {
+      this.warningPaused = false;
+      this.director.resume();
+    }
+  }
+
+  /** The operator resumed: cancel the open check's warning and automatic end. */
+  private acknowledgeInactivity(): boolean {
+    clearTimeout(this.inactivityTimer);
+    this.inactivityTimer = undefined;
+    return this.inactivity.acknowledge();
   }
 
   private async onStandbyChange(standby: boolean): Promise<void> {
@@ -744,6 +776,8 @@ export class ChannelRuntime {
       await this.recorder.begin().catch((err) => this.log.warn("could not open a stream session", err));
       this.lastTickAt = this.now();
       this.setStatus("live", `Ao vivo no TikTok como @${this.channel.tiktokUsername}`);
+      // The live opens with energy, not with the end of the waiting music.
+      if (this.dj?.nowPlaying()?.track.mood === "calm") this.dj.skip();
     }
   }
 
@@ -889,4 +923,8 @@ function toRow(channelId: string, record: ViewerRecord): ViewerRow {
     recentLines: record.recentLines,
     notes: record.notes,
   };
+}
+
+function roomEvent(room: RoomView | null): RuntimeSnapshot["roomEvent"] {
+  return room && { event: room.event, phase: room.phase };
 }

@@ -1,4 +1,5 @@
 import { estimateTtsCostUsd, PRODUCT_NAME, type Emotion } from "@tik-live/shared";
+import { mp3Seconds } from "../mp3";
 import { speakable } from "./speakable";
 import { estimateSpeechMs, Limiter, TtsError, type AudioClip, type AudioStream, type TtsProvider } from "./tts";
 
@@ -25,45 +26,37 @@ const ATTEMPT_TIMEOUT_MS = 8_000;
 const RETRY_DELAY_MS = 400;
 /** Waiting longer than this for a rate limit means the line would air too late: caption it instead. */
 const MAX_RETRY_AFTER_MS = 2_000;
-/** Voxtral answers 24 kHz mono MP3 at a constant 128 kbps, so the size gives the length exactly. */
-const MP3_BITRATE_BPS = 128_000;
 /** Streamed audio is raw PCM: 24 kHz mono 16-bit little-endian, 2 bytes per sample. */
 export const VOXTRAL_PCM_SAMPLE_RATE = 24_000;
 const PCM_BYTES_PER_SECOND = VOXTRAL_PCM_SAMPLE_RATE * 2;
 
-/**
- * How each emotion is acted. Voxtral TTS reads a direction in brackets before
- * the line. Neutral lines get none.
- */
+/** Voxtral 3 emotion tags, mapped from the show's emotions. Neutral lines get none. */
 export const VOXTRAL_DIRECTIONS: Record<Emotion, string | null> = {
   neutral: null,
-  happy: "cheerful",
+  happy: "happy",
   excited: "excited",
-  laugh: "laughing",
+  laugh: "amused",
   surprised: "surprised",
-  thinking: "thoughtful",
+  thinking: "reflective",
   sad: "sad",
-  love: "warm, affectionate",
-  mischief: "playful, teasing",
+  love: "calm",
+  mischief: "playful",
   confused: "confused",
-  shy: "shy, soft",
-  sleepy: "sleepy",
+  shy: "calm",
+  sleepy: "tired",
   proud: "proud",
-  pout: "sulking",
+  pout: "disappointed",
 };
 
-/** What Voxtral reads for a line: its direction, then the line in words. Null when nothing is left to say. */
+/** What Voxtral reads for a line: its emotion tag, then the line in words. Null when nothing is left to say. */
 export function voxtralInput(text: string, emotion: Emotion): string | null {
   const words = speakable(text);
   if (!/\p{L}/u.test(words)) return null;
   const direction = VOXTRAL_DIRECTIONS[emotion];
-  return direction ? `[${direction}] ${words}` : words;
+  return direction ? `[emotion=${direction}] ${words}` : words;
 }
 
-/**
- * Voxtral TTS through the Mistral API: Brazilian voices that act each line's
- * emotion, billed per character of text.
- */
+/** Voxtral TTS through the Mistral API, billed per character of text. */
 export class VoxtralTts implements TtsProvider {
   readonly name = "voxtral";
 
@@ -115,7 +108,7 @@ export async function speakVoxtralStream(options: VoxtralTtsOptions, input: stri
     response = await (options.fetch ?? fetch)(`${options.baseUrl.replace(/\/+$/, "")}/v1/audio/speech`, {
       method: "POST",
       headers: { authorization: `Bearer ${options.apiKey}`, "content-type": "application/json", accept: "text/event-stream", "x-title": PRODUCT_NAME },
-      body: JSON.stringify({ model: options.model, input, voice: options.voice, response_format: "pcm", stream: true }),
+      body: JSON.stringify({ model: options.model, input, voice_id: options.voice, response_format: "pcm", stream: true }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch (err) {
@@ -180,10 +173,10 @@ async function raceFirstChunk(iterator: AsyncIterator<Buffer>, ms: number, signa
 }
 
 /**
- * Reads a Voxtral SSE response (`data: {"type":"speech.audio.delta","delta":"<base64 PCM>"}`,
- * ended by a done event) into PCM chunks. Defensive about event names: any
- * `data:` JSON object with a string `delta` carries audio; `[DONE]` and done
- * events end the stream. `done` resolves with the actual duration in ms.
+ * Reads a Voxtral SSE response (`data: {"type":"speech.audio.delta","audio_data":"<base64 PCM>"}`)
+ * into PCM chunks. Any `data:` JSON object with string `audio_data` carries
+ * audio; `[DONE]` and `speech.audio.done` end the stream. `done` resolves
+ * with the actual duration in ms.
  */
 function pcmStreamFromSSE(response: Response, signal?: AbortSignal): AudioStream {
   const reader = response.body!.getReader();
@@ -202,11 +195,14 @@ function pcmStreamFromSSE(response: Response, signal?: AbortSignal): AudioStream
   signal?.addEventListener("abort", onAbort, { once: true });
 
   const chunks = (async function* (): AsyncGenerator<Buffer> {
+    let finished = false;
     try {
-      for (;;) {
+      read: for (;;) {
         const { done: readDone, value } = await reader.read();
         if (readDone) break;
-        buffered += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        buffered += decoder.decode(value, { stream: true });
+        // Normalize after joining TCP reads so a CRLF split between reads still parses.
+        buffered = buffered.replace(/\r\n/g, "\n");
         let boundary: number;
         while ((boundary = buffered.indexOf("\n\n")) >= 0) {
           const event = buffered.slice(0, boundary);
@@ -214,22 +210,36 @@ function pcmStreamFromSSE(response: Response, signal?: AbortSignal): AudioStream
           for (const line of event.split("\n")) {
             if (!line.startsWith("data:")) continue;
             const payload = line.slice(5).trim();
-            if (!payload || payload === "[DONE]") continue;
-            let obj: { delta?: unknown; type?: unknown };
+            if (!payload) continue;
+            if (payload === "[DONE]") {
+              finished = true;
+              break read;
+            }
+            let obj: { audio_data?: unknown; type?: unknown; message?: unknown };
             try {
-              obj = JSON.parse(payload) as { delta?: unknown; type?: unknown };
+              obj = JSON.parse(payload) as { audio_data?: unknown; type?: unknown; message?: unknown };
             } catch {
               continue;
             }
-            if (typeof obj.delta === "string" && obj.delta.length > 0) {
-              const chunk = Buffer.from(obj.delta, "base64");
-              if (chunk.length === 0) continue;
-              totalBytes += chunk.length;
-              yield chunk;
+            if (obj.type === "error") {
+              const detail = typeof obj.message === "string" ? `: ${obj.message.slice(0, 200)}` : "";
+              throw new TtsError(`Voxtral TTS stream failed${detail}`, "unavailable", { retryable: true });
+            }
+            if (typeof obj.audio_data === "string" && obj.audio_data.length > 0) {
+              const chunk = Buffer.from(obj.audio_data, "base64");
+              if (chunk.length > 0) {
+                totalBytes += chunk.length;
+                yield chunk;
+              }
+            }
+            if (obj.type === "speech.audio.done") {
+              finished = true;
+              break read;
             }
           }
         }
       }
+      if (finished) await reader.cancel().catch(() => {});
       resolveDone(Math.round((totalBytes / PCM_BYTES_PER_SECOND) * 1000));
     } catch (err) {
       rejectDone(err);
@@ -265,24 +275,28 @@ async function attempt(options: VoxtralTtsOptions, input: string, signal?: Abort
     response = await (options.fetch ?? fetch)(`${options.baseUrl.replace(/\/+$/, "")}/v1/audio/speech`, {
       method: "POST",
       headers: { authorization: `Bearer ${options.apiKey}`, "content-type": "application/json", "x-title": PRODUCT_NAME },
-      body: JSON.stringify({ model: options.model, input, voice: options.voice, response_format: "mp3" }),
+      body: JSON.stringify({ model: options.model, input, voice_id: options.voice, response_format: "mp3" }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) throw await failure(response);
-    data = Buffer.from(await response.arrayBuffer());
+    const body = (await response.json()) as { audio_data?: unknown };
+    if (typeof body.audio_data !== "string") {
+      throw new TtsError("Voxtral TTS response had no audio_data", "unavailable", { retryable: true });
+    }
+    data = Buffer.from(body.audio_data, "base64");
   } catch (err) {
     if (err instanceof TtsError || signal?.aborted) throw err;
     const why = timeout.aborted ? "timed out" : `unreachable (${err instanceof Error ? err.message : String(err)})`;
     throw new TtsError(`Voxtral TTS ${why}`, "unavailable", { retryable: true });
   }
-  const type = response.headers.get("content-type") ?? "";
-  if (!type.startsWith("audio/") || data.length === 0) {
-    throw new TtsError(`Voxtral TTS answered ${data.length} bytes of ${type || "unknown content"}`, "unavailable", { retryable: true });
+  const seconds = mp3Seconds(data);
+  if (data.length === 0 || seconds <= 0) {
+    throw new TtsError("Voxtral TTS sent invalid MP3 audio", "unavailable", { retryable: true });
   }
   return {
     mime: "audio/mpeg",
     data,
-    durationMs: Math.round((data.length * 8 * 1000) / MP3_BITRATE_BPS),
+    durationMs: Math.round(seconds * 1000),
     costUsd: estimateTtsCostUsd(options.model, Buffer.byteLength(input)),
   };
 }

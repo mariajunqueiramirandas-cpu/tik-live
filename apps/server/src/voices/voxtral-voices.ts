@@ -10,46 +10,15 @@ export interface VoxtralVoice {
 export const VOXTRAL_VOICE_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 
 /**
- * The built-in voices: Brazilian Portuguese voices from Voxtral TTS's preset
- * library. Each was checked for a native Brazilian accent, the same speaker
- * from line to line, and live-host energy. The names are ours.
+ * Voxtral 3 presets available in every workspace. Operators can add custom
+ * workspace voices with VOXTRAL_TTS_VOICES.
  */
 export const VOXTRAL_VOICES: VoxtralVoice[] = [
   {
-    id: "pt_br_female_casual",
-    name: "Bia",
-    description: "Animada e carismática, com um sotaque brasileiro leve. Fala direto com quem está assistindo.",
-    tags: ["feminina", "animada", "brasileira"],
-  },
-  {
-    id: "pt_br_female_cheerful",
-    name: "Joana",
-    description: "Clara e simpática, com sotaque neutro brasileiro.",
-    tags: ["feminina", "clara", "simpática"],
-  },
-  {
-    id: "pt_br_female_confident",
-    name: "Carol",
-    description: "Confiante e sorridente, com jeito de influenciadora.",
-    tags: ["feminina", "confiante", "elegante"],
-  },
-  {
-    id: "pt_br_male_casual",
-    name: "Theo",
-    description: "Jovem e cheio de energia, ótimo para games e reações.",
-    tags: ["masculina", "jovem", "enérgica"],
-  },
-  {
-    id: "pt_br_male_deep",
-    name: "Samuel",
-    description: "Grave e acolhedor, com um leve rouco.",
-    tags: ["masculina", "grave", "acolhedora"],
-  },
-  {
-    id: "pt_br_male_friendly",
-    name: "Lucas",
-    description: "Tranquilo e próximo, como um papo entre amigos.",
-    tags: ["masculina", "jovem", "tranquila"],
+    id: "voice_480",
+    name: "Gabriela",
+    description: "Voz feminina em português, com emoções controladas por tags no texto.",
+    tags: ["feminina", "português", "predefinida"],
   },
 ];
 

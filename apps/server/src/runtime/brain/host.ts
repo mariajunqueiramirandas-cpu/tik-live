@@ -1,17 +1,20 @@
-import { Mistral } from "@mistralai/mistralai";
-import { wellFormedDeep, type Effect, type MusicTrack, type Persona, type SafetySettings } from "@tik-live/shared";
+import type { MistralClient } from "../mistral";
+import { hostPicksMusic, wellFormedDeep, type DjMood, type Effect, type Persona, type SafetySettings } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import type { UsageReport } from "../usage";
 import { PLAY_MUSIC_TOOL, PLAY_MUSIC_TOOL_NAME, readMusicCall } from "./music-tool";
 import { beatSentences, buildSystemPrompt, displayName, type TurnRequest } from "./prompt";
+import { controlTag } from "./control-tags";
 import { asksForMore, effectTags, SentenceSplitter, toUtterance, type Emotion, type Utterance } from "./sentences";
 
 /** Things the host can do besides talking. */
 export interface HostActions {
-  /** The host composed a piece of music (validated). */
-  playMusic?(track: MusicTrack): void;
+  /** The host asked the DJ for another track. */
+  playMusic?(mood: DjMood): void;
   /** The host has more to say on this and would like the floor again ([more], ADR-0051). */
   keepThread?(): void;
+  /** A control tag that came with no words of its own (ADR-0059). */
+  control?(control: NonNullable<Utterance["control"]>): void;
 }
 
 /** How big the conversation is and how much of it came from the prompt cache, over recent turns. */
@@ -53,7 +56,7 @@ export class HostStalledError extends Error {
 }
 
 export interface MistralHostOptions {
-  client: Mistral;
+  client: MistralClient;
   persona: Persona;
   safety: SafetySettings;
   /** The only language the voice speaks, if it has one (BCP 47). */
@@ -122,7 +125,7 @@ export class MistralHost implements HostBrain {
   }
 
   requestOverheadBytes(): number {
-    const music = this.options.persona.sound?.music !== false;
+    const music = hostPicksMusic(this.options.persona);
     return Buffer.byteLength(JSON.stringify({ system: this.system, ...(music ? { tools: [PLAY_MUSIC_TOOL] } : {}) }));
   }
 
@@ -148,7 +151,7 @@ export class MistralHost implements HostBrain {
 
   private async *attempt(turn: TurnRequest, signal: AbortSignal, actions: HostActions): AsyncGenerator<Utterance> {
     const { client, model, persona, log } = this.options;
-    const music = persona.sound?.music !== false;
+    const music = hostPicksMusic(persona);
     const local = new AbortController();
     const abort = () => local.abort();
     signal.addEventListener("abort", abort, { once: true });
@@ -206,6 +209,8 @@ export class MistralHost implements HostBrain {
         if (asksForMore(sentence)) actions.keepThread?.();
         const utterance = toUtterance(sentence, emotion);
         if (!utterance) {
+          const control = controlTag(sentence);
+          if (control) actions.control?.(control);
           orphanFx = [...orphanFx, ...effectTags(sentence)].slice(0, 2);
           continue;
         }
@@ -268,14 +273,9 @@ export class MistralHost implements HostBrain {
 
       for (const tc of toolCalls) {
         if (tc.name !== PLAY_MUSIC_TOOL_NAME) continue;
-        try {
-          const input = JSON.parse(tc.arguments);
-          const call = readMusicCall(input);
-          if (call.ok) actions.playMusic?.(call.track);
-          else log?.warn(`the host wrote music that doesn't parse (${call.error})`);
-        } catch {
-          log?.warn("the host wrote music with invalid JSON");
-        }
+        const mood = readMusicCall(tc.arguments);
+        if (mood) actions.playMusic?.(mood);
+        else log?.warn("the host asked for music without saying which mood");
       }
     } catch (err) {
       if (stalled && !signal.aborted) throw new HostStalledError(this.options.stallMs ?? STREAM_STALL_MS);

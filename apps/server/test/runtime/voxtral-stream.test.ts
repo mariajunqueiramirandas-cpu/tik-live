@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { speakVoxtralStream, VOXTRAL_PCM_SAMPLE_RATE, VoxtralTts, type VoxtralTtsOptions } from "../../src/runtime/voice/voxtral";
 import { TtsError } from "../../src/runtime/voice/tts";
+import { fakeMp3 } from "../mp3-fixture";
 
-const BIA = "pt_br_female_casual";
+const BIA = "voice_480";
+const MP3_SECOND = fakeMp3(1);
+const batchAudio = () => Response.json({ audio_data: Buffer.from(MP3_SECOND).toString("base64") });
 /** 50 ms of 24 kHz mono 16-bit PCM. */
 const CHUNK_BYTES = (VOXTRAL_PCM_SAMPLE_RATE * 2) / 20;
 const pcmChunk = (fill: number) => new Uint8Array(CHUNK_BYTES).fill(fill);
 const sse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
-const audioEvent = (bytes: Uint8Array) => sse({ type: "speech.audio.delta", delta: Buffer.from(bytes).toString("base64") });
+const audioEvent = (bytes: Uint8Array) => sse({ type: "speech.audio.delta", audio_data: Buffer.from(bytes).toString("base64") });
 const DONE = sse({ type: "speech.audio.done" });
 
 /** A stand-in for Mistral's streaming speech API. Each test queues its script. */
@@ -70,7 +73,7 @@ describe("speakVoxtralStream", () => {
     const clip = await speakVoxtralStream(options(), "Oi, gente!", undefined);
     const firstMs = Date.now() - started;
     expect(requests).toHaveLength(1);
-    expect(requests[0]!.body).toMatchObject({ model: "voxtral-mini-tts-3-1", voice: BIA, response_format: "pcm", stream: true });
+    expect(requests[0]!.body).toMatchObject({ model: "voxtral-mini-tts-3-1", voice_id: BIA, response_format: "pcm", stream: true });
     expect(requests[0]!.auth).toBe("Bearer test-key");
     expect(clip.mime).toBe("audio/pcm");
     expect(clip.stream?.sampleRate).toBe(VOXTRAL_PCM_SAMPLE_RATE);
@@ -116,12 +119,30 @@ describe("speakVoxtralStream", () => {
     await expect(clip.stream!.done).resolves.toBe(50);
   });
 
-  it("ignores non-audio events and [DONE] sentinels", async () => {
+  it("ignores non-audio events and stops at [DONE] without waiting for the connection to close", async () => {
     script = () =>
       new Response(
-        new TextEncoder().encode(
-          sse({ type: "speech.start" }) + audioEvent(pcmChunk(4)) + "data: [DONE]\n\n" + sse({ type: "speech.audio.done" }),
-        ),
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(sse({ type: "speech.start" }) + audioEvent(pcmChunk(4)) + "data: [DONE]\n\n"));
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    const clip = await speakVoxtralStream(options(), "Oi!", undefined);
+    const all = await collect(clip.stream!.chunks);
+    expect(all).toHaveLength(1);
+    await expect(clip.stream!.done).resolves.toBe(50);
+  });
+
+  it("stops at speech.audio.done without waiting for the connection to close", async () => {
+    script = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(audioEvent(pcmChunk(4)) + DONE));
+          },
+        }),
         { headers: { "content-type": "text/event-stream" } },
       );
     const clip = await speakVoxtralStream(options(), "Oi!", undefined);
@@ -166,7 +187,7 @@ describe("VoxtralTts.synthesizeStream", () => {
       calls += 1;
       const body = requests[requests.length - 1]!.body;
       if (body.stream === true) return new Response(JSON.stringify({ message: "streaming unsupported" }), { status: 400 });
-      return new Response(new Uint8Array(16_000), { headers: { "content-type": "audio/mpeg" } });
+      return batchAudio();
     };
     const tts = new VoxtralTts(options());
     const clip = await tts.synthesizeStream("Oi, gente!", "happy");
@@ -180,7 +201,7 @@ describe("VoxtralTts.synthesizeStream", () => {
     script = (req) => {
       const body = requests[requests.length - 1]!.body;
       if (body.stream === true) return new Response(sse({ type: "speech.audio.done" }), { headers: { "content-type": "text/event-stream" } });
-      return new Response(new Uint8Array(16_000), { headers: { "content-type": "audio/mpeg" } });
+      return batchAudio();
     };
     const tts = new VoxtralTts(options());
     const clip = await tts.synthesizeStream("Oi!", "neutral");

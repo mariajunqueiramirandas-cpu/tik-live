@@ -187,6 +187,7 @@ If you proxy through Cloudflare (orange cloud):
 | Traefik "404 page not found" | The domain isn't attached to service `app` on port 8080, or the service wasn't redeployed after adding the domain |
 | "Bad Gateway" | The app isn't healthy: **Logs → app** |
 | Certificate errors | DNS doesn't point at the server yet, or port 80 is blocked (Let's Encrypt validates over it) |
+| `bun is unable to write files: EROFS` at startup | Deploy a fresh build of the fixed app image. Older bundles tried to install missing packages at startup. Keep `read_only: true` and the existing data volumes. |
 | App refuses to start | **Logs → app**: the first line names the missing or invalid setting |
 | Broadcast keeps retrying | Studio health strip and **Logs → broadcaster**; usually a wrong server URL or stream key |
 

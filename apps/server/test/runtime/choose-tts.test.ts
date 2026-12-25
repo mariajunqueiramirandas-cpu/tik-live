@@ -6,15 +6,16 @@ import { VoxtralTts } from "../../src/runtime/voice/voxtral";
 import { ElevenLabsTts, NoTts, PocketTts } from "../../src/runtime/voice/tts";
 import { VOXTRAL_VOICES, parseVoxtralVoices } from "../../src/voices/voxtral-voices";
 
-const BIA = "pt_br_female_casual";
-const THEO = "pt_br_male_casual";
+const BIA = "voice_480";
+const THEO = "voice_447";
 const voxtral = { MISTRAL_API_KEY: "test-key" };
 const pocket = { POCKET_TTS_URL: "http://lantern-tts:8793", POCKET_TTS_SECRET: "x".repeat(16) };
 const voice = (provider: VoiceSettings["provider"], voiceId: string | null = null): VoiceSettings => ({ provider, voiceId });
 
 describe("chooseTts", () => {
   it("speaks with the chosen Voxtral voice on plans with voice choice", () => {
-    const tts = chooseTts(voice("voxtral", THEO), PLANS.creator, testConfig(voxtral));
+    const config = testConfig({ ...voxtral, VOXTRAL_TTS_VOICES: `${BIA}=Gabriela, ${THEO}=Margaret` });
+    const tts = chooseTts(voice("voxtral", THEO), PLANS.creator, config);
     expect(tts).toBeInstanceOf(VoxtralTts);
     expect((tts as VoxtralTts).voice).toBe(THEO);
   });

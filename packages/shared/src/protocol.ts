@@ -4,10 +4,12 @@ import type { LiveStudioProbe } from "./broadcast";
 import { RUNTIME_STATUSES } from "./channel";
 import { injectEventSchema } from "./events";
 import { BOOST_KINDS, gameConfigSchema, gameSceneSchema, type GameStatus, type LoopRankingStatus, type SegmentGame } from "./game";
-import { djStageTrackSchema } from "./dj";
-import { MUSIC_LIBRARY, musicTrackSchema, SOUNDS } from "./music";
-import { giftPowersSchema } from "./powers";
-import { effectSchema, emotionSchema, lookSchema } from "./persona";
+import { FESTIVE } from "./festive";
+import { DJ_MOODS, DJ_SOUND, djStageTrackSchema, type DjStatus } from "./dj";
+import { SOUNDS } from "./music";
+import { ROOM_EVENTS, roomViewSchema, type RoomEvent } from "./room";
+import { giftPowersSchema, giftSumSchema, kingSchema } from "./powers";
+import { effectSchema, emotionSchema, lookSchema, SHOW_MODES, type ShowMode } from "./persona";
 
 /**
  * Realtime protocol (ADR-0008). Every message carries `v` (protocol version)
@@ -112,7 +114,7 @@ export type Challenge = z.infer<typeof challengeSchema>;
 export const GOAL_KINDS = ["likes", "gifts"] as const;
 export type GoalKind = (typeof GOAL_KINDS)[number];
 
-/** One of the stream's goals: likes, or diamonds in gifts. `level` counts up each time one is reached (goal 1, goal 2...). */
+/** How full one of the room's bars is (ADR-0058): diamonds open the event, likes a taste of it. Each fills from zero; `level` counts up each time one is reached. */
 export const goalViewSchema = z.object({
   kind: z.enum(GOAL_KINDS),
   value: z.number().int().min(0),
@@ -177,12 +179,10 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("look"), name: z.string(), look: lookSchema }),
   /** A reaction on its own (a game win, a like milestone). `intensity` 1 is normal; up to 3 for big moments. */
   z.object({ v, t: z.literal("fx"), fx: effectSchema, intensity: z.number().min(0.25).max(3).optional() }),
-  /** Music the stage synthesizes from its score, or null to stop (ADR-0024). Ducks under speech. */
-  z.object({ v, t: z.literal("music"), track: musicTrackSchema.nullable() }),
   /** A short synthesized sound for a show moment. */
   z.object({ v, t: z.literal("sfx"), sound: z.enum(SOUNDS) }),
   /**
-   * The automatic DJ (ADR-0045): play this track from `offsetMs` in (a stage that connects mid-track
+   * The DJ (ADR-0055): play this track from `offsetMs` in (a stage that connects mid-track
    * catches up), crossfading from the one before, or fade out with null. `next` is the track after it,
    * to start loading early.
    */
@@ -234,14 +234,26 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   z.object({ v, t: z.literal("perks"), card: perksCardSchema.nullable() }),
   /** The always-on support ticker, or null to take it down (ADR-0041). */
   z.object({ v, t: z.literal("ticker"), ticker: tickerSchema.nullable() }),
-  /** Who's the "dono da live" right now and for how much longer (relative to receipt), or null when nobody is (ADR-0039). */
-  z.object({ v, t: z.literal("boss"), boss: z.object({ name: z.string().max(40), leftMs: z.number().min(0) }).nullable() }),
+  /** The king of the live and for how much longer (relative to receipt), or null when nobody is (ADR-0057). */
+  z.object({ v, t: z.literal("boss"), boss: kingSchema.nullable() }),
+  /** What the last gifter's gifts add up to, the step the sum gets next and how long it still runs, or null (ADR-0057). */
+  z.object({ v, t: z.literal("sum"), sum: giftSumSchema.nullable() }),
   /** What gifts are changing on the show right now, or null for nothing (ADR-0054). */
   z.object({ v, t: z.literal("powers"), powers: giftPowersSchema.nullable() }),
+  /** What the show is dressed up for, or null for its everyday look (ADR-0056). */
+  z.object({ v, t: z.literal("festive"), festive: z.enum(FESTIVE).nullable() }),
   /** A challenge for the whole room or a raffle, with its live count, or null to take it down (ADR-0040). */
   z.object({ v, t: z.literal("challenge"), challenge: challengeSchema.nullable() }),
-  /** A big call to people scrolling past, under the character for a few seconds, or null to take it down (ADR-0037). */
-  z.object({ v, t: z.literal("hook"), text: z.string().max(60).nullable() }),
+  /**
+   * A big call to people scrolling past, under the character for a few
+   * seconds, or null to take it down (ADR-0037). With `by`, it's what that
+   * viewer wrote, put up by the host (ADR-0059).
+   */
+  z.object({ v, t: z.literal("hook"), text: z.string().max(60).nullable(), by: z.string().max(40).optional() }),
+  /** What the room's goal unlocks and where that stands, or null when goals are off (ADR-0058). */
+  z.object({ v, t: z.literal("room"), room: roomViewSchema.nullable() }),
+  /** Chat typed the event's word: `n` of its things fly at the host (ADR-0058). `word` is which one, `by` who typed last. */
+  z.object({ v, t: z.literal("throw"), event: z.enum(ROOM_EVENTS), word: z.number().int().min(0).max(2), n: z.number().int().min(1).max(12), by: z.string().max(40).optional() }),
   /** The stream's like and gift goals and how far along they are; an empty list hides them (ADR-0036). */
   z.object({ v, t: z.literal("goals"), goals: z.array(goalViewSchema).max(GOAL_KINDS.length) }),
   /** What's coming up on the show, soonest first, with times relative to receipt (ADR-0028). */
@@ -288,6 +300,8 @@ export const stageClientMessageSchema = z.discriminatedUnion("t", [
     quality: z.number().int().min(0).max(3),
     renderer: z.string().max(200).optional(),
     error: z.string().max(500).optional(),
+    /** What this stage hears of the DJ's track (ADR-0055); absent without one, or when muted. */
+    dj: z.object({ id: z.string().max(60), sound: z.enum(DJ_SOUND) }).optional(),
   }),
 ]);
 
@@ -320,6 +334,9 @@ export interface RuntimeSnapshot {
   game: GameStatus | null;
   /** The robot's game, while it plays (ADR-0053). */
   arcade: { kind: ArcadeKind; mode: BotMode; run: number; score: number; best: number; rotating: boolean } | null;
+  /** How this live runs (ADR-0060), and the seconds until the robot comes in, once it's announced. */
+  showMode: ShowMode;
+  robotInSec: number | null;
   /** What's coming up on the show, soonest first (estimates: segments wait for games and quiet moments). */
   upNext: Array<{ kind: UpNextKind; title: string; inSec: number }>;
   /** Top likers over the last 15 minutes and top gifters (diamonds) over the last hour, most first. */
@@ -328,12 +345,12 @@ export interface RuntimeSnapshot {
   ranking: LoopRankingStatus;
   /** The stream's like and gift goals, when the stage shows them (ADR-0036). */
   goals: GoalView[];
-  /** Chat's vote on the last segment's game, while it's open. */
-  vote: { segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null;
-  /** The piece of music playing on stage, if any. */
-  music: { title: string; endsInSec: number; byHost: boolean } | null;
-  /** The automatic DJ's track, when it's on (ADR-0045). */
-  dj: { id: string; title: string; artist: string; endsInSec: number } | null;
+  /** What the room is unlocking, and whether it's on right now (ADR-0058). */
+  roomEvent: { event: RoomEvent; phase: "fill" | "land" | "on" | "vote" } | null;
+  /** Chat's vote on the last segment's game, while it's open; with `title`, one the host opened itself (ADR-0059). */
+  vote: { title?: string; segment: string; options: Array<{ label: string; votes: number }>; closesInSec: number } | null;
+  /** The DJ, when it's on: its track, whether the stage hears it and what's on the server's disk (ADR-0055). */
+  dj: DjStatus | null;
   stats: { viewers: number; likes: number; diamonds: number; messages: number; follows: number; uptimeSec: number };
   nowSaying: { text: string; emotion: string } | null;
   queue: QueueItemSummary[];
@@ -435,15 +452,10 @@ export const studioCommandSchema = z.discriminatedUnion("kind", [
   /** The robot starts playing (ADR-0053): one game, or all of them in turn. */
   z.object({ kind: z.literal("arcade_start"), game: z.enum(ARCADE_KINDS).optional() }),
   z.object({ kind: z.literal("arcade_stop") }),
-  /** Plays a piece from the library, or asks the host to compose one from a prompt. */
-  z.object({
-    kind: z.literal("music_play"),
-    library: z.string().refine((id) => id in MUSIC_LIBRARY, "Música desconhecida").optional(),
-    prompt: z.string().trim().min(1).max(120).optional(),
-  }),
-  z.object({ kind: z.literal("music_stop") }),
-  /** The automatic DJ moves on to its next track (ADR-0045). */
-  z.object({ kind: z.literal("dj_skip") }),
+  /** How the rest of this live runs (ADR-0060): the normal show, the robot, or both. The next live goes by the persona. */
+  z.object({ kind: z.literal("show_mode"), mode: z.enum(SHOW_MODES) }),
+  /** The DJ moves on to another track, of this mood if one is given (ADR-0055). */
+  z.object({ kind: z.literal("dj_skip"), mood: z.enum(DJ_MOODS).optional() }),
   /** Clears the stage (speech, game, podium, music) and restarts the stream's counters and leaderboards. */
   z.object({ kind: z.literal("reset") }),
   /** Reloads the stage page in every connected OBS source. Works with the host off the air. */

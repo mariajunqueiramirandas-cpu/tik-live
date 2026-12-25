@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DJ_STYLES } from "./dj";
 import { segmentGameSchema } from "./game";
 // Installs the pt-BR messages wherever schemas are used. A bare import kept here, not in
 // index.ts: bundlers skip the barrel and go straight to the module that defines a symbol.
@@ -132,10 +133,21 @@ export const personaSchema = z.object({
    * also start and stop it from the studio. Off when unset.
    */
   arcade: z.boolean().optional(),
+  /**
+   * The normal show, and now and then the robot comes in to play for a few
+   * minutes (ADR-0060). `arcade` wins when both are on. Off when unset.
+   */
+  arcadeMixed: z.boolean().optional(),
   /** Chat votes which minigame the run of show's last segment plays (ADR-0029). On when unset. */
   finalVote: z.boolean().optional(),
   /** Every few minutes a challenge for the room: a like rush, a comment rush or a free raffle (ADR-0040). On when unset. */
   challenges: z.boolean().optional(),
+  /**
+   * The host has a hand on its own show (ADR-0059): how it opens, quick
+   * votes, games and challenges, a viewer's message on screen, staying on a
+   * subject or leaving it. The show's own rules still decide when. On when unset.
+   */
+  hostControls: z.boolean().optional(),
   /**
    * Now and then the stage shows how viewers can support the show (like,
    * follow, share, gifts) and the host explains it in a quiet moment
@@ -144,9 +156,9 @@ export const personaSchema = z.object({
   support: z.boolean().optional(),
   /**
    * The stream's like and gift goals, shown on stage and celebrated when
-   * reached (ADR-0036). Shown when unset. A target the creator sets is the
-   * first goal and the step to the next ones; unset, the targets climb on
-   * their own.
+   * reached (ADR-0036, ADR-0058). Shown when unset. A target the creator
+   * sets is how much every event takes; unset, the targets follow the size
+   * and the pace of the room.
    */
   goals: z
     .object({
@@ -157,15 +169,19 @@ export const personaSchema = z.object({
     })
     .optional(),
   look: lookSchema.default({ ...DEFAULT_LOOK }),
-  /** What the stage may play besides the voice. Music and effects are on when unset; the DJ is off. */
+  /** The show dresses up for Christmas by itself on December 24 and 25, where the host lives (ADR-0056). On when unset. */
+  christmas: z.boolean().optional(),
+  /** What the stage may play besides the voice. All of it is on when unset. */
   sound: z
     .object({
-      /** The host may compose and play short pieces of music (ADR-0024). */
+      /** The host may put on a track itself: a viewer asks, a prize, a gift's anthem (ADR-0055). Needs the DJ. */
       music: z.boolean(),
       /** Short sounds for gifts, follows and games. */
       effects: z.boolean(),
-      /** The automatic DJ plays recorded Creative Commons electronic tracks non-stop under the voice (ADR-0045). Off when unset. */
+      /** The DJ plays recorded tracks non-stop under the voice (ADR-0055). On when unset. */
       dj: z.boolean().optional(),
+      /** The styles the DJ may play; all of them when unset or empty. */
+      styles: z.array(z.enum(DJ_STYLES)).max(DJ_STYLES.length).optional(),
     })
     .optional(),
   /** Where the host "lives" (IANA time zone), so it knows the local time. */
@@ -173,3 +189,21 @@ export const personaSchema = z.object({
 });
 
 export type Persona = z.infer<typeof personaSchema>;
+
+/** How a live runs (ADR-0060): the normal show, the robot's games all along, or the show with visits from the robot. */
+export const SHOW_MODES = ["normal", "mixed", "robot"] as const;
+export type ShowMode = (typeof SHOW_MODES)[number];
+
+export function showMode(persona: Pick<Persona, "arcade" | "arcadeMixed">): ShowMode {
+  return persona.arcade ? "robot" : persona.arcadeMixed ? "mixed" : "normal";
+}
+
+/** The DJ plays on this host's lives. */
+export function djOn(persona: Pick<Persona, "sound">): boolean {
+  return persona.sound?.dj !== false;
+}
+
+/** The host may put on a track itself. */
+export function hostPicksMusic(persona: Pick<Persona, "sound">): boolean {
+  return djOn(persona) && persona.sound?.music !== false;
+}

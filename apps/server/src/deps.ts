@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Mistral } from "@mistralai/mistralai";
+import { createMistralClient, type MistralClient } from "./runtime/mistral";
 import { Entitlements } from "./billing/entitlements";
 import type { MercadoPagoClient } from "./billing/mercadopago";
 import { BillingService } from "./billing/service";
@@ -32,7 +32,7 @@ export interface AppDeps {
   billing: BillingService;
   voices: VoiceCatalog;
   audio: AudioStore;
-  /** The automatic DJ's tracks on disk (ADR-0045). */
+  /** The DJ's tracks on disk (ADR-0055). */
   djCache: DjCache;
   manager: RuntimeManager;
   /** Present when cloud broadcast is on for this server. */
@@ -44,7 +44,7 @@ export interface AppDeps {
 
 export interface DepsOverrides {
   identity?: IdentityProvider;
-  mistral?: Mistral | null;
+  mistral?: MistralClient | null;
   mercadoPago?: MercadoPagoClient;
   fetch?: typeof fetch;
   runtimeOverrides?: Pick<ChannelRuntimeOptions, "makeSource" | "makeHost" | "makeTts">;
@@ -86,10 +86,10 @@ export async function createDeps(config: AppConfig, database: Database, override
   const djCache = new DjCache({
     dir: config.DJ_CACHE_DIR ?? path.join(tmpdir(), "lantern-dj"),
     ...(overrides.fetch ? { fetch: overrides.fetch } : {}),
+    fetching: config.DJ_FETCH,
     log: createLogger("dj"),
-    now,
   });
-  const mistral = overrides.mistral !== undefined ? overrides.mistral : config.aiEnabled ? new Mistral({ apiKey: config.MISTRAL_API_KEY, serverURL: config.MISTRAL_BASE_URL }) : null;
+  const mistral = overrides.mistral !== undefined ? overrides.mistral : config.aiEnabled ? createMistralClient(config.MISTRAL_API_KEY!, config.MISTRAL_BASE_URL) : null;
   const broadcasterClient =
     overrides.broadcaster ?? (config.BROADCAST_ENABLED ? new HttpBroadcasterClient(config.BROADCASTER_URL!, config.BROADCASTER_TOKEN!, overrides.fetch) : null);
   const broadcasts = broadcasterClient

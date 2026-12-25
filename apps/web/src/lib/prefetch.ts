@@ -6,6 +6,7 @@ import { queryClient, queries } from "./query";
  */
 export const modules = {
   home: () => import("../routes/home"),
+  templates: () => import("../routes/templates"),
   newHost: () => import("../routes/new-host"),
   host: () => import("../routes/host/layout"),
   studio: () => import("../routes/host/studio"),
@@ -53,6 +54,7 @@ export function prefetch(path: string): void {
     void modules.home();
     void queryClient.prefetchQuery(queries.channels());
   } else if (path === "/app/new") void modules.newHost();
+  else if (path === "/app/templates") void modules.templates();
   else if (path === "/app/billing") {
     void modules.billing();
     void queryClient.prefetchQuery(queries.billing());

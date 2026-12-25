@@ -5,10 +5,14 @@ import {
   PROTOCOL_VERSION,
   stageClientMessageSchema,
   type Effect,
+  type Festive,
   type GameScene,
+  type GiftSumView,
+  type KingView,
   type GoalView,
+  type RoomEvent,
+  type RoomView,
   type LiveEvent,
-  type MusicTrack,
   type Look,
   type Segment,
   type Sound,
@@ -16,6 +20,7 @@ import {
   type StageServerPayload,
   type BoostKind,
   type DjStageTrack,
+  type DjSound,
   type DjTrack,
   type ArcadeState,
   type Challenge,
@@ -73,6 +78,8 @@ interface StagePeer {
    * can't add the start grace to every line.
    */
   lagging: boolean;
+  /** What it last said it hears of the DJ's track. */
+  dj: { id: string; sound: DjSound } | null;
 }
 
 export interface StageHubOptions {
@@ -84,6 +91,11 @@ export interface StageHubOptions {
   log?: Logger;
   now?: () => number;
 }
+
+/** With several stages on air, the show sounds as good as the best of them. */
+const SOUND_ORDER: readonly DjSound[] = ["playing", "loading", "blocked", "ended", "failed"];
+
+export type DjListener = (id: string, sound: DjSound) => void;
 
 export type CueListener = (cue: SpeechCue, at: number) => void;
 
@@ -110,9 +122,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private readonly playing = new Map<string, Playback>();
   private lastSegment: Segment | undefined;
   private lastGame: GameScene | null = null;
-  /** The piece playing now and when it ends, so a stage that reconnects picks it up. */
-  private lastMusic: { track: MusicTrack; endsAt: number } | null = null;
-  /** The DJ's track, when it started and what comes next, so a stage that connects joins it mid-track (ADR-0045). */
+  /** The DJ's track, when it started and what comes next, so a stage that connects joins it mid-track (ADR-0055). */
   private lastDj: { track: DjTrack; startedAt: number; next: DjTrack | undefined } | null = null;
   private lastStats: { viewers: number; likes: number } | undefined;
   /** What's up next and when it was sent, so a stage that connects gets the countdowns from now. */
@@ -120,18 +130,22 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private readonly lastLeaders = new Map<LeaderBoard, { rows: LeaderRow[]; windowMin: number }>();
   private lastVote: VoteView | null = null;
   private lastSupport: SupportCard | null = null;
-  private lastHook: string | null = null;
+  private lastHook: { text: string; by?: string } | null = null;
   private lastPerks: PerksCard | null = null;
   /** What gifts are changing and when it was sent, so a stage that connects gets what is left of each (ADR-0054). */
   private lastPowers: { powers: GiftPowers; at: number } | null = null;
+  private lastSum: { sum: GiftSumView; at: number } | null = null;
+  private festive: Festive | null = null;
   private lastTicker: Ticker | null = null;
   private lastRace: LikeRaceView | null = null;
   /** The robot's game: the live object, not a copy, so a stage that connects gets it as it is now. */
   private lastArcade: { state: ArcadeState; sounds: boolean } | null = null;
-  /** The "dono da live" and when the reign ends (server clock), so a stage that connects counts down from now. */
-  private lastBoss: { name: string; endsAt: number } | null = null;
+  /** The king of the live and when the reign ends (server clock), so a stage that connects counts down from now. */
+  private lastBoss: { boss: KingView; at: number } | null = null;
   /** The challenge as last sent and when, so a stage that connects gets its clock from now. */
   private lastChallenge: { challenge: Challenge; at: number } | null = null;
+  /** What the room is unlocking and when it was sent, so a stage that connects gets what's left of it (ADR-0058). */
+  private lastRoom: { room: RoomView; at: number } | null = null;
   /** The goals as last sent, and as last given (sent with the next tick of the coalescer). */
   private sentGoals: GoalView[] = [];
   private lastGoals: GoalView[] = [];
@@ -141,6 +155,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private statsTimer: ReturnType<typeof setTimeout> | undefined;
   private telemetry: EngineTelemetry | null = null;
   private cueListener: CueListener | null = null;
+  private djListener: DjListener | null = null;
   private readonly now: () => number;
 
   constructor(private readonly options: StageHubOptions) {
@@ -148,7 +163,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   }
 
   attach(peer: Peer, role: StageRole): void {
-    this.peers.set(peer.id, { peer, role, heardAt: this.now(), lagging: false });
+    this.peers.set(peer.id, { peer, role, heardAt: this.now(), lagging: false, dj: null });
     this.sendTo(peer, {
       t: "hello",
       serverTime: this.now(),
@@ -156,6 +171,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
       look: this.options.look,
       disclosure: DISCLOSURE,
     });
+    // A reconnecting renderer may still be wearing yesterday’s hat.
+    this.sendTo(peer, { t: "festive", festive: this.festive });
     if (this.lastSegment) this.sendTo(peer, { t: "segment", title: this.lastSegment.title });
     if (this.lastStats) this.sendTo(peer, { t: "stats", ...this.lastStats });
     if (this.lastGame) this.sendTo(peer, { t: "game", scene: this.lastGame });
@@ -168,19 +185,26 @@ export class StageHub implements SpeechOutput, StageNotifier {
     for (const [board, last] of this.lastLeaders) if (last.rows.length) this.sendTo(peer, { t: "leaders", board, ...last });
     if (this.lastVote) this.sendTo(peer, { t: "vote", vote: this.lastVote });
     if (this.lastSupport) this.sendTo(peer, { t: "support", card: this.lastSupport });
-    if (this.lastHook) this.sendTo(peer, { t: "hook", text: this.lastHook });
+    if (this.lastHook) this.sendTo(peer, { t: "hook", ...this.lastHook });
     if (this.lastPerks) this.sendTo(peer, { t: "perks", card: this.lastPerks });
     if (this.lastTicker) this.sendTo(peer, { t: "ticker", ticker: this.lastTicker });
-    if (this.lastBoss && this.lastBoss.endsAt > this.now()) {
-      this.sendTo(peer, { t: "boss", boss: { name: this.lastBoss.name, leftMs: this.lastBoss.endsAt - this.now() } });
+    const reign = this.lastBoss;
+    const away = reign ? this.now() - reign.at : 0;
+    if (reign && reign.boss.leftMs > away) {
+      const { boss } = reign;
+      this.sendTo(peer, { t: "boss", boss: { ...boss, leftMs: boss.leftMs - away, ...(boss.next ? { next: { ...boss.next, inMs: Math.max(0, boss.next.inMs - away) } } : {}) } });
     }
     const powers = this.replayedPowers();
     if (powers) this.sendTo(peer, { t: "powers", powers });
+    const sumLeft = this.lastSum ? this.lastSum.sum.leftMs - (this.now() - this.lastSum.at) : 0;
+    if (this.lastSum && sumLeft > 0) this.sendTo(peer, { t: "sum", sum: { ...this.lastSum.sum, leftMs: sumLeft } });
     const challenge = this.replayedChallenge();
     if (challenge) this.sendTo(peer, { t: "challenge", challenge });
+    if (this.lastRoom) {
+      const { room, at } = this.lastRoom;
+      this.sendTo(peer, { t: "room", room: { ...room, leftMs: Math.max(0, room.leftMs - (this.now() - at)) } });
+    }
     if (this.lastGoals.length) this.sendTo(peer, { t: "goals", goals: this.lastGoals });
-    // A piece that's nearly over isn't worth restarting from the top.
-    if (this.lastMusic && this.lastMusic.endsAt - this.now() > 8_000) this.sendTo(peer, { t: "music", track: this.lastMusic.track });
     if (this.lastDj) {
       const offsetMs = this.now() - this.lastDj.startedAt;
       // Past its end the next track is on its way; nothing to join.
@@ -231,6 +255,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
             error: message.error ?? null,
             at: this.now(),
           };
+          entry.dj = message.dj ?? null;
+          this.hearDj();
         }
         break;
     }
@@ -273,6 +299,13 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.options.name = name;
     this.options.look = look;
     this.broadcast({ t: "look", name, look });
+  }
+
+  /** What the show is dressed up for (ADR-0056). Asked every few seconds, so stages only hear about a change. */
+  setFestive(festive: Festive | null): void {
+    if (festive === this.festive) return;
+    this.festive = festive;
+    this.broadcast({ t: "festive", festive });
   }
 
   /** The running runtime listens for outgoing cues to measure latency. */
@@ -459,13 +492,20 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.broadcast({ t: "fx", fx, ...(intensity !== undefined ? { intensity } : {}) });
   }
 
-  /** Starts a piece of music (replacing any playing one), or stops it with null. */
-  music(track: MusicTrack | null, endsAt = 0): void {
-    this.lastMusic = track ? { track, endsAt } : null;
-    this.broadcast({ t: "music", track });
+  /** Who to tell what the stages on air hear of the DJ's track. */
+  setDjListener(listener: DjListener | null): void {
+    this.djListener = listener;
   }
 
-  /** The automatic DJ's track (ADR-0045), started at `startedAt` (server clock), or null to fade it out. */
+  private hearDj(): void {
+    const id = this.lastDj?.track.id;
+    if (!id) return;
+    const heard = [...this.peers.values()].flatMap((p) => (p.role !== "preview" && p.dj?.id === id ? [p.dj.sound] : []));
+    const best = SOUND_ORDER.find((sound) => heard.includes(sound));
+    if (best) this.djListener?.(id, best);
+  }
+
+  /** The DJ's track (ADR-0055), started at `startedAt` (server clock), or null to fade it out. */
   dj(track: DjTrack | null, startedAt = this.now(), next?: DjTrack): void {
     this.lastDj = track ? { track, startedAt, next } : null;
     this.broadcast(track ? this.djMessage(track, Math.max(0, this.now() - startedAt), next) : { t: "dj", track: null });
@@ -480,9 +520,9 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.broadcast({ t: "vote", vote });
   }
 
-  hook(text: string | null): void {
-    this.lastHook = text;
-    this.broadcast({ t: "hook", text });
+  hook(text: string | null, by?: string): void {
+    this.lastHook = text === null ? null : { text, ...(by ? { by } : {}) };
+    this.broadcast({ t: "hook", text, ...(text !== null && by ? { by } : {}) });
   }
 
   fanLevel(name: string, level: number): void {
@@ -504,6 +544,11 @@ export class StageHub implements SpeechOutput, StageNotifier {
   powers(powers: GiftPowers | null): void {
     this.lastPowers = powers ? { powers, at: this.now() } : null;
     this.broadcast({ t: "powers", powers });
+  }
+
+  sum(sum: GiftSumView | null): void {
+    this.lastSum = sum && { sum, at: this.now() };
+    this.broadcast({ t: "sum", sum });
   }
 
   /** What's left of what gifts are doing, for a stage that just connected. */
@@ -539,8 +584,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.broadcast({ t: "arcade_likes", race });
   }
 
-  boss(boss: { name: string; leftMs: number } | null): void {
-    this.lastBoss = boss ? { name: boss.name, endsAt: this.now() + boss.leftMs } : null;
+  boss(boss: KingView | null): void {
+    this.lastBoss = boss && { boss, at: this.now() };
     this.broadcast({ t: "boss", boss });
   }
 
@@ -585,6 +630,15 @@ export class StageHub implements SpeechOutput, StageNotifier {
     const wait = this.statsSentAt + STATS_INTERVAL_MS - this.now();
     if (wait <= 0) send();
     else this.statsTimer = setTimeout(send, wait);
+  }
+
+  room(room: RoomView | null): void {
+    this.lastRoom = room ? { room, at: this.now() } : null;
+    this.broadcast({ t: "room", room });
+  }
+
+  toss(event: RoomEvent, word: number, n: number, by?: string): void {
+    this.broadcast({ t: "throw", event, word, n, ...(by ? { by } : {}) });
   }
 
   /**

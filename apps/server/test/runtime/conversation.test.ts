@@ -264,6 +264,14 @@ describe("the director's brief", () => {
     expect(brief).toContain("Now: Thank e3 (big gift) and e4 (gift) together, biggest gift first. Make e3 the highlight, with an effect tag.");
   });
 
+  it("carries the festive line only where the host picks the subject", () => {
+    const brief = (kind: TurnPlan["kind"]) => buildBrief({ ...plan, kind, festive: "Mood: it's Christmas Eve." }, { support: [], chat: [] }, { maxSentences: 3, stillSpeaking: false });
+    expect(brief("opening")).toContain("Christmas Eve");
+    expect(brief("filler")).toContain("Christmas Eve");
+    expect(brief("react")).not.toContain("Christmas");
+    expect(brief("thanks")).not.toContain("Christmas");
+  });
+
   it("frames the segment change around the next segment", () => {
     const brief = buildBrief({ ...plan, kind: "segment_change", nextSegment: persona.segments[1]! }, { support: [], chat: [] }, { maxSentences: 3, stillSpeaking: false });
     expect(brief).toContain('Segment: "Segment B".');

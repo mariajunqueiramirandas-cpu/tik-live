@@ -1,19 +1,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { createLogger } from "../../src/log";
-import { VOXTRAL_DIRECTIONS, VoxtralTts, voxtralInput, type VoxtralTtsOptions } from "../../src/runtime/voice/voxtral";
-import { TtsError, type TtsProvider } from "../../src/runtime/voice/tts";
+import { mp3Seconds } from "../../src/runtime/mp3";
+import { VoxtralTts, voxtralInput, type VoxtralTtsOptions } from "../../src/runtime/voice/voxtral";
 import { VOXTRAL_VOICES } from "../../src/voices/voxtral-voices";
 import { VoiceCatalog } from "../../src/voices/catalog";
+import { fakeMp3 } from "../mp3-fixture";
 
-const BIA = "pt_br_female_casual";
-/** One second of Voxtral's 128 kbps MP3. */
-const MP3_SECOND = new Uint8Array(16_000);
+const BIA = "voice_480";
+const MP3_SECOND = fakeMp3(1);
 
 /** A stand-in for Mistral's speech API: same route, shapes and statuses. Each test queues its answers. */
 let mistral: ReturnType<typeof Bun.serve>;
 const requests: Array<{ path: string; auth: string | null; title: string | null; body: Record<string, unknown> }> = [];
 let answers: Array<() => Response | Promise<Response>> = [];
-const audio = () => new Response(MP3_SECOND, { headers: { "content-type": "audio/mpeg" } });
+const audio = () => Response.json({ audio_data: Buffer.from(MP3_SECOND).toString("base64") });
 const error = (status: number, message: string, headers: Record<string, string> = {}) =>
   Response.json({ message }, { status, headers });
 
@@ -48,7 +48,7 @@ const options = (): VoxtralTtsOptions => ({
 
 describe("voxtralInput", () => {
   it("puts the emotion's direction before the line, in words", () => {
-    expect(voxtralInput("Valeu pelo leão, Ju! 🦁", "excited")).toBe("[excited] Valeu pelo leão, Ju!");
+    expect(voxtralInput("Valeu pelo leão, Ju! 🦁", "excited")).toBe("[emotion=excited] Valeu pelo leão, Ju!");
     expect(voxtralInput("São 21h30.", "neutral")).toBe("São vinte e uma e trinta.");
   });
 
@@ -72,10 +72,10 @@ describe("VoxtralTts", () => {
     expect(requests[0]!.auth).toBe("Bearer test-key");
     expect(requests[0]!.body).toMatchObject({
       model: "voxtral-mini-tts-3-1",
-      voice: BIA,
+      voice_id: BIA,
       response_format: "mp3",
     });
-    expect(requests[0]!.body.input).toContain("[cheerful]");
+    expect(requests[0]!.body.input).toContain("[emotion=happy]");
   });
 
   it("airs a caption-only line without a request", async () => {
@@ -107,10 +107,10 @@ describe("VoxtralTts", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("estimates duration from the MP3 size", async () => {
+  it("computes duration by walking the MP3 frames", async () => {
     const tts = new VoxtralTts(options());
     const clip = await tts.synthesize("Oi!", "neutral");
-    expect(clip!.durationMs).toBe(1000);
+    expect(clip!.durationMs).toBe(Math.round(mp3Seconds(MP3_SECOND) * 1000));
   });
 });
 

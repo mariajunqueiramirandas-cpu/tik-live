@@ -1,9 +1,10 @@
-import { ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, GAME_KINDS, GAME_LABELS, MUSIC_LIBRARY, type ArcadeKind, type GameKind, type GameStatus, type LoopRankingStatus, type RuntimeSnapshot, type StudioCommand } from "@tik-live/shared";
-import { Bot, Disc3, Gamepad2, Gift, Heart, Music, Pause, Play, RotateCcw, Send, SkipForward, Sparkles, Square, Target, Trophy, Vote } from "lucide-react";
+import { ROOM_EVENT_INFO, ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, djOn, GAME_KINDS, GAME_LABELS, type ArcadeKind, type GameKind, type GameStatus, type DjMood, type DjStatus, type LoopRankingStatus, type RuntimeSnapshot, SHOW_MODES, type ShowMode, type StudioCommand } from "@tik-live/shared";
+import { Bot, Disc3, Gamepad2, Gift, Heart, Pause, Play, RotateCcw, Send, SkipForward, Square, Target, Trophy, Vote } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { clock, plural } from "../../lib/format";
 import { ANSWER_WORD, GAME_HOW, gamePhase } from "../../lib/games";
+import { SHOW_MODE_TEXT } from "../../lib/show-modes";
 import { useHotkeys } from "../../lib/hotkeys";
 import { useUpdateChannel } from "../../lib/query";
 import { useStudio, type StudioStore } from "../../lib/studio";
@@ -182,6 +183,7 @@ function GameRunning({ game, store, disabled }: { game: GameStatus; store: Studi
         </Button>
         {game.source === "segment" && <span className={s.paneHint}>Iniciado pelo quadro</span>}
         {game.source === "pick" && <span className={s.paneHint}>Escolhido por um espectador</span>}
+        {game.source === "host" && <span className={s.paneHint}>Puxado pelo apresentador</span>}
       </div>
     </div>
   );
@@ -299,7 +301,7 @@ function Games({ store, game, ranking, disabled }: { store: StudioStore; game: G
 }
 
 /** The robot that plays by itself while gifts wreck or help it (ADR-0053). */
-function Arcade({ store, arcade, disabled }: { store: StudioStore; arcade: RuntimeSnapshot["arcade"]; disabled: boolean }) {
+function Arcade({ store, arcade, mode, inSec, disabled }: { store: StudioStore; arcade: RuntimeSnapshot["arcade"]; mode: ShowMode; inSec: number | null; disabled: boolean }) {
   const [game, setGame] = useState<ArcadeKind | "all">("all");
   const [busy, setBusy] = useState(false);
   const start = async (event: FormEvent) => {
@@ -309,18 +311,43 @@ function Arcade({ store, arcade, disabled }: { store: StudioStore; arcade: Runti
     await send(store, { kind: "arcade_start", ...(game === "all" ? {} : { game }) }, undefined, "Não deu para o robô começar a jogar");
     setBusy(false);
   };
+  const change = async (mode: ShowMode) => {
+    setBusy(true);
+    await send(store, { kind: "show_mode", mode }, { showMode: mode }, "Não deu para trocar o modo");
+    setBusy(false);
+  };
   const stop = async () => {
     setBusy(true);
-    await send(store, { kind: "arcade_stop" }, { arcade: null }, "Não deu para parar o robô");
+    await send(store, { kind: "arcade_stop" }, { arcade: null, robotInSec: null }, "Não deu para parar o robô");
     setBusy(false);
   };
   return (
     <section className={s.games} aria-labelledby="arcade-heading">
       <div className={s.paneHead}>
         <h2 id="arcade-heading">A IA joga, o chat sabota</h2>
-        {arcade && <span className={s.paneHint}>{arcade.rotating ? "Trocando de jogo sozinha" : "Só este jogo"}</span>}
+        {arcade && <span className={s.paneHint}>{mode === "mixed" ? "Joga uns minutos e o normal volta" : arcade.rotating ? "Trocando de jogo sozinha" : "Só este jogo"}</span>}
       </div>
-      {arcade ? (
+      <Field label="Modo desta live" hint={`${SHOW_MODE_TEXT[mode].hint} O modo das próximas lives fica em Personagem.`}>
+        {(props) => (
+          <Select {...props} value={mode} disabled={disabled || busy} onChange={(e) => void change(e.target.value as ShowMode)}>
+            {SHOW_MODES.map((option) => (
+              <option key={option} value={option}>
+                {SHOW_MODE_TEXT[option].label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {inSec !== null && !arcade ? (
+        <div className={s.game}>
+          <p className={s.gamePhase}>O robô está entrando</p>
+          <div className={s.gameActions}>
+            <Button size="sm" variant="quietDanger" icon={<Square aria-hidden />} busy={busy} disabled={disabled} onClick={() => void stop()}>
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      ) : arcade ? (
         <div className={s.game}>
           <p className={s.gamePhase}>
             {ARCADE_INFO[arcade.kind].title} · robô {BOT_MODE_LABELS[arcade.mode].toLowerCase()}
@@ -355,9 +382,9 @@ function Arcade({ store, arcade, disabled }: { store: StudioStore; arcade: Runti
               </Select>
             )}
           </Field>
-          <p className={s.paneHint}>O preço do presente decide: 1 ajuda, 2 atrapalha, 5 ajuda, 10 atrapalha e assim por diante. Quanto mais caro, mais muda. O roteiro espera o robô parar.</p>
+          <p className={s.paneHint}>O preço do presente decide: 1 ajuda, 2 atrapalha, 5 ajuda, 10 atrapalha e assim por diante. Quanto mais caro, mais muda. {mode === "mixed" ? "Ele avisa antes de entrar, e o quadro continua de onde parou." : "O roteiro espera o robô parar."}</p>
           <Button type="submit" size="sm" variant="primary" icon={<Bot aria-hidden />} busy={busy} disabled={disabled}>
-            Começar a jogar
+            {mode === "mixed" ? "Chamar o robô agora" : "Começar a jogar"}
           </Button>
         </form>
       )}
@@ -380,15 +407,15 @@ function UpNextRow({ item }: { item: RuntimeSnapshot["upNext"][number] }) {
   );
 }
 
-/** Chat's vote on the last segment's game (ADR-0029). */
+/** Chat's vote on the last segment's game (ADR-0029), or one the host opened itself (ADR-0059). */
 function FinalVote({ vote }: { vote: NonNullable<RuntimeSnapshot["vote"]> }) {
-  const left = useCountdown(vote.closesInSec, vote.segment, true);
+  const left = useCountdown(vote.closesInSec, vote.title ?? vote.segment, true);
   const total = vote.options.reduce((sum, option) => sum + option.votes, 0);
   return (
     <div className={s.upNext}>
       <div className={s.paneHead}>
         <h2 id="vote-heading">
-          <Vote aria-hidden /> Votação do último quadro
+          <Vote aria-hidden /> {vote.title ? "Votação do apresentador" : "Votação do último quadro"}
         </h2>
         <span className={s.paneHint} role="timer">
           {left <= 0 ? "fecha já já" : `fecha em ${clock(Math.ceil(left))}`}
@@ -406,7 +433,7 @@ function FinalVote({ vote }: { vote: NonNullable<RuntimeSnapshot["vote"]> }) {
           </li>
         ))}
       </ol>
-      <p className={s.paneHint}>O chat digita o número. O mais votado vira o jogo de “{vote.segment}”.</p>
+      <p className={s.paneHint}>{vote.title ? `“${vote.title}” O chat digita o número.` : `O chat digita o número. O mais votado vira o jogo de “${vote.segment}”.`}</p>
     </div>
   );
 }
@@ -428,8 +455,10 @@ function UpNext({ items }: { items: RuntimeSnapshot["upNext"] }) {
   );
 }
 
-/** The stream's like and gift goals, as the stage shows them (ADR-0036). */
-function Goals({ goals }: { goals: RuntimeSnapshot["goals"] }) {
+const ROOM_PHASES = { fill: "A sala está enchendo", land: "Acabou de liberar", on: "No ar agora", vote: "O chat escolhe o próximo" } as const;
+
+/** What the room is unlocking and its two bars, as the stage shows them (ADR-0058). */
+function Goals({ goals, event }: { goals: RuntimeSnapshot["goals"]; event: RuntimeSnapshot["roomEvent"] }) {
   const looks = {
     likes: { title: "Curtidas", icon: <Heart aria-hidden /> },
     gifts: { title: "Diamantes", icon: <Gift aria-hidden /> },
@@ -438,9 +467,9 @@ function Goals({ goals }: { goals: RuntimeSnapshot["goals"] }) {
     <div className={s.goals}>
       <div className={s.paneHead}>
         <h2 id="goals-heading">
-          <Target aria-hidden /> Metas da live
+          <Target aria-hidden /> {event ? ROOM_EVENT_INFO[event.event].name : "Metas da live"}
         </h2>
-        <span className={s.paneHint}>Também aparece no palco</span>
+        <span className={s.paneHint}>{event ? ROOM_PHASES[event.phase] : "Também aparece no palco"}</span>
       </div>
       <ul role="list" aria-labelledby="goals-heading" className={s.goalList}>
         {goals.map((goal) => (
@@ -467,7 +496,7 @@ function Rankings({ leaders }: { leaders: RuntimeSnapshot["leaders"] }) {
     { key: "gifts", title: "Top presentes", window: "última hora", icon: <Gift aria-hidden />, unit: ["diamante", "diamantes"] as [string, string], empty: "Nenhum presente na última hora." },
   ] as const;
   return (
-    <div className={s.likers}>
+    <>
       {boards.map((board) => (
         <div key={board.key} className={s.rankingBoard}>
           <div className={s.paneHead}>
@@ -483,168 +512,95 @@ function Rankings({ leaders }: { leaders: RuntimeSnapshot["leaders"] }) {
           )}
         </div>
       ))}
-    </div>
+    </>
   );
 }
 
-const LIBRARY = Object.entries(MUSIC_LIBRARY).map(([id, track]) => ({ id, title: track.title }));
+/** What the owner should know when the music isn't simply playing. */
+function djTrouble(dj: DjStatus): string | null {
+  const { ready, total, error } = dj.stock;
+  if (!dj.track) {
+    if (error) return `Nenhuma música chegou no servidor ainda (${error}). Ele continua tentando.`;
+    return "Baixando as primeiras músicas. Começa a tocar assim que uma chegar.";
+  }
+  if (dj.sound === "blocked") return "O navegador do palco está segurando o som. Clique uma vez na página do palco.";
+  if (dj.sound === "failed") return "O palco não está conseguindo tocar as músicas. Recarregue o palco.";
+  if (dj.sound === "loading") return "Carregando a faixa no palco.";
+  if (dj.sound === null) return "Nenhum palco no ar confirmou o som ainda.";
+  if (ready < total) return error ? `${ready} de ${total} músicas no servidor. A última que falhou: ${error}.` : `${ready} de ${total} músicas no servidor, baixando o resto.`;
+  return null;
+}
 
-function NowPlaying({ music, store, disabled, host }: { music: NonNullable<RuntimeSnapshot["music"]>; store: StudioStore; disabled: boolean; host: string }) {
-  const left = useCountdown(music.endsInSec, music.title, true);
+const MOOD_BUTTONS: ReadonlyArray<{ mood: DjMood; label: string }> = [
+  { mood: "calm", label: "Mais calma" },
+  { mood: "hype", label: "Mais agitada" },
+];
+
+function DjNowPlaying({ dj, track, store, disabled }: { dj: DjStatus; track: NonNullable<DjStatus["track"]>; store: StudioStore; disabled: boolean }) {
+  const left = useCountdown(track.endsInSec, track.id, true);
   const [busy, setBusy] = useState(false);
-  return (
-    <div className={s.playing}>
-      <Music aria-hidden className={s.playingIcon} />
-      <div className={s.playingText}>
-        <p className={s.playingTitle}>{music.title}</p>
-        <p className={s.paneHint}>
-          {music.byHost ? `Por ${host}` : "Da biblioteca"} · <span role="timer">faltam {clock(left)}</span>
-        </p>
-      </div>
-      <Button
-        size="sm"
-        variant="quietDanger"
-        icon={<Square aria-hidden />}
-        busy={busy}
-        disabled={disabled}
-        onClick={async () => {
-          setBusy(true);
-          await send(store, { kind: "music_stop" }, { music: null }, "Não deu para parar a música");
-          setBusy(false);
-        }}
-      >
-        Parar
-      </Button>
-    </div>
-  );
-}
-
-function MusicPane({ store, music, disabled, host, musicOff, characterUrl }: { store: StudioStore; music: RuntimeSnapshot["music"]; disabled: boolean; host: string; musicOff: boolean; characterUrl: string }) {
-  const [prompt, setPrompt] = useState("");
-  const [asking, setAsking] = useState(false);
-  const [piece, setPiece] = useState(LIBRARY[0]?.id ?? "");
-  const [playing, setPlaying] = useState(false);
-  const ask = async (event: FormEvent) => {
-    event.preventDefault();
-    const text = prompt.trim();
-    if (!text || asking) return;
-    setAsking(true);
-    const ok = await send(store, { kind: "music_play", prompt: text }, undefined, "Não deu para pedir essa batida");
-    setAsking(false);
-    if (ok) {
-      setPrompt("");
-      toast.success(`${host} já está criando`, "A batida toca no palco assim que ficar pronta.");
-    }
-  };
-  const play = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!piece || playing) return;
-    setPlaying(true);
-    await send(store, { kind: "music_play", library: piece }, undefined, "Não deu para tocar essa música");
-    setPlaying(false);
+  const skip = async (mood?: DjMood) => {
+    setBusy(true);
+    await send(store, { kind: "dj_skip", ...(mood ? { mood } : {}) }, undefined, "Não deu para trocar a faixa");
+    setBusy(false);
   };
   return (
-    <section className={s.music} aria-labelledby="music-heading">
-      <div className={s.paneHead}>
-        <h2 id="music-heading">Música</h2>
-        {!music && <span className={s.paneHint}>Toca no palco, por baixo da voz</span>}
-      </div>
-      {music && <NowPlaying music={music} store={store} disabled={disabled} host={host} />}
-      {musicOff && (
-        <p className={s.paneHint}>
-          {host} não toca música por conta própria. <Link to={characterUrl}>Mude isso em Personagem</Link>
-        </p>
-      )}
-      <form className={s.inlineForm} onSubmit={ask}>
-        <Field label="Pedir uma batida">
-          {(props) => <Input {...props} value={prompt} maxLength={120} disabled={disabled} placeholder="funk carioca, 130 bpm" onChange={(e) => setPrompt(e.target.value)} />}
-        </Field>
-        <Button type="submit" icon={<Sparkles aria-hidden />} busy={asking} disabled={disabled || !prompt.trim()}>
-          Pedir
+    <>
+      <div className={s.playing}>
+        <Disc3 aria-hidden className={s.playingIcon} />
+        <div className={s.playingText}>
+          <p className={s.playingTitle}>{track.title}</p>
+          <p className={s.paneHint}>
+            {track.artist} · {dj.sound === "playing" ? <span role="timer">faltam {clock(left)}</span> : "sem som confirmado"}
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" icon={<SkipForward aria-hidden />} busy={busy} disabled={disabled} onClick={() => void skip()}>
+          Próxima
         </Button>
-      </form>
-      {LIBRARY.length > 0 && (
-        <form className={s.inlineForm} onSubmit={play}>
-          <Field label="Da biblioteca">
-            {(props) => (
-              <Select {...props} value={piece} disabled={disabled} onChange={(e) => setPiece(e.target.value)}>
-                {LIBRARY.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Button type="submit" icon={<Play aria-hidden />} busy={playing} disabled={disabled || !piece}>
-            Tocar
-          </Button>
-        </form>
-      )}
-    </section>
-  );
-}
-
-function DjNowPlaying({ dj, store, disabled }: { dj: NonNullable<RuntimeSnapshot["dj"]>; store: StudioStore; disabled: boolean }) {
-  const left = useCountdown(dj.endsInSec, dj.id, true);
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className={s.playing}>
-      <Disc3 aria-hidden className={s.playingIcon} />
-      <div className={s.playingText}>
-        <p className={s.playingTitle}>{dj.title}</p>
-        <p className={s.paneHint}>
-          {dj.artist} · <span role="timer">faltam {clock(left)}</span>
-        </p>
       </div>
-      <Button
-        size="sm"
-        variant="ghost"
-        icon={<SkipForward aria-hidden />}
-        busy={busy}
-        disabled={disabled}
-        onClick={async () => {
-          setBusy(true);
-          await send(store, { kind: "dj_skip" }, undefined, "Não deu para pular a faixa");
-          setBusy(false);
-        }}
-      >
-        Próxima
-      </Button>
-    </div>
+      <div className={s.gameActions}>
+        {MOOD_BUTTONS.map(({ mood, label }) => (
+          <Button key={mood} size="sm" disabled={disabled || busy} onClick={() => void skip(mood)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+    </>
   );
 }
 
-/** The automatic DJ (ADR-0045): one switch, saved with the host, and what it's playing. */
-function DjPane({ store, dj, disabled, onAir }: { store: StudioStore; dj: RuntimeSnapshot["dj"]; disabled: boolean; onAir: boolean }) {
+/** The DJ (ADR-0055): one switch, saved with the host, what's playing and whether it's really heard. */
+function DjPane({ store, dj, disabled, onAir }: { store: StudioStore; dj: DjStatus | null; disabled: boolean; onAir: boolean }) {
   const { channel } = useHost();
   const update = useUpdateChannel(channel.id);
-  const on = channel.persona.sound?.dj === true;
+  const on = djOn(channel.persona);
   const toggle = (next: boolean) => {
     const sound = channel.persona.sound;
-    update.mutate({ persona: { ...channel.persona, sound: { music: sound?.music ?? true, effects: sound?.effects ?? true, dj: next } } });
+    update.mutate({ persona: { ...channel.persona, sound: { ...sound, music: sound?.music ?? true, effects: sound?.effects ?? true, dj: next } } });
   };
+  const trouble = dj && onAir ? djTrouble(dj) : null;
   return (
     <section className={s.dj} aria-labelledby="dj-heading">
       <div className={s.paneHead}>
-        <h2 id="dj-heading">DJ automático</h2>
-        {!dj && <span className={s.paneHint}>{on ? (onAir ? "Começando…" : "Toca quando o apresentador entrar no ar") : "Eletrônica sem parar"}</span>}
+        <h2 id="dj-heading">Música</h2>
+        {on && !onAir && <span className={s.paneHint}>Toca quando o apresentador entrar no ar</span>}
       </div>
-      <Switch
-        label="Tocar música eletrônica sem parar"
-        hint="Faixas Creative Commons de Kevin MacLeod, por baixo da voz, com o crédito no palco."
-        checked={on}
-        disabled={update.isPending}
-        onChange={toggle}
-      />
-      {dj && <DjNowPlaying dj={dj} store={store} disabled={disabled} />}
+      <Switch label="Tocar música na live" hint="Faixas gravadas por músicos, com licença para live, por baixo da voz." checked={on} disabled={update.isPending} onChange={toggle} />
+      {dj?.track && <DjNowPlaying dj={dj} track={dj.track} store={store} disabled={disabled} />}
+      {trouble && (
+        <p className={s.paneHint} role="status">
+          {trouble}
+        </p>
+      )}
+      <p className={s.paneHint}>
+        <Link to={`/app/hosts/${channel.id}/character?tab=voice`}>Escolher os estilos e ouvir as faixas</Link>
+      </p>
     </section>
   );
 }
 
 export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean }) {
   const snapshot = useStudio(store, (st) => st.snapshot);
-  const { channel } = useHost();
   const connected = useStudio(store, (st) => st.connection === "open");
   const sayRef = useRef<HTMLTextAreaElement>(null);
   const paused = snapshot?.paused ?? false;
@@ -656,8 +612,8 @@ export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean 
   };
   const skip = () => usable && void send(store, { kind: "skip" }, { nowSaying: null });
   const reset = () => {
-    if (!usable || !window.confirm("Reiniciar a live? Corta a fala, para jogo e música e zera os placares desta live.")) return;
-    void send(store, { kind: "reset" }, { nowSaying: null, game: null, music: null });
+    if (!usable || !window.confirm("Reiniciar a live? Corta a fala, para o jogo e zera os placares desta live.")) return;
+    void send(store, { kind: "reset" }, { nowSaying: null, game: null });
   };
 
   useHotkeys({ p: togglePause, k: skip, s: () => sayRef.current?.focus() }, usable);
@@ -702,80 +658,85 @@ export function Controls({ store, onAir }: { store: StudioStore; onAir: boolean 
       {snapshot && onAir && (snapshot.upNext ?? []).length > 0 && <UpNext items={snapshot.upNext} />}
 
       {snapshot && onAir && snapshot.vote && <FinalVote vote={snapshot.vote} />}
-
-      {snapshot && <Arcade store={store} arcade={snapshot.arcade ?? null} disabled={!usable} />}
-
-      {snapshot && <Games store={store} game={snapshot.game ?? null} ranking={snapshot.ranking ?? { rows: [], games: 0, revealing: false }} disabled={!usable} />}
-
-      {snapshot && onAir && (snapshot.goals ?? []).length > 0 && <Goals goals={snapshot.goals} />}
-      {snapshot && onAir && <Rankings leaders={snapshot.leaders ?? { likes: [], gifts: [] }} />}
-
-      {snapshot && (
-        <MusicPane
-          store={store}
-          music={snapshot.music ?? null}
-          disabled={!usable}
-          host={channel.name}
-          musicOff={channel.persona.sound?.music === false}
-          characterUrl={`/app/hosts/${channel.id}/character?tab=voice`}
-        />
-      )}
-
-      {snapshot && <DjPane store={store} dj={snapshot.dj ?? null} disabled={!usable} onAir={onAir} />}
-
-      {snapshot && snapshot.segments.length > 0 && (
-        <div className={s.segments}>
-          <div className={s.paneHead}>
-            <h2 id="segment-heading">Quadro</h2>
-            {onAir && !snapshot.arcade && <span className={s.paneHint}>{minutesLeft(snapshot.segment.endsInSec)}</span>}
-          </div>
-          <ul role="list" aria-labelledby="segment-heading" className={s.segmentList}>
-            {snapshot.segments.map((segment) => {
-              const current = segment.id === snapshot.segment.id;
-              const game = segment.game;
-              return (
-                <li key={segment.id}>
-                  <button
-                    type="button"
-                    className={cx(s.segment, current && s.segmentCurrent)}
-                    aria-current={current || undefined}
-                    disabled={!usable || current}
-                    onClick={() => void send(store, { kind: "segment", id: segment.id }, { segment: { ...snapshot.segment, id: segment.id, title: segment.title } })}
-                  >
-                    <span className={s.segmentDot} aria-hidden />
-                    <span className={s.segmentTitle}>{segment.title}</span>
-                    {game && (
-                      <span className={s.segmentGame}>
-                        <Gamepad2 aria-hidden />
-                        <span className="visually-hidden">, jogo: </span>
-                        {game === "random" ? "Aleatório" : GAME_LABELS[game]}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      {snapshot && snapshot.queue.length > 0 && (
-        <div className={s.queue}>
-          <div className={s.paneHead}>
-            <h2 id="queue-heading">A seguir</h2>
-            <span className={s.paneHint}>{snapshot.queue.length} na fila</span>
-          </div>
-          <ol aria-labelledby="queue-heading" className={s.queueList}>
-            {snapshot.queue.slice(0, 5).map((item, i) => (
-              <li key={`${item.who}-${i}`}>
-                <strong>{item.who}</strong> <span className={s.dim}>{item.text}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-
-      <TestEvents store={store} disabled={!usable} />
     </aside>
+  );
+}
+
+/** Tools below the stage share the full width of the studio. */
+export function ShowTools({ store }: { store: StudioStore }) {
+  const snapshot = useStudio(store, (st) => st.snapshot);
+  const connected = useStudio(store, (st) => st.connection === "open");
+  if (!snapshot) return null;
+
+  return (
+    <section className={s.tools} aria-label="Ferramentas da live">
+      <div className={s.toolColumn}>
+        {snapshot.segments.length > 0 && (
+          <div className={s.segments}>
+            <div className={s.paneHead}>
+              <h2 id="segment-heading">Quadro</h2>
+              {!snapshot.arcade && <span className={s.paneHint}>{minutesLeft(snapshot.segment.endsInSec)}</span>}
+            </div>
+            <ul role="list" aria-labelledby="segment-heading" className={s.segmentList}>
+              {snapshot.segments.map((segment) => {
+                const current = segment.id === snapshot.segment.id;
+                const game = segment.game;
+                return (
+                  <li key={segment.id}>
+                    <button
+                      type="button"
+                      className={cx(s.segment, current && s.segmentCurrent)}
+                      aria-current={current || undefined}
+                      disabled={!connected || current}
+                      onClick={() => void send(store, { kind: "segment", id: segment.id }, { segment: { ...snapshot.segment, id: segment.id, title: segment.title } })}
+                    >
+                      <span className={s.segmentDot} aria-hidden />
+                      <span className={s.segmentTitle}>{segment.title}</span>
+                      {game && (
+                        <span className={s.segmentGame}>
+                          <Gamepad2 aria-hidden />
+                          <span className="visually-hidden">, jogo: </span>
+                          {game === "random" ? "Aleatório" : GAME_LABELS[game]}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        <DjPane store={store} dj={snapshot.dj ?? null} disabled={!connected} onAir />
+
+        <TestEvents store={store} disabled={!connected} />
+      </div>
+      <div className={s.toolColumn}>
+        <Games store={store} game={snapshot.game ?? null} ranking={snapshot.ranking ?? { rows: [], games: 0, revealing: false }} disabled={!connected} />
+      </div>
+      <div className={cx(s.toolColumn, s.arcadeColumn)}>
+        <Arcade store={store} arcade={snapshot.arcade ?? null} mode={snapshot.showMode ?? "normal"} inSec={snapshot.robotInSec ?? null} disabled={!connected} />
+
+        {snapshot.queue.length > 0 && (
+          <div className={s.queue}>
+            <div className={s.paneHead}>
+              <h2 id="queue-heading">A seguir</h2>
+              <span className={s.paneHint}>{snapshot.queue.length} na fila</span>
+            </div>
+            <ol aria-labelledby="queue-heading" className={s.queueList}>
+              {snapshot.queue.slice(0, 5).map((item, i) => (
+                <li key={`${item.who}-${i}`}>
+                  <strong>{item.who}</strong> <span className={s.dim}>{item.text}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </div>
+      <div className={s.roomStats}>
+        {(snapshot.goals ?? []).length > 0 && <Goals goals={snapshot.goals} event={snapshot.roomEvent} />}
+        <Rankings leaders={snapshot.leaders ?? { likes: [], gifts: [] }} />
+      </div>
+    </section>
   );
 }

@@ -103,7 +103,7 @@ describe("prompts", () => {
     const light = buildSystemPrompt(persona);
     expect(light).toContain("# Goals");
     expect(light).toContain("never to one viewer by name");
-    expect(buildSystemPrompt(persona, { strictness: "standard", avoidTopics: [], giftAsks: "active" })).toContain("Rally the room for the gift goal");
+    expect(buildSystemPrompt(persona, { strictness: "standard", avoidTopics: [], giftAsks: "active" })).toContain("Rally the room to open the event");
     expect(buildSystemPrompt({ ...persona, goals: { show: false } })).not.toContain("# Goals");
   });
 

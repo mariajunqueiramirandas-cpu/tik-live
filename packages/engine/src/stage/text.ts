@@ -1,8 +1,9 @@
-import type { GiftPowers, LeaderBoard, LeaderRow } from "@tik-live/shared";
-import { Alerts, BossBadge, Chrome, giftCameIn, GoalPanel, LeaderCard, SupportTicker, toastSlots, UpNext, type NextPlacement } from "../text/hud";
+import type { GiftPowers, LeaderBoard, LeaderRow, RoomView } from "@tik-live/shared";
+import { Alerts, Chrome, giftCameIn, LeaderCard, SupportTicker, toastSlots, UpNext, type NextPlacement } from "../text/hud";
 import { HUD } from "../text/kit";
 import { ChallengeBanner, GiftShowcase, HookBanner, MomentStage, SupportBanner } from "../text/spotlight";
 import { LegendPlaque, PowerCard, poweredTitle } from "../text/powers";
+import { RoomBanner, RoomCard, RoomPoster } from "../text/room";
 import { Caption } from "../text/sprites";
 import type { Frame, Layer, StageContext } from "./layer";
 
@@ -19,8 +20,8 @@ function podiumKey(rows: readonly LeaderRow[]): string {
 
 /**
  * The HUD (ADR-0049), always on top. Calm edges: the title and the AI
- * badge, the kings left of the character, the goals, the support line and
- * the name cards right of it, the "dono da live". A busy center: the
+ * badge, the kings left of the character, what the room is
+ * unlocking, the support line and the name cards right of it. A busy center: the
  * moment stage under the character, where a challenge, a call to
  * passers-by, how to support the show, the gift showcase, a goal almost
  * reached or a ranking's top three take turns, and up next rests when
@@ -33,9 +34,11 @@ export class TextLayer implements Layer {
   readonly chrome: Chrome;
   readonly upNext: UpNext;
   readonly card: LeaderCard;
-  readonly goals: GoalPanel;
+  /** What the room is unlocking (ADR-0058): the card, what to type, and the poster when it gets there. */
+  readonly room: RoomCard;
+  readonly roomBanner: RoomBanner;
+  readonly poster: RoomPoster;
   readonly hook: HookBanner;
-  readonly boss: BossBadge;
   readonly challenge: ChallengeBanner;
   readonly ticker: SupportTicker;
   readonly showcase: GiftShowcase;
@@ -44,33 +47,48 @@ export class TextLayer implements Layer {
   readonly powers: PowerCard;
   readonly plaque: LegendPlaque;
 
+  /** The poster just hit the wall. */
+  onPoster: (() => void) | null = null;
+
   constructor(private readonly ctx: StageContext) {
     this.caption = new Caption(ctx.gl);
     this.alerts = new Alerts(ctx.gl);
     this.chrome = new Chrome(ctx.gl);
     this.upNext = new UpNext(ctx.gl);
     this.card = new LeaderCard(ctx.gl);
-    this.goals = new GoalPanel(ctx.gl);
+    this.room = new RoomCard(ctx.gl);
+    this.roomBanner = new RoomBanner(ctx.gl);
+    this.poster = new RoomPoster(ctx.gl);
     this.hook = new HookBanner(ctx.gl);
-    this.boss = new BossBadge(ctx.gl);
     this.challenge = new ChallengeBanner(ctx.gl);
     this.ticker = new SupportTicker(ctx.gl);
     this.showcase = new GiftShowcase(ctx.gl);
     this.support = new SupportBanner(ctx.gl);
     this.powers = new PowerCard(ctx.gl);
     this.plaque = new LegendPlaque(ctx.gl);
-    const { card, goals } = this;
+    const { card, room } = this;
     this.moments = new MomentStage(ctx.gl, {
       rows: (board) => card.rows(board),
       windowMin: (board) => card.windowMin(board),
-      goal: (kind) => goals.goal(kind),
-      near: (kind) => goals.near(kind),
+      room: () => room.view,
+      goal: (kind) => room.goal(kind),
+      near: (kind) => room.near(kind),
     });
   }
 
   /** The host's color: the paper behind the word it is saying. */
   setGlow(color: string): void {
     this.caption.setGlow(color);
+  }
+
+  /** What the room is unlocking changed. `fresh` is off for a stage that just connected. */
+  setRoom(room: RoomView | null, now: number, scale: number, fresh: boolean): void {
+    const before = this.room.view;
+    this.room.set(room, now, scale);
+    this.roomBanner.set(room);
+    this.poster.set(room, now, fresh);
+    if (room?.phase === "fill" && room.event !== before?.event) this.moments.queue.push("goal", now);
+    this.moments.touch();
   }
 
   /** What gifts are changing (ADR-0054): who did what, the show's name, the plaque. */
@@ -101,6 +119,8 @@ export class TextLayer implements Layer {
     f.nowPlayingX = this.chrome.badgeRight + 12;
     f.nowPlayingY = HUD.chipsTop;
 
+    if (this.poster.update(dt, f.t, f.cover > 0.2, compact, f.scale)) this.onPoster?.();
+
     // The stage: a challenge or a call has it first; up next's last seconds go ahead of the support card and the showcase.
     const loud = this.challenge.active || this.hook.active;
     const urgent = this.upNext.urgent && !compact;
@@ -108,10 +128,12 @@ export class TextLayer implements Layer {
     this.challenge.update(dt, f.t, f.game, f.scale);
     this.support.update(dt, f.t, loud || urgent ? 1 : f.game, f.scale);
     this.showcase.update(dt, f.t, loud || urgent || this.support.active ? 1 : f.game, f.scale);
-    const banner = loud || this.support.active || this.showcase.active;
+    const busy = loud || this.support.active || this.showcase.active;
+    // Something to type has the stage before the stage's own moments.
+    this.roomBanner.update(dt, f.t, !compact && !busy && !this.poster.active, f.scale);
+    const banner = busy || this.roomBanner.active || this.poster.active;
     // A goal close to done asks for the stage now and then while it's close.
-    if (this.goals.near("likes")) this.moments.queue.push("near-likes", f.t);
-    if (this.goals.near("gifts")) this.moments.queue.push("near-gifts", f.t);
+    if (this.room.near("gifts") || this.room.near("likes")) this.moments.queue.push("goal", f.t);
     this.moments.update(dt, f.t, !compact && !banner && !urgent, f.scale);
     let placement: NextPlacement = "stage";
     if (compact) placement = this.upNext.soon && !this.card.asking ? "column" : "hidden";
@@ -120,15 +142,13 @@ export class TextLayer implements Layer {
 
     // The edges.
     this.card.update(dt, f.t, this.upNext.columnHeight, compact, f.scale);
-    this.goals.update(dt, f.t, compact, f.scale);
+    this.room.update(dt, f.t, compact, f.scale);
     // In a game the name cards share the support line's spot, and go first.
     const nameCard = compact && this.alerts.showing;
-    this.ticker.update(dt, f.t, this.goals.bottom(), compact, nameCard, f.scale);
-    const top = (compact ? this.goals.bottom() : this.ticker.bottom(this.goals.bottom())) + HUD.gap;
+    this.ticker.update(dt, f.t, this.room.bottom(), compact, nameCard, f.scale);
+    const top = (compact ? this.room.bottom() : this.ticker.bottom(this.room.bottom())) + HUD.gap;
     this.alerts.update(dt, f.t, top, toastSlots(top, compact ? HUD.boardTop : ALERTS_FLOOR), compact, f.scale);
-    const kings = this.card.bottom(this.upNext.columnHeight);
-    this.boss.update(dt, f.t, kings, f.game, f.scale);
-    this.powers.update(dt, f.t, this.boss.bottom(kings), f.game, f.scale);
+    this.powers.update(dt, f.t, this.card.bottom(this.upNext.columnHeight), f.game, f.scale);
     this.plaque.update(dt, f.t, f.scale);
   }
 
@@ -136,24 +156,25 @@ export class TextLayer implements Layer {
     const { ctx } = this;
     ctx.drawSprite(this.chrome.title);
     ctx.drawSprite(this.card.sprite);
-    ctx.drawSprite(this.goals.sprite);
+    ctx.drawSprite(this.room.sprite);
     ctx.drawSprite(this.ticker.sprite);
     ctx.drawSprite(this.upNext.card);
     ctx.drawSprite(this.upNext.ring);
     ctx.drawSprite(this.moments.sprite);
+    ctx.drawSprite(this.roomBanner.sprite);
     ctx.drawSprite(this.showcase.sprite);
     ctx.drawSprite(this.support.sprite);
     ctx.drawSprite(this.hook.sprite);
     ctx.drawSprite(this.challenge.sprite);
     ctx.drawSprite(this.challenge.timer);
-    ctx.drawSprite(this.boss.sprite);
     ctx.drawSprite(this.powers.sprite);
+    ctx.drawSprite(this.poster.sprite);
     ctx.drawSprite(this.plaque.sprite);
     // The disclosure badge is a legal requirement: it's drawn last but one and never hidden.
     ctx.drawSprite(this.chrome.badge);
     this.alerts.forEachSprite(ctx.drawSprite);
     // The caption waits while a big gift has the middle of the stage.
-    if (f.cover < 0.5) ctx.drawSprite(this.caption.sprite);
+    if (f.cover < 0.5 && (!this.poster.active || f.game > 0.5)) ctx.drawSprite(this.caption.sprite);
   }
 
   repaint(scale: number): void {
@@ -162,9 +183,10 @@ export class TextLayer implements Layer {
     this.chrome.repaint(scale);
     this.upNext.repaint(scale);
     this.card.repaint(scale);
-    this.goals.repaint(scale);
+    this.room.repaint(scale);
+    this.roomBanner.repaint(scale);
+    this.poster.repaint(scale);
     this.hook.repaint(scale);
-    this.boss.repaint(scale);
     this.powers.repaint(scale);
     this.plaque.repaint(scale);
     this.challenge.repaint(scale);

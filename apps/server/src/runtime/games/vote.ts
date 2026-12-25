@@ -26,29 +26,24 @@ export function voteOptions(loop: number): GameKind[] {
 }
 
 /**
- * Chat picks the minigame the loop's last segment plays (ADR-0029). One
- * ballot per viewer (the first counts), read from a number or the game's
- * name; a game round's own answers are the game's first.
+ * A vote by chat: one ballot per viewer (the first counts, for more when
+ * they gave, ADR-0057), read from a number or the option's name.
  */
-export class FinalVote {
+export class ChatVote {
   private readonly ballots = new Map<string, number>();
   private readonly counts: number[];
 
-  constructor(readonly options: readonly GameKind[]) {
-    this.counts = options.map(() => 0);
-  }
-
-  get labels(): string[] {
-    return this.options.map((kind) => GAME_LABELS[kind]);
+  constructor(readonly labels: readonly string[]) {
+    this.counts = labels.map(() => 0);
   }
 
   /** Counts a chat message as a ballot. True when it was one (so it isn't queued for the host). */
-  cast(viewerId: string, text: string): boolean {
+  cast(viewerId: string, text: string, weight = 1): boolean {
     const choice = readBallot(text, this.labels);
     if (choice === undefined) return false;
     if (!this.ballots.has(viewerId)) {
       this.ballots.set(viewerId, choice);
-      this.counts[choice] = (this.counts[choice] ?? 0) + 1;
+      this.counts[choice] = (this.counts[choice] ?? 0) + weight;
     }
     return true;
   }
@@ -61,11 +56,25 @@ export class FinalVote {
     return this.ballots.size;
   }
 
-  /** The most-voted game (a tie goes to the first listed), or null when nobody voted. */
+  /** The most-voted option (a tie goes to the first listed), or null when nobody voted. */
+  leader(): number | null {
+    return this.ballots.size === 0 ? null : this.counts.indexOf(Math.max(...this.counts));
+  }
+}
+
+/**
+ * Chat picks the minigame the loop's last segment plays (ADR-0029). A game
+ * round's own answers are the game's first.
+ */
+export class FinalVote extends ChatVote {
+  constructor(readonly options: readonly GameKind[]) {
+    super(options.map((kind) => GAME_LABELS[kind]));
+  }
+
+  /** The most-voted game, or null when nobody voted. */
   winner(): GameKind | null {
-    if (this.ballots.size === 0) return null;
-    const best = Math.max(...this.counts);
-    return this.options[this.counts.indexOf(best)] ?? null;
+    const leader = this.leader();
+    return leader === null ? null : (this.options[leader] ?? null);
   }
 }
 
@@ -95,7 +104,7 @@ export class SoloPick {
     readonly viewerId: string,
     readonly name: string,
     readonly options: readonly GameKind[],
-    readonly reason: "gift" | "raffle",
+    readonly reason: "gift" | "raffle" | "king",
   ) {}
 
   get labels(): string[] {
