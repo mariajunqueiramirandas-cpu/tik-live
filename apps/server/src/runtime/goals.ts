@@ -130,7 +130,8 @@ type Phase = RoomView["phase"];
 /**
  * The room's goal (ADR-0058): one event at a time that everyone watching
  * unlocks together. Diamonds open it, likes open a taste of it, and while
- * it's on, likes make it last. Then chat votes, for free, on the next.
+ * it's on, likes make it last. Either way, chat then votes, for free, on
+ * the next; what's in the diamond bar stays in it.
  * It all runs on the clock: no model and no chance.
  */
 export class RoomGoals {
@@ -238,15 +239,13 @@ export class RoomGoals {
       if (now >= this.until) {
         happened.push({ type: "end", event: this.event, taste: this.taste, counts: [...this.counts] });
         this.shoutedAt.clear();
-        if (this.taste) this.phase = "fill";
-        else {
-          this.deck.push(this.event);
-          this.options = [this.draw(), this.draw()];
-          this.votes.clear();
-          this.phase = "vote";
-          this.until = now + VOTE_MS;
-          happened.push({ type: "vote", options: this.options });
-        }
+        // After a taste too: a room that likes and rarely gives would unlock the same event all night (ADR-0069).
+        this.deck.push(this.event);
+        this.options = [this.draw(), this.draw()];
+        this.votes.clear();
+        this.phase = "vote";
+        this.until = now + VOTE_MS;
+        happened.push({ type: "vote", options: this.options });
       }
     } else if (this.phase === "vote" && now >= this.until) {
       const [first, second] = this.tally() as [Tally, Tally];
