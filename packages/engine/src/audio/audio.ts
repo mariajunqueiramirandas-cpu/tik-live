@@ -172,7 +172,7 @@ export class AudioEngine {
         await reader.cancel().catch(() => {});
         return inertHandle(fallbackMs / 1000);
       }
-      if (!first || first.done) {
+      if (!first || first.done || ctx.state !== "running") {
         await reader.cancel().catch(() => {});
         return this.playEnvelope(text, fallbackMs, token);
       }
@@ -204,6 +204,8 @@ export class AudioEngine {
     let nextTime = ctx.currentTime + 0.06;
     let totalSeconds = 0;
     let leftover = new Uint8Array(0);
+    let endedCount = 0;
+    let streamDone = false;
     let settled = false;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
 
@@ -218,6 +220,7 @@ export class AudioEngine {
         if (settled) return;
         settled = true;
         clearTimeout(watchdog);
+        void reader.cancel().catch(() => {});
         // An echo rings out after the line.
         if (chain) setTimeout(() => chain.dispose(), chain.tail * 1000);
         for (const source of sources) {
@@ -240,7 +243,12 @@ export class AudioEngine {
       void (async () => {
         const scheduleEnd = () => {
           clearTimeout(watchdog);
+          if (endedCount >= sources.length) {
+            finish();
+            return;
+          }
           const remainingMs = Math.max(0, (nextTime - ctx.currentTime) * 1000);
+          // Backstop if the audio context gets suspended mid-line and `onended` never fires.
           watchdog = setTimeout(finish, remainingMs + END_SLACK_MS);
         };
         const incoming = (async function* (): AsyncGenerator<Uint8Array> {
@@ -272,6 +280,10 @@ export class AudioEngine {
             source.buffer = buffer;
             source.playbackRate.value = rate;
             source.connect(chain?.input ?? this.analyser!);
+            source.onended = () => {
+              endedCount += 1;
+              if (streamDone && endedCount >= sources.length) finish();
+            };
             // Never schedule in the past: a slow network must not glitch.
             nextTime = Math.max(nextTime, ctx.currentTime + 0.02);
             source.start(nextTime);
@@ -283,6 +295,7 @@ export class AudioEngine {
         } catch {
           // Stream broke mid-line: play out what was scheduled, then finish.
         }
+        streamDone = true;
         scheduleEnd();
       })();
     });

@@ -245,7 +245,14 @@ export class StageHub implements SpeechOutput, StageNotifier {
       case "started": {
         entry.lagging = false;
         const playback = this.playing.get(message.id);
-        if (playback?.pending.has(peerId)) playback.rearm((message.durationMs || playback.cue.durationMs) + END_GRACE_MS);
+        if (playback?.pending.has(peerId)) {
+          // For streamed clips the stage reports the initial estimate while audio
+          // is still arriving; never let it shorten a real duration from stream.done.
+          const durationMs = playback.cue.audio?.stream
+            ? Math.max(message.durationMs || 0, playback.cue.durationMs)
+            : message.durationMs || playback.cue.durationMs;
+          playback.rearm(durationMs + END_GRACE_MS);
+        }
         break;
       }
       case "spoken": {
