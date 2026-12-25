@@ -246,9 +246,11 @@ test("the Christmas switch updates the character preview and survives a reload",
   const label = `Prévia de ${channel.persona.name}`;
   await expect(toggle).toBeChecked();
   await expect(preview).toHaveAccessibleName(`${label} com visual de Natal`);
+  const saved = page.waitForResponse((res) => res.request().method() === "PATCH" && res.url().endsWith(`/api/channels/${channel.id}`));
   await toggle.click();
   await expect(preview).toHaveAccessibleName(label);
   await expect(page.getByRole("status").filter({ hasText: /^Salvo$/ })).toBeVisible();
+  expect((await saved).ok()).toBe(true);
   await page.reload();
   await expect(toggle).not.toBeChecked();
   await toggle.click();

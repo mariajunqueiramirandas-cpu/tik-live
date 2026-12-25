@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type SaveState = "saved" | "dirty" | "saving" | "invalid" | "error";
 
@@ -28,7 +28,9 @@ export function useAutosave<T>({ value, valid, save, delayMs = 800 }: { value: T
     );
   };
 
-  useEffect(() => {
+  // Clear “Salvo” before the changed form is painted, even if rendering the
+  // stage delays passive effects past the next user interaction.
+  useLayoutEffect(() => {
     const json = JSON.stringify(value);
     if (json === savedJson.current) {
       setState((s) => (s === "saving" ? s : "saved"));
