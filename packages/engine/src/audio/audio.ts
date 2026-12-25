@@ -153,8 +153,8 @@ export class AudioEngine {
   }
 
   /**
-   * Progressive playback: the server streams PCM16LE mono chunks as synthesis
-   * delivers them. Each chunk becomes a small AudioBuffer scheduled back to
+   * Progressive playback: the server streams float32 LE mono PCM chunks as
+   * synthesis delivers them. Each chunk becomes a small AudioBuffer scheduled back to
    * back on the audio clock, so sound starts with the first chunk instead of
    * waiting for the whole line. Any failure falls back to the silent envelope.
    */
@@ -260,12 +260,12 @@ export class AudioEngine {
             const combined = new Uint8Array(leftover.length + value.length);
             combined.set(leftover);
             combined.set(value, leftover.length);
-            const usable = combined.length - (combined.length % 2);
+            const usable = combined.length - (combined.length % 4);
             leftover = combined.slice(usable);
             if (usable === 0) continue;
             const view = new DataView(combined.buffer, combined.byteOffset, usable);
-            const samples = new Float32Array(usable / 2);
-            for (let i = 0; i < samples.length; i++) samples[i] = (view.getInt16(i * 2, true) as number) / 32768;
+            const samples = new Float32Array(usable / 4);
+            for (let i = 0; i < samples.length; i++) samples[i] = view.getFloat32(i * 4, true);
             const buffer = ctx.createBuffer(1, samples.length, sampleRate);
             buffer.copyToChannel(samples, 0);
             const source = ctx.createBufferSource();

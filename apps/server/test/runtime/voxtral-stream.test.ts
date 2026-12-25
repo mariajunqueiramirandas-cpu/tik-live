@@ -6,8 +6,8 @@ import { fakeMp3 } from "../mp3-fixture";
 const BIA = "voice_480";
 const MP3_SECOND = fakeMp3(1);
 const batchAudio = () => Response.json({ audio_data: Buffer.from(MP3_SECOND).toString("base64") });
-/** 50 ms of 24 kHz mono 16-bit PCM. */
-const CHUNK_BYTES = (VOXTRAL_PCM_SAMPLE_RATE * 2) / 20;
+/** 50 ms of 24 kHz mono float32 PCM. */
+const CHUNK_BYTES = (VOXTRAL_PCM_SAMPLE_RATE * 4) / 20;
 const pcmChunk = (fill: number) => new Uint8Array(CHUNK_BYTES).fill(fill);
 const sse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
 const audioEvent = (bytes: Uint8Array) => sse({ type: "speech.audio.delta", audio_data: Buffer.from(bytes).toString("base64") });

@@ -1,14 +1,14 @@
 import type { Emotion } from "@tik-live/shared";
 
 /**
- * Progressive synthesis: PCM16LE mono chunks that still arrive after the
+ * Progressive synthesis: float32 LE mono PCM chunks that still arrive after the
  * clip is handed out. `chunks` yields every chunk from the first; `done`
  * resolves with the actual duration in ms once synthesis finishes (or
  * rejects if the stream fails mid-line).
  */
 export interface AudioStream {
   chunks: AsyncIterable<Buffer>;
-  /** PCM sample rate (Voxtral streams 24 kHz mono 16-bit LE). */
+  /** PCM sample rate (Voxtral streams 24 kHz mono float32 LE). */
   sampleRate: number;
   done: Promise<number>;
 }
