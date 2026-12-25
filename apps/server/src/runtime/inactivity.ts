@@ -19,6 +19,9 @@ export interface InactivityCheck {
 
 export type InactivityOutcome = "ended_during_check" | "window_passed";
 
+/** Why the runtime stops a live when the operator never acknowledges the check. */
+export const INACTIVITY_TIMEOUT_REASON = "TikTok inactivity check expired without operator acknowledgement";
+
 /** Recently closed record ids, so a resent message doesn't open the same check again. */
 const RECENT_LIMIT = 20;
 
@@ -52,6 +55,16 @@ export class InactivityWatch {
     const outcome: InactivityOutcome = at <= this.open.deadline ? "ended_during_check" : "window_passed";
     this.close();
     return outcome;
+  }
+
+  /**
+   * The operator answered: closes the open check without naming an outcome.
+   * Returns whether a check was open.
+   */
+  acknowledge(): boolean {
+    if (!this.open) return false;
+    this.close();
+    return true;
   }
 
   /** The window's timer fired: closes the open check. */

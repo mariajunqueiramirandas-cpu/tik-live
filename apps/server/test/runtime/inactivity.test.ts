@@ -63,8 +63,26 @@ describe("InactivityWatch", () => {
     expect(watch.current()).toBeUndefined();
   });
 
+  it("acknowledges the open check without an outcome", () => {
+    const watch = new InactivityWatch(clock().now);
+    watch.begin(check("rec-1"));
+    expect(watch.acknowledge()).toBe(true);
+    expect(watch.current()).toBeUndefined();
+    expect(watch.streamEnded(5)).toBeUndefined();
+    expect(watch.windowPassed()).toBeUndefined();
+  });
+
+  it("does not reopen a check the owner acknowledged when TikTok resends it", () => {
+    const watch = new InactivityWatch(clock().now);
+    watch.begin(check("rec-1"));
+    watch.acknowledge();
+    expect(watch.begin(check("rec-1"))).toBeUndefined();
+    expect(watch.current()).toBeUndefined();
+  });
+
   it("does nothing when no check is open", () => {
     const watch = new InactivityWatch(clock().now);
+    expect(watch.acknowledge()).toBe(false);
     expect(watch.streamEnded(5)).toBeUndefined();
     expect(watch.windowPassed()).toBeUndefined();
   });
