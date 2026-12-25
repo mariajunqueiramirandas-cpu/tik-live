@@ -17,7 +17,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0009](0009-stage-engine.md) | WebGL2 stage engine | Proposed (the character's place amended by 0049) |
 | [0010](0010-frontend-stack.md) | Frontend stack | Proposed |
 | [0011](0011-design-direction.md) | Design direction | Proposed (palette, UI type and studio monitor amended by 0042) |
-| [0012](0012-ai-and-voice-pipeline.md) | AI and voice pipeline | Proposed (voice amended by 0021 and 0030, pacing by 0022 and 0031, prompt by 0025, 0040 and 0065, models and context by 0026, the output gate by 0067) |
+| [0012](0012-ai-and-voice-pipeline.md) | AI and voice pipeline | Proposed (voice amended by 0021 and 0030, pacing by 0022, 0031 and 0070, prompt by 0025, 0040 and 0065, models and context by 0026, the output gate by 0067) |
 | [0013](0013-billing-and-plans.md) | Billing and plans | Proposed |
 | [0014](0014-cloud-broadcast.md) | Cloud broadcast | Proposed (pipeline amended by 0020) |
 | [0015](0015-deployment.md) | Deployment on a VPS | Proposed (amended by 0019) |
@@ -34,18 +34,18 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0026](0026-turn-engine-and-context-cache.md) | A turn engine over one cached conversation, on Claude Haiku 5.5 | Proposed (head and folding amended by 0033, turn order and past briefs by 0051, effort and context budget by 0066) |
 | [0027](0027-brazilian-portuguese-product.md) | The product is in Brazilian Portuguese | Accepted |
 | [0028](0028-up-next-likes-and-loop-ranking.md) | Up next, a 15-minute like ranking, and a loop ranking with a podium | Proposed (stage panels amended by 0049) |
-| [0029](0029-gifts-power-ups-and-final-vote.md) | A gift ranking, gift combos and power-ups, and chat's vote on the last segment | Proposed |
+| [0029](0029-gifts-power-ups-and-final-vote.md) | A gift ranking, gift combos and power-ups, and chat's vote on the last segment | Proposed (when the vote opens amended by 0070) |
 | [0030](0030-fish-audio-default-voice.md) | Fish Audio Drama 3, through OpenRouter, is the default voice | Proposed |
 | [0031](0031-not-every-message-needs-an-answer.md) | Not every message needs an answer, and chat can't hold the show | Proposed (expired questions amended by 0051, the show's beat by 0066) |
 | [0032](0032-gifts-and-supporting-the-show.md) | Bigger gift moments, and how viewers can support the show | Proposed (on-screen support amended by 0041 and 0049, gift moments by 0046) |
 | [0033](0033-host-memory.md) | Host memory that's cheap, fast and accurate | Proposed (the chronicler also returns ideas since 0051) |
 | [0034](0034-names-that-sound-rude.md) | Names that sound rude out loud | Proposed |
-| [0035](0035-automatic-run-of-show.md) | A run of show the host plans by itself | Proposed (segment draw amended by 0044) |
+| [0035](0035-automatic-run-of-show.md) | A run of show the host plans by itself | Proposed (segment draw amended by 0044, games in talk segments by 0070) |
 | [0036](0036-like-and-gift-goals.md) | Like and gift goals on stage | Superseded by 0058 |
 | [0037](0037-fan-levels-and-passers-by.md) | Fan levels, and catching people scrolling past | Proposed (the call's banner amended by 0049) |
 | [0038](0038-games-of-chance-and-party-games.md) | Games of chance and party games | Proposed (the race and the wheel taken out by 0043) |
 | [0039](0039-gift-powers.md) | Gift powers | Proposed (steps, reigns and adding up amended by 0054, the powers card by 0041, the badge and alerts by 0049) |
-| [0040](0040-room-challenges-and-opinions.md) | Room challenges, a more forward host, and opinions on everything | Proposed (the challenge banner amended by 0049, announcements by 0051, Sem filtro moderation by 0065) |
+| [0040](0040-room-challenges-and-opinions.md) | Room challenges, a more forward host, and opinions on everything | Proposed (the challenge banner amended by 0049, announcements by 0051, how often they come by 0070, Sem filtro moderation by 0065) |
 | [0041](0041-support-ticker-and-gift-showcase.md) | An always-on support ticker and a gift showcase | Proposed (their look amended by 0049) |
 | [0042](0042-dashboard-visual-refresh.md) | Dashboard visual refresh | Proposed |
 | [0043](0043-remove-betting-games.md) | Take out the betting games | Proposed |
@@ -60,11 +60,11 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0052](0052-the-paredao.md) | The paredão: a street-party stage, printed games and gift stickers | Proposed |
 | [0053](0053-the-robot-plays-and-chat-sabotages.md) | The robot plays by itself, and gifts wreck it or help it | Proposed |
 | [0054](0054-the-gift-ladder.md) | The gift ladder: fifteen steps, each changing the show with a name on it | Proposed |
-| [0055](0055-recorded-music-that-cannot-go-silent.md) | Recorded music that cannot go silent | Proposed |
+| [0055](0055-recorded-music-that-cannot-go-silent.md) | Recorded music that cannot go silent | Proposed (volume added by 0071) |
 | [0056](0056-christmas-on-stage.md) | Christmas on stage: the show dresses up by itself on the day | Accepted |
 | [0057](0057-the-sum-and-the-king.md) | What gifts add up to over five minutes, and the king of the live | Proposed |
 | [0058](0058-what-the-room-unlocks.md) | What the room unlocks together: goals as events, with a free vote on the next | Proposed |
-| [0059](0059-the-host-runs-its-own-show.md) | The host has a hand on its own show: openings, votes, games, pace and ideas | Proposed |
+| [0059](0059-the-host-runs-its-own-show.md) | The host has a hand on its own show: openings, votes, games, pace and ideas | Proposed (when the host is told to use them by 0070) |
 | [0060](0060-the-robot-visits-the-show.md) | The normal show with visits from the robot, called by the host | Proposed |
 | [0061](0061-dashboard-workspace.md) | Dashboard workspace and character templates | Proposed (supersedes 0042 for the dashboard) |
 | [0062](0062-public-studio-demo.md) | Public studio demo and shared visual identity | Proposed |
@@ -75,6 +75,8 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0067](0067-no-second-model-on-speech.md) | No second model on what the host says | Proposed |
 | [0068](0068-top-likers-beside-the-comments.md) | The top likers, beside the comments | Proposed |
 | [0069](0069-likes-move-the-room-on.md) | Likes move the room on to the next event | Proposed |
+| [0070](0070-the-host-takes-the-lead.md) | The host takes the lead | Proposed |
+| [0071](0071-the-music-has-a-volume.md) | The music has a volume, and starts low | Proposed |
 
 ## Evidence used
 

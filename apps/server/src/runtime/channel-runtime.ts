@@ -1,6 +1,7 @@
 import type { MistralClient } from "./mistral";
 import {
   djOn,
+  djVolume,
   injectEventSchema,
   isUnlimited,
   runOfShow,
@@ -274,7 +275,7 @@ export class ChannelRuntime {
       memory: this.memory,
       speech: this.speech,
       stage,
-      deadAirMs: 7_000,
+      deadAirMs: 4_000,
       streamDelayMs: ctx.config.STREAM_DELAY_MS,
       startInStandby: !simulated,
       games: this.games,
@@ -487,6 +488,7 @@ export class ChannelRuntime {
       this.log.info("dj off");
       return;
     }
+    this.options.stage.setDjVolume(djVolume(persona));
     const styles = persona.sound?.styles;
     const key = JSON.stringify(styles ?? []);
     if (this.dj) {

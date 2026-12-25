@@ -1,4 +1,4 @@
-import type { DjSound, StageServerPayload } from "@tik-live/shared";
+import { DJ_VOLUME_DEFAULT, type DjSound, type StageServerPayload } from "@tik-live/shared";
 import { hold } from "./synth";
 
 /**
@@ -100,6 +100,8 @@ interface Current {
 /** Recorded masters are loud: this sits the DJ under the voice even before ducking. */
 const DJ_GAIN = 0.32;
 const DUCK = 0.3;
+/** The creator's volume, 0 to 100, as a gain: squared, so the slider moves as evenly as the ear hears. */
+const volumeGain = (volume: number) => (volume / 100) ** 2;
 const CROSSFADE_S = 3;
 const FADE_IN_S = 0.8;
 const STOP_FADE_S = 1.5;
@@ -127,6 +129,9 @@ export class DjDeck {
   private ctx: BaseAudioContext | null = null;
   private decks: [Deck, Deck] | null = null;
   private duck: GainNode | null = null;
+  /** After everything that measures the music, so its bars on stage move the same at any volume. */
+  private level: GainNode | null = null;
+  private volume = DJ_VOLUME_DEFAULT;
   private analyser: AnalyserNode | null = null;
   private nodes: AudioNode[] = [];
   private current: Current | null = null;
@@ -163,6 +168,10 @@ export class DjDeck {
   /** Takes the stage's `dj` messages; returns false for anything else. */
   handle(message: StageServerPayload): boolean {
     if (message.t !== "dj") return false;
+    if (message.volume !== undefined && message.volume !== this.volume) {
+      this.volume = message.volume;
+      this.setGain(this.level, volumeGain(this.volume), 0.1);
+    }
     if (message.track) this.play(message);
     else this.stop();
     return true;
@@ -369,7 +378,7 @@ export class DjDeck {
       node.gain.value = value;
       return node;
     };
-    const level = gain(DJ_GAIN);
+    const bus = gain(DJ_GAIN);
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -14;
     compressor.knee.value = 10;
@@ -380,7 +389,8 @@ export class DjDeck {
     analyser.fftSize = 512;
     analyser.smoothingTimeConstant = 0.6;
     const duck = gain(1);
-    level.connect(compressor).connect(analyser).connect(duck).connect(input.node);
+    const level = gain(volumeGain(this.volume));
+    bus.connect(compressor).connect(analyser).connect(duck).connect(level).connect(input.node);
     const deck = (): Deck => {
       const media = this.createMedia();
       media.preload = "auto";
@@ -389,15 +399,16 @@ export class DjDeck {
       const meter = ctx.createAnalyser();
       meter.fftSize = 1024;
       const source = this.connectMedia(ctx, media);
-      source.connect(g).connect(trim).connect(level);
+      source.connect(g).connect(trim).connect(bus);
       source.connect(meter);
       this.nodes.push(source, g, trim, meter);
       return { media, gain: g, trim, meter, power: 0, readings: 0, url: "" };
     };
     this.decks = [deck(), deck()];
-    this.nodes.push(level, compressor, analyser, duck);
+    this.nodes.push(bus, compressor, analyser, duck, level);
     this.ctx = ctx;
     this.duck = duck;
+    this.level = level;
     this.analyser = analyser;
     this.ducked = false;
     return true;

@@ -26,6 +26,12 @@ export const DJ_STYLE_INFO: Record<DjStyle, { label: string; hint: string }> = {
 };
 
 /** How much energy it has: what the show asks for. Set from what its publisher says of it, not measured. */
+/**
+ * How loud the music is, 0 to 100 (ADR-0071). 100 is as loud as it ever was;
+ * unset is a background: about 12 dB under that.
+ */
+export const DJ_VOLUME_DEFAULT = 50;
+
 export const DJ_MOODS = ["calm", "groove", "hype"] as const;
 export type DjMood = (typeof DJ_MOODS)[number];
 

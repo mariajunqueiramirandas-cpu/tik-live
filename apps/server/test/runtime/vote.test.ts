@@ -78,9 +78,9 @@ describe("Director: the vote on the last segment's game", () => {
   it("opens near the end of the second-to-last segment and gives the winner to the last one", async () => {
     const { director, host, votes, games, step } = setup();
     await step();
-    await step(60_000);
+    await step(3 * 60_000);
     expect(director.voteStatus()).toBeNull();
-    // Segment A (5 min) is second-to-last of two: the vote opens with 3 minutes to go.
+    // Segment A (5 min) is second-to-last of two: the vote opens with a minute and a half to go.
     await step(60_000);
     const status = director.voteStatus();
     expect(status?.options.map((o) => o.label)).toEqual(["Quiz", "Charadas", "Batata quente"]);

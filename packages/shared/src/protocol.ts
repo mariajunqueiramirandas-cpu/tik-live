@@ -184,9 +184,10 @@ export const stageServerMessageSchema = z.discriminatedUnion("t", [
   /**
    * The DJ (ADR-0055): play this track from `offsetMs` in (a stage that connects mid-track
    * catches up), crossfading from the one before, or fade out with null. `next` is the track after it,
-   * to start loading early.
+   * to start loading early. `volume` (0 to 100) is the creator's; the same track again with
+   * another one only changes how loud it is (ADR-0071).
    */
-  z.object({ v, t: z.literal("dj"), track: djStageTrackSchema.nullable(), offsetMs: z.number().min(0).max(3_600_000).optional(), next: z.string().max(200).optional() }),
+  z.object({ v, t: z.literal("dj"), track: djStageTrackSchema.nullable(), offsetMs: z.number().min(0).max(3_600_000).optional(), next: z.string().max(200).optional(), volume: z.number().int().min(0).max(100).optional() }),
   /** A minigame's scene, or null to go back to the show's normal stage (ADR-0023). */
   z.object({ v, t: z.literal("game"), scene: gameSceneSchema.nullable() }),
   /**

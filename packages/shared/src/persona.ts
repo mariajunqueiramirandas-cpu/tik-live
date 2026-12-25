@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DJ_STYLES } from "./dj";
+import { DJ_STYLES, DJ_VOLUME_DEFAULT } from "./dj";
 import { segmentGameSchema } from "./game";
 // Installs the pt-BR messages wherever schemas are used. A bare import kept here, not in
 // index.ts: bundlers skip the barrel and go straight to the module that defines a symbol.
@@ -182,6 +182,8 @@ export const personaSchema = z.object({
       dj: z.boolean().optional(),
       /** The styles the DJ may play; all of them when unset or empty. */
       styles: z.array(z.enum(DJ_STYLES)).max(DJ_STYLES.length).optional(),
+      /** How loud the music is, 0 to 100 (ADR-0071). DJ_VOLUME_DEFAULT when unset. */
+      volume: z.number().int().min(0).max(100).optional(),
     })
     .optional(),
   /** Where the host "lives" (IANA time zone), so it knows the local time. */
@@ -201,6 +203,11 @@ export function showMode(persona: Pick<Persona, "arcade" | "arcadeMixed">): Show
 /** The DJ plays on this host's lives. */
 export function djOn(persona: Pick<Persona, "sound">): boolean {
   return persona.sound?.dj !== false;
+}
+
+/** How loud the music plays, 0 to 100. */
+export function djVolume(persona: Pick<Persona, "sound">): number {
+  return persona.sound?.volume ?? DJ_VOLUME_DEFAULT;
 }
 
 /** The host may put on a track itself. */

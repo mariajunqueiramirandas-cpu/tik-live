@@ -181,6 +181,23 @@ describe("DjDeck", () => {
     expect(duck!.gain.events.at(-1)?.[1]).toBe(1);
   });
 
+  test("plays at the creator's volume, and changes it without touching the track", () => {
+    const { deck, media, gainNamed } = setup();
+    deck.handle({ t: "dj", track: track("a"), volume: 80 });
+    const volume = gainNamed("gain")[3] as unknown as { gain: { value: number; events: Array<[string, number, number]> } };
+    expect(volume.gain.value).toBeCloseTo(0.64, 5);
+    const plays = media[0]!.plays;
+    deck.handle({ t: "dj", track: track("a"), volume: 20 });
+    expect(volume.gain.events.at(-1)?.[1]).toBeCloseTo(0.04, 5);
+    expect(media[0]!.plays).toBe(plays);
+  });
+
+  test("is a quiet background until told otherwise", () => {
+    const { deck, gainNamed } = setup();
+    deck.handle({ t: "dj", track: track("a") });
+    expect((gainNamed("gain")[3] as unknown as { gain: { value: number } }).gain.value).toBeCloseTo(0.25, 5);
+  });
+
   test("loads a file again after it fails, instead of staying silent for the whole track", async () => {
     const { deck, media, pass, heard } = setup();
     FakeMedia.broken.add("/api/stage/k/dj/a");

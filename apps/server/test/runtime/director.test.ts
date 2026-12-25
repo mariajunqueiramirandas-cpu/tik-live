@@ -153,15 +153,16 @@ describe("Director", () => {
 
   it("fills silence less often when fewer people are watching", async () => {
     expect(deadAirFor(12, 7_000)).toBe(7_000);
-    expect(deadAirFor(2, 7_000)).toBe(20_000);
-    expect(deadAirFor(0, 7_000)).toBe(60_000);
+    expect(deadAirFor(12, 4_000)).toBe(4_000);
+    expect(deadAirFor(2, 4_000)).toBe(7_000);
+    expect(deadAirFor(0, 4_000)).toBe(20_000);
 
     const { director, step, kinds } = setup();
     director.handleEvent({ kind: "viewers", at: 0, count: 2 });
     await step();
-    await step(10_000);
+    await step(6_000);
     expect(kinds()).toEqual(["opening"]);
-    await step(11_000);
+    await step(2_000);
     expect(kinds()).toEqual(["opening", "filler"]);
   });
 
@@ -668,6 +669,32 @@ describe("Director references", () => {
 });
 
 describe("Director: up next, top likers and the loop's podium (ADR-0028)", () => {
+  const TALK_THEN_QUIZ = [
+    { id: "talk", title: "Resenha", minutes: 8, prompt: "Converse." },
+    { id: "quiz", title: "Quiz", minutes: 7, prompt: "Jogue.", game: { kind: "trivia" as const, rounds: 5 } },
+  ];
+
+  it("breaks up a long talk segment with a short game (ADR-0070)", async () => {
+    const { director, games, step } = loop({ segments: TALK_THEN_QUIZ });
+    director.handleEvent({ kind: "viewers", at: 0, count: 12 });
+    await step();
+    await step(2 * 60_000);
+    expect(games.isActive()).toBe(false);
+    await step(40_000);
+    expect(games.isActive()).toBe(true);
+    expect(director.segment().id).toBe("talk");
+    // Not the one the next segment is about to play.
+    expect(games.status()?.kind).not.toBe("trivia");
+  });
+
+  it("leaves a show without games alone", async () => {
+    const { director, games, step } = loop({ segments: [{ ...TALK_THEN_QUIZ[0]! }] });
+    director.handleEvent({ kind: "viewers", at: 0, count: 12 });
+    await step();
+    for (let i = 0; i < 12; i++) await step(30_000);
+    expect(games.isActive()).toBe(false);
+  });
+
   function loop(options: { segments?: typeof persona.segments } = {}) {
     const clock = fakeClock();
     const memory = new ViewerMemory({ now: clock.now });
@@ -710,7 +737,7 @@ describe("Director: up next, top likers and the loop's podium (ADR-0028)", () =>
     const kinds = () => host.turns.map((t) => t.kind);
     // Someone's watching, so the show runs its segments (an empty room only reacts).
     director.handleEvent({ kind: "viewers", at: 0, count: 12 });
-    return { clock, director, host, ranking, scenes, schedules, likers, gifters, step, kinds };
+    return { clock, director, host, games, ranking, scenes, schedules, likers, gifters, step, kinds };
   }
 
   it("tells the stage what's up next, with the podium before the loop starts over", async () => {

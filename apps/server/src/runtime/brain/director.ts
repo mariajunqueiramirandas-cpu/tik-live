@@ -234,6 +234,14 @@ const PUSH_TICKER_MS = 2_000;
 /** A segment's game starts this long after the segment does, and waits this long between games. */
 const SEGMENT_GAME_DELAY_MS = 4_000;
 const GAME_BREAK_MS = 40_000;
+/**
+ * A show that has games never goes longer than this without one (ADR-0070):
+ * a talk segment runs five to eight minutes, so a short game breaks it up.
+ */
+const GAME_WAIT_MS = 2.5 * 60_000;
+const INTERLUDE_ROUNDS = 3;
+/** Room for a short game before chat's vote opens: a round's answers and the ballots are both typed numbers. */
+const INTERLUDE_MS = 2 * 60_000;
 /** Don't start a segment game with less than this left in the segment. */
 const MIN_GAME_WINDOW_MS = 90_000;
 /**
@@ -290,7 +298,7 @@ const LEADERS_EVERY_MS = 1_000;
 const WINDOWS: Record<LeaderBoard, number> = { likes: LIKE_WINDOW_MS, gifts: GIFT_WINDOW_MS };
 const PODIUM_TITLE = "Pódio geral";
 /** The vote on the last segment's game opens this long before the second-to-last segment ends (or soon after it starts). */
-const VOTE_LEAD_MS = 3 * 60_000;
+const VOTE_LEAD_MS = 90_000;
 const VOTE_MIN_DELAY_MS = 20_000;
 const VOTE_TITLE = "Jogo do quadro final";
 const PEOPLE_KINDS: ReadonlyArray<LiveEvent["kind"]> = ["follow", "share", "join"];
@@ -379,8 +387,8 @@ function patronBoost(sum: number): number {
  * people there to play and nothing else on.
  */
 const CHALLENGES = ["likes", "raffle", "chat"] as const;
-const CHALLENGE_FIRST_MS = 4 * 60_000;
-const CHALLENGE_EVERY_MS = 6 * 60_000;
+const CHALLENGE_FIRST_MS = 3 * 60_000;
+const CHALLENGE_EVERY_MS = 4 * 60_000;
 const CHALLENGE_RETRY_MS = 20_000;
 const CHALLENGE_MIN_VIEWERS = 2;
 const CHALLENGE_MS: Record<(typeof CHALLENGES)[number], number> = { likes: 45_000, raffle: 25_000, chat: 30_000 };
@@ -459,6 +467,12 @@ export function eventUrgency(event: LiveEvent, giftsFirst = true): number {
       return 0;
   }
 }
+/** What the host is told when it's time it started something (ADR-0070). The brief lists what's open. */
+const LEAD_NOTE =
+  'the room has had nothing to do for a while, so start something this turn. Take the move under "Yours now" that fits what people have been saying: a vote on what they disagree about, a dare, a game. Sell it in one line, like you can\'t wait, with its tag at the end.';
+/** How long a quiet room waits for the host to speak up, with a few people watching and with none (ADR-0070). */
+const FEW_WATCHING_MS = 7_000;
+const NOBODY_WATCHING_MS = 20_000;
 /** With nobody watching and nothing happening for this long, stop filling silence (ADR-0012). */
 const EMPTY_ROOM_REACT_ONLY_MS = 10 * 60 * 1000;
 
@@ -471,6 +485,9 @@ const FILLER_BEATS: ReadonlyArray<{ beat: string; needsChat?: boolean; needsGoal
   { beat: "welcome anyone who just arrived, say in one line what this show is about, and invite them to say hi." },
   { beat: "get chat curious about what the room is unlocking on screen (see Goals): say what happens when it opens and why you dread it or can't wait for it. Never only a number.", needsGoals: true },
   { beat: "start a quick challenge chat can answer in one word." },
+  { beat: "bet the room that something will or won't happen on this live in the next few minutes, and say what you'll do with your voice if you lose." },
+  { beat: "give the room a small mission for the next few minutes, something chat can do by typing, and say you'll be checking." },
+  { beat: "pick a side in something two people in chat see differently, or stir up a friendly rivalry between them, by name.", needsChat: true },
   { beat: "call a roll: ask everyone watching to type 1 in chat (or the city they're in) so you can see who's here." },
   { beat: "pick one viewer who chatted recently and interview them by name with one fun, unexpected question.", needsChat: true },
   { beat: "tease what's coming up on the show (it's on screen) and give people a reason to stay for it.", needsUpNext: true },
@@ -490,11 +507,15 @@ export function nextLikeMilestone(likes: number): number {
   return (Math.floor(likes / 100_000) + 1) * 100_000;
 }
 
-/** Audience-aware pacing (ADR-0012): fill silence less often when fewer people are watching. */
+/**
+ * Audience-aware pacing (ADR-0012, ADR-0070): the host speaks up a little
+ * later when fewer people are watching. Only a little: a small room is where
+ * nobody else fills the silence.
+ */
 export function deadAirFor(viewers: number, baseMs: number): number {
   if (viewers >= 5) return baseMs;
-  if (viewers >= 1) return Math.max(baseMs, 20_000);
-  return Math.max(baseMs, 60_000);
+  if (viewers >= 1) return Math.max(baseMs, FEW_WATCHING_MS);
+  return Math.max(baseMs, NOBODY_WATCHING_MS);
 }
 
 export interface DirectorState {
@@ -547,6 +568,7 @@ export class Director {
   private paused = false;
   private standby: boolean;
   private opened = false;
+  private openedAt = 0;
   private lastTurnAt = 0;
   private lastEventAt: number;
   private cooldownUntil = 0;
@@ -618,6 +640,8 @@ export class Director {
   private fillerBeat = 0;
   /** Reactions to chat since the host last moved the show along. */
   private chatStreak = 0;
+  /** When somebody last wrote in chat this stream. */
+  private lastChatAt: number | null = null;
   /** The host's last line asked the room something. */
   private askedRoom = false;
   private recentChat: string[] = [];
@@ -1102,6 +1126,7 @@ export class Director {
       this.setStandby(true);
       this.opened = false;
       this.thread = null;
+      this.lastChatAt = null;
       this.ideas = [];
       this.answeredAt = -Infinity;
       this.justThanked = false;
@@ -1232,6 +1257,7 @@ export class Director {
       case "chat":
       case "question":
         this.counters.messages += 1;
+        this.lastChatAt = this.now();
         // A word for the room's event, or a vote for the next one (ADR-0058). A game on screen hears it too.
         if (this.roomChat(event)) {
           if (!this.options.games?.isActive() || !this.options.games.handleChat(event)) this.options.hooks?.onEvent?.(event, { queued: false, reason: "room event" });
@@ -1594,9 +1620,11 @@ export class Director {
 
     if (!this.opened) {
       this.opened = true;
+      this.openedAt = now;
       this.room().open(this.viewers, now);
       this.publishGoals();
       this.visits.open(now);
+      this.controls.showOpened(now);
       this.scheduleSupport(now);
       this.hookAt = now + HOOK_FIRST_MS;
       this.flourishAt = now + FLOURISH_EVERY_MS;
@@ -1780,7 +1808,7 @@ export class Director {
 
     // Replies to a question can't come in before viewers have heard it.
     const deadAir = deadAirFor(this.viewers, this.options.deadAirMs) * (this.arcade.active() ? ARCADE_DEAD_AIR : 1) + (this.askedRoom ? (this.options.streamDelayMs ?? 0) : 0);
-    if (speech.silenceMs() >= deadAir && now - this.lastTurnAt >= deadAir) add("filler", WORTH.filler, () => ({ ...base, kind: "filler", items: [], note: this.fillerNote() }));
+    if (speech.silenceMs() >= deadAir && now - this.lastTurnAt >= deadAir) add("filler", WORTH.filler, () => ({ ...base, kind: "filler", items: [], ...this.filler(now) }));
     return moments;
   }
 
@@ -1817,11 +1845,14 @@ export class Director {
     if (!focus.items.length) return undefined;
     const also = this.takeMilestone();
     const first = Math.min(...focus.items.map((item) => item.event.at));
+    // With nobody else waiting, an answer is as good a place as any to get the room going.
+    const lead = !focus.brief && !focus.late && !also && this.controls.takeLead(now);
     return {
       ...base,
       kind: "react",
       items: focus.items,
       brief: focus.brief,
+      ...(lead ? { lead } : {}),
       ...(focus.late ? { note: "It came in a bit earlier: say who asked, and keep it quick." } : {}),
       ...(also ? { also: `${also.note}: celebrate it in a few words.` } : {}),
       originAt: Number.isFinite(first) ? first : now,
@@ -2657,17 +2688,30 @@ export class Director {
     this.chatStreak = 0;
     const segment = this.segment();
     const game = this.options.games?.fillerNote();
-    const next = game ?? (this.takeSupportTalk() ? this.supportTalk() : (this.takeIdea(this.now(), true) ?? `get on with "${segment.title}": ${segment.prompt}`));
+    const planned = game ?? (this.takeSupportTalk() ? this.supportTalk() : this.takeIdea(this.now(), true));
+    const lead = !planned && this.controls.takeLead();
+    const next = planned ?? (lead ? LEAD_NOTE : `get on with "${segment.title}": ${segment.prompt}`);
     return {
       ...base,
       kind: "show",
       items: support,
       note: `Chat is busy and you've been answering people one after another. Don't answer anyone by name this time: one quick line to the whole room, then ${next}`,
+      ...(lead ? { lead } : {}),
     };
   }
 
-  /** What a quiet moment is about: the game, or the next idea in rotation. */
-  private fillerNote(): string {
+  /** A quiet moment: something the show has due, a move of the host's own, or the next idea in rotation. */
+  private filler(now: number): Partial<TurnPlan> {
+    const quiet = this.lastChatAt === null ? {} : { quietSec: Math.round((now - this.lastChatAt) / 1_000) };
+    const due = this.dueNote();
+    if (due) return { ...quiet, note: due };
+    const segment = this.segment();
+    if (this.controls.takeLead(now)) return { ...quiet, note: `You're on "${segment.title}" (${segment.prompt}), but ${LEAD_NOTE}`, lead: true };
+    return { ...quiet, note: `Keep the show alive for "${segment.title}" (${segment.prompt}). This time, ${this.nextBeat(now)}` };
+  }
+
+  /** What the show has for a quiet moment: the game that's on, someone to welcome, a call to passers-by, an idea to come back to. */
+  private dueNote(): string | undefined {
     const games = this.options.games?.fillerNote();
     if (games) return games;
     if (this.options.ranking?.isRevealing()) return "The loop's podium is on screen. Celebrate the top players by name in a line or two and invite everyone to play in the next loop.";
@@ -2686,15 +2730,17 @@ export class Director {
     }
     const hook = this.takeHook();
     if (hook) return hook;
-    const idea = this.takeIdea(now);
-    if (idea) return idea;
+    return this.takeIdea(now);
+  }
+
+  private nextBeat(now: number): string {
     const chat = this.engine.conversation.hasViewerChat();
     const upNext = this.upNext(now).length > 0;
     const usable = (beat: (typeof FILLER_BEATS)[number]) =>
       (!beat.needsChat || chat) && (!beat.needsGoals || this.goalsOn()) && (!beat.needsUpNext || upNext) && (!beat.needsSupport || this.supportOn());
     let pick = this.fillerBeats[this.fillerBeat++ % this.fillerBeats.length] as (typeof FILLER_BEATS)[number];
     if (!usable(pick)) pick = this.fillerBeats[this.fillerBeat++ % this.fillerBeats.length] as (typeof FILLER_BEATS)[number];
-    return `Keep the show alive for "${segment.title}" (${segment.prompt}). This time, ${pick.beat}`;
+    return pick.beat;
   }
 
   /** Something from earlier in this very show beats an idea off a list. It goes in the room, as data: it may retell what a viewer wrote. */
@@ -2995,7 +3041,8 @@ export class Director {
       return;
     }
     if (this.arcade.active() || this.visits.coming() || this.eventBusy()) return;
-    const config = this.segmentGame(this.segmentIndex);
+    const own = this.segmentGame(this.segmentIndex);
+    const config = own ?? this.interlude(now);
     // Not gated on a quiet room: on a busy stream it never is, and the game's cue gets its own turn.
     if (this.controls.holding(now)) return;
     if (!games || !config || !this.opened || games.isActive() || this.options.ranking?.isRevealing() || this.reactOnly()) return;
@@ -3003,7 +3050,22 @@ export class Director {
     const left = this.segmentEndsAt() - now;
     if (left < MIN_GAME_WINDOW_MS) return;
     const started = games.start(config, "segment", this.chatSample());
-    if (started.ok) this.options.log?.info(`starting the segment's game (${config.kind})`);
+    if (started.ok) this.options.log?.info(own ? `starting the segment's game (${config.kind})` : `a short game: there hasn't been one for a while (${config.kind})`);
+  }
+
+  /** A short game in the middle of a segment that has none, once the room has waited long enough. Only on shows that play games. */
+  private interlude(now: number): GameConfig | undefined {
+    const games = this.options.games;
+    if (!games || now - Math.max(this.openedAt, games.lastEndedAt()) < GAME_WAIT_MS) return undefined;
+    // Gifts don't hold it back: on a busy stream there's always one waiting.
+    if (this.challenge.shown() || this.controls.voting() || this.vote || this.pick || this.pickedGame || this.pendingPicks.length) return undefined;
+    if (this.votesHere() && this.segmentEndsAt() - now < VOTE_LEAD_MS + INTERLUDE_MS) return undefined;
+    if (!this.show.some((segment) => segment.game)) return undefined;
+    const last = games.lastKind();
+    // Not the one just played, nor the one the next segment is about to play.
+    const next = this.segmentGame((this.segmentIndex + 1) % this.show.length)?.kind;
+    const pool = GAME_KINDS.filter((kind) => kind !== last && kind !== next);
+    return { kind: pool[Math.floor(this.random() * pool.length)] as GameKind, rounds: INTERLUDE_ROUNDS };
   }
 
   private async runTurn(plan: TurnPlan): Promise<void> {

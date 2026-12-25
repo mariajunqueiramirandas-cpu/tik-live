@@ -1,4 +1,4 @@
-import { djOn, EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, SHOW_MODES, showMode, type ShowMode, type VoiceSettings } from "@tik-live/shared";
+import { djOn, djVolume, EMOTIONS, GAME_KINDS, GAME_LABELS, PLANS, personaSchema, type Emotion, type GameKind, type Look, type Persona, type Segment, type SegmentGame, SHOW_MODES, showMode, type ShowMode, type VoiceSettings } from "@tik-live/shared";
 import { ArrowDown, ArrowUp, Download, Plus, Trash2 } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
@@ -451,6 +451,18 @@ export default function Character() {
                     checked={persona.sound?.music ?? true}
                     onChange={(music) => set("sound", { ...persona.sound, music, effects: persona.sound?.effects ?? true })}
                   />
+                  <Field label={`Volume da música: ${djVolume(persona)}%`} hint="A música já abaixa sozinha enquanto a voz fala. Dá para mudar no estúdio também, com a live no ar.">
+                    {() => (
+                      <Slider
+                        label="Volume da música, em porcentagem"
+                        value={djVolume(persona)}
+                        min={5}
+                        max={100}
+                        step={5}
+                        onChange={(volume) => set("sound", { ...persona.sound, music: persona.sound?.music ?? true, effects: persona.sound?.effects ?? true, volume })}
+                      />
+                    )}
+                  </Field>
                   <DjTracks
                     stageKey={stageKeyOf(channel.stageUrl)}
                     styles={persona.sound?.styles}

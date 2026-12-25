@@ -5,7 +5,7 @@
  * can't: how old is what the host answers, how many people get an answer, how
  * many lines air after their moment, and what an hour costs.
  *
- *   bun apps/server/test/sim/live-sim.ts [--minutes 120] [--seeds 1,2] [--scene calm,medium,full] [--gifts first,balanced] [--mix plain|ladder|roses] [--arcade off,on,mixed] [--controls scripted|quiet|off] [--briefs] [--json]
+ *   bun apps/server/test/sim/live-sim.ts [--minutes 120] [--seeds 1,2] [--scene tiny,calm,medium,full] [--gifts first,balanced] [--mix plain|ladder|roses] [--arcade off,on,mixed] [--controls scripted|quiet|off] [--briefs] [--json]
  *
  * The audience is the same for the same scene and seed whatever the host does,
  * so two versions of the code can be compared: copy this file into a checkout
@@ -34,6 +34,8 @@ import { SpeechPipeline } from "../../src/runtime/voice/pipeline";
 
 /** Events a minute, and how many people are watching. */
 export const SCENES = {
+  /** A small live: a few people, most of them just watching. */
+  tiny: { chat: 1, gift: 0.05, like: 2, follow: 0.05, join: 0.5, viewers: 3 },
   calm: { chat: 4, gift: 0.3, like: 6, follow: 0.3, join: 2, viewers: 8 },
   medium: { chat: 15, gift: 2, like: 20, follow: 1, join: 5, viewers: 40 },
   full: { chat: 40, gift: 8, like: 60, follow: 3, join: 15, viewers: 200 },
@@ -56,6 +58,8 @@ const ASSUMED = {
   keepsThread: 0.35,
   /** How often the scripted host uses a control that's open, and asks for one whatever the brief says. */
   usesControl: 0.25,
+  /** The same, when the brief tells it to start something (ADR-0070). */
+  takesLead: 0.8,
   misusesControl: 0.05,
   model: "mistral-5-nano",
   voice: "voxtral-mini-tts-3-1",
@@ -63,6 +67,8 @@ const ASSUMED = {
 
 /** An answer to a message this old isn't a conversation anymore. */
 const OLD_ANSWER_MS = 20_000;
+/** A silence this long feels like nobody's home. */
+const DEAD_AIR_MS = 10_000;
 const SAFETY = { blocklist: [], strictness: "standard" as const, avoidTopics: [] };
 
 const QUESTIONS = ["qual seu time", "você sonha?", "o que acha de pizza doce", "quantos anos você tem", "conta uma piada"];
@@ -124,6 +130,10 @@ export interface SimResult {
   /** Challenges, raffles and picks told to the room, and how many of those were already over. */
   announced: number;
   announcedLate: number;
+  /** The silences between lines, in seconds, and how many an hour a viewer would notice (over DEAD_AIR_MS). */
+  silence: { p50: number; p90: number; longPerHour: number };
+  /** Minutes without a game, from the end of one (or the opening) to the start of the next. */
+  gameWait: { p50: number; max: number };
   /** Share of the show the host is talking, and what it talks about. */
   talkingPct: number;
   talkPct: Record<string, number>;
@@ -211,7 +221,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     const starts = [...brief.matchAll(/\[start: \d\]/g)].map((match) => match[0]);
     if (starts.length) return controlRandom() < 0.5 ? pick(starts, controlRandom) : "";
     const roll = controlRandom();
-    if (roll >= ASSUMED.usesControl + ASSUMED.misusesControl) return "";
+    const uses = /^Yours now, use one/m.test(brief) ? ASSUMED.takesLead : ASSUMED.usesControl;
+    if (roll >= uses + ASSUMED.misusesControl) return "";
     const name = roll < ASSUMED.misusesControl ? pick(["vote", "game", "challenge", "show", "stay", "next", "later", ...(options.mixed ? ["robot", "back"] : [])], controlRandom) : open.length ? pick(open, controlRandom) : "";
     const seen = /<(?:chat|question) id="(e\d+)"/.exec(request.context.room)?.[1] ?? "e1";
     const tags: Record<string, string> = {
@@ -303,6 +314,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
   const thanked = new Map<LiveEvent, number>();
   const lineAges: number[] = [];
   const airtime: Record<string, number> = {};
+  const silences: number[] = [];
+  let quietSince: number | null = null;
   const announced = new Set<string>();
   let announcedLate = 0;
   let challengeUp = false;
@@ -372,6 +385,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
             if (!challengeUp) announcedLate += 1;
           }
         }
+        if (quietSince !== null) silences.push(t - quietSince);
         options.onLine?.(t - start, cue.meta?.turnKind ?? "", cue.text);
         // Announced on air: the stage must have it already.
         const promise = promised.get(cue.text);
@@ -380,6 +394,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
         if (promise === "robot" && director.robotInSec() === null && !director.arcadeStatus()) brokenPromises += 1;
         if (promise === "game" && games.source() !== "host") brokenPromises += 1;
         await sleep(cue.durationMs + ASSUMED.breathMs, signal);
+        quietSince = t;
       },
       interrupt: () => {},
     },
@@ -423,7 +438,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     chronicler,
     games,
     ranking,
-    deadAirMs: 7_000,
+    deadAirMs: 4_000,
     streamDelayMs: 5_000,
     showSeed: seed,
     random: showRandom,
@@ -448,6 +463,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
   let robotMs = 0;
   let gamesMs = 0;
   let playing = false;
+  const gameWaits: number[] = [];
+  let noGameSince: number | null = start;
   while (t - start < totalMs) {
     t += STEP_MS;
     const due = timers.filter((timer) => timer.at <= t).sort((a, b) => a.at - b.at);
@@ -461,6 +478,10 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     playing = robot;
     if (robot) robotMs += STEP_MS;
     else if (games.isActive()) gamesMs += STEP_MS;
+    if (games.isActive() || robot) {
+      if (noGameSince !== null) gameWaits.push(t - noGameSince);
+      noGameSince = null;
+    } else noGameSince ??= t;
     const on = up.filter((change) => change.until > t);
     for (const { key } of on) shown[key] = (shown[key] ?? 0) + STEP_MS;
     atOnce.push(on.length);
@@ -510,6 +531,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
     lineAge: seconds(lineAges),
     announced: announced.size,
     announcedLate,
+    silence: { ...seconds(silences), longPerHour: perHour(silences.filter((ms) => ms > DEAD_AIR_MS).length) },
+    gameWait: { p50: quantile(gameWaits.map((ms) => ms / 60), 0.5), max: quantile(gameWaits.map((ms) => ms / 60), 1) },
     talkingPct: pct(talked, totalMs),
     talkPct: Object.fromEntries(Object.entries(airtime).sort(([, a], [, b]) => b - a).map(([kind, ms]) => [kind, pct(ms, talked)])),
     /** What the room unlocked (ADR-0058), and the minutes between an event and the next. */
@@ -571,6 +594,8 @@ if (import.meta.main) {
         console.log(`  thanked ${result.thankedPct}% of ${result.gifts} gifts after ${result.thanksAge.p50} s (p90 ${result.thanksAge.p90} s)`);
         console.log(`  lines air ${result.lineAge.p50} s after they were decided (p90 ${result.lineAge.p90} s); ${result.announcedLate} of ${result.announced} announcements were already over`);
         console.log(`  talking ${result.talkingPct}% of the time: ${Object.entries(result.talkPct).map(([kind, share]) => `${kind} ${share}%`).join(", ")}`);
+        console.log(`  silent ${result.silence.p50} s between lines (p90 ${result.silence.p90} s), over ${DEAD_AIR_MS / 1_000} s ${result.silence.longPerHour} times an hour`);
+        console.log(`  without a game for ${result.gameWait.p50} min at a time (longest ${result.gameWait.max} min)`);
         console.log(`  the room unlocked ${result.events.fullPerHour} events and ${result.events.tastesPerHour} tastes an hour, ${result.events.minutesBetween} min after the last (median)`);
         if (arcade !== "off") console.log(`  the robot: ${result.robot.visitsPerHour} visits an hour, ${result.robot.sharePct}% of the show; minigames ${result.robot.gamesPct}%`);
         const { rewards } = result;

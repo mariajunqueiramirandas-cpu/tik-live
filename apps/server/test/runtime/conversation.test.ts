@@ -228,10 +228,25 @@ describe("the director's brief", () => {
       [
         "Stream: local time Friday 14:05 (afternoon), on air 12 min, 1,234 watching, 56,789 likes.",
         'Segment: "Segment A", 3 min left.',
-        "Now: Thank e3 (gift) and e4 (follow) together, biggest gift first, then answer e5 (question), then e8 (chat). Skip a message that doesn't need you (a laugh, an \"ok\", viewers talking to each other).",
+        "Now: Thank e3 (gift) and e4 (follow) together, biggest gift first, then answer e5 (question), then e8 (chat). Skip a message that doesn't need you (a laugh, an \"ok\", viewers talking to each other). Chat is calm, so don't just answer and wait: give the talk somewhere to go, with a jab, a dare, a hot take or a link to someone else here.",
         "Length: 1 to 3 short sentences, under 45 words. Answer right away, no warm-up.",
       ].join("\n"),
     );
+  });
+
+  it("asks an answer to open the next thing only when nobody else is waiting (ADR-0070)", () => {
+    const options = { maxSentences: 3, stillSpeaking: false };
+    expect(buildBrief(plan, { support: [], chat: ["e5 (question)"] }, options)).toContain("Chat is calm");
+    expect(buildBrief({ ...plan, brief: true }, { support: [], chat: ["e5 (question)"] }, options)).not.toContain("Chat is calm");
+    expect(buildBrief(plan, { support: [], chat: ["e5 (chat)", "e6 (chat)", "e7 (chat)"] }, options)).not.toContain("Chat is calm");
+  });
+
+  it("tells the host how quiet it's been, and that it leads", () => {
+    const quiet = (quietSec?: number) => buildBrief({ ...plan, kind: "filler", items: [], ...(quietSec === undefined ? {} : { quietSec }) }, { support: [], chat: [] }, { maxSentences: 3, stillSpeaking: false });
+    expect(quiet()).toContain("Now: Nobody has written yet, so you lead.");
+    expect(quiet(8)).toContain("Now: Nobody is waiting on you, so you lead.");
+    expect(quiet(42)).toContain("Now: Chat has been quiet for 40 seconds, so you lead.");
+    expect(quiet(200)).toContain("Now: Chat has been quiet for 3 minutes, so you lead.");
   });
 
   it("keeps the answer to one question short, so the viewer isn't kept waiting", () => {
