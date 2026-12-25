@@ -508,7 +508,7 @@ export default function Character() {
             </div>
             <Switch
               label="Visual de Natal"
-              hint="Nos dias 24 e 25 de dezembro, o palco ganha pisca-pisca e neve, e o apresentador bota o gorro e entra no clima. Liga e desliga sozinho nessas datas, no fuso horário do apresentador."
+              hint="Mostra o gorro, as luzes e a neve na prévia e na live em 24 e 25 de dezembro. Vale o fuso do apresentador ou, se não estiver definido, o de São Paulo."
               checked={persona.christmas ?? true}
               onChange={(christmas) => set("christmas", christmas)}
             />
@@ -616,7 +616,7 @@ export default function Character() {
       </div>
 
       <aside className={s.preview} aria-label="Prévia">
-        <CharacterPreview name={persona.name || channel.name} look={persona.look} line={line} />
+        <CharacterPreview name={persona.name || channel.name} look={persona.look} timezone={persona.timezone} christmas={persona.christmas} line={line} />
         <div className={s.tryLine}>
           <p className={s.subhead} id="try-heading">
             Testar uma fala

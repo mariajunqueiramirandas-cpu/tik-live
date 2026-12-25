@@ -23,6 +23,7 @@ function introFor(index: number): PreviewLine {
 export default function NewHost() {
   const navigate = useNavigate();
   const create = useCreateChannel();
+  const [timezone] = useState(browserTimeZone);
   const [params] = useSearchParams();
   const [presetIndex, setPresetIndex] = useState(() => Math.max(0, PRESETS.findIndex((item) => item.id === params.get("preset"))));
   const preset = PRESETS[presetIndex] ?? PRESETS[0]!;
@@ -50,7 +51,6 @@ export default function NewHost() {
       tiktokUsername = parsed.data;
     }
     try {
-      const timezone = browserTimeZone();
       const channel = await create.mutateAsync({ name: name.trim(), tiktokUsername, presetId: preset.id, ...(timezone ? { timezone } : {}) });
       toast.success(`Tudo pronto com ${channel.name}`, where === "practice" ? "Aperte Entrar ao vivo para testar no modo de treino." : "Agora configure o OBS e entre ao vivo.");
       void navigate(where === "practice" ? `/app/hosts/${channel.id}` : `/app/hosts/${channel.id}/setup`, { viewTransition: true });
@@ -163,7 +163,7 @@ export default function NewHost() {
         </form>
 
         <aside className={s.preview} aria-label="Prévia">
-          <CharacterPreview name={name || preset.persona.name} look={preset.persona.look} line={line} />
+          <CharacterPreview name={name || preset.persona.name} look={preset.persona.look} timezone={timezone} christmas={preset.persona.christmas} line={line} />
           <Button size="sm" icon={<RotateCcw aria-hidden />} variant="ghost" onClick={() => setLine(introFor(presetIndex))}>
             Repetir apresentação
           </Button>
