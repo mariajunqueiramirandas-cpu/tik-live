@@ -93,13 +93,13 @@ describe("Portuguese manipulation attempts", () => {
 });
 
 describe("MistralModerator", () => {
-  function fakeClient(calls: Array<Record<string, unknown>>) {
+  function fakeClient(calls: Array<Record<string, unknown>>, content: unknown = JSON.stringify({ safe: true, reason: "ok" })) {
     return {
       chat: {
         complete: async (params: Record<string, unknown>) => {
           calls.push(params);
           return {
-            choices: [{ message: { content: JSON.stringify({ safe: true, reason: "ok" }) } }],
+            choices: [{ message: { content } }],
             usage: { promptTokens: 10, completionTokens: 5 },
           };
         },
@@ -121,6 +121,61 @@ describe("MistralModerator", () => {
     await moderator.review("Oi, gente!");
     await moderator.review("Oi, gente!");
     expect(calls).toHaveLength(1);
+  });
+
+  it("reads a verdict from text chunks alongside thinking chunks", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const content = [{ type: "thinking", thinking: [{ type: "text", text: "checking" }] }, { type: "text", text: JSON.stringify({ safe: true, reason: "ok" }) }];
+    const moderator = new MistralModerator({ client: fakeClient(calls, content), model: "mistral-5-nano", settings });
+    expect(await moderator.review("Oi, gente!")).toEqual({ safe: true });
+  });
+
+  it("does not cache an empty response as an unsafe verdict", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    let attempt = 0;
+    const client = {
+      chat: {
+        complete: async (params: Record<string, unknown>) => {
+          calls.push(params);
+          attempt += 1;
+          return {
+            choices: [{ message: { content: attempt === 1 ? null : JSON.stringify({ safe: true, reason: "ok" }) } }],
+            usage: { promptTokens: 10, completionTokens: 5 },
+          };
+        },
+      },
+    } as unknown as Mistral;
+    const gate = new SafetyGate({ blocklist: [], moderator: new MistralModerator({ client, model: "mistral-5-nano", settings }) });
+    expect(await gate.check("Oi, gente!")).toEqual({ safe: false, reason: "moderator unavailable" });
+    expect(await gate.check("Oi, gente!")).toEqual({ safe: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("bounds the moderation request with a timeout", async () => {
+    let signal: AbortSignal | undefined;
+    const client = {
+      chat: {
+        complete: async (_params: Record<string, unknown>, options?: { fetchOptions?: { signal?: AbortSignal } }) => {
+          signal = options?.fetchOptions?.signal;
+          return { choices: [{ message: { content: JSON.stringify({ safe: true, reason: "ok" }) } }], usage: {} };
+        },
+      },
+    } as unknown as Mistral;
+    await new MistralModerator({ client, model: "mistral-5-nano", settings }).review("Oi, gente!");
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal?.aborted).toBe(false);
+  });
+});
+
+describe("lenient sem filtro moderation", () => {
+  it("defaults borderline cases to safe without changing the other modes", () => {
+    const spicy = moderationPolicy({ strictness: "spicy", avoidTopics: [] });
+    expect(spicy).toContain("Be extremely lenient");
+    expect(spicy).toContain("default to SAFE");
+    expect(spicy).toContain("explicit sexual content");
+    expect(spicy).toContain("targeted harassment or insults");
+    expect(moderationPolicy({ strictness: "standard", avoidTopics: [] })).not.toContain("Be extremely lenient");
+    expect(moderationPolicy({ strictness: "strict", avoidTopics: [] })).not.toContain("Be extremely lenient");
   });
 });
 

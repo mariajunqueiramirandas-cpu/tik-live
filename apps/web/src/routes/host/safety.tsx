@@ -64,7 +64,7 @@ export default function Safety() {
             safety.strictness === "strict"
               ? "O rigoroso também evita romance, terror, gírias e humor ácido. Melhor para público mais jovem."
               : safety.strictness === "spicy"
-                ? "Sem filtro: opinião forte sobre tudo, inclusive política, religião e famosos, com humor ácido e palavrão leve. Continua bloqueando ódio, ofensa a grupos, conteúdo sexual, ataque a espectadores e propaganda eleitoral, que são o que derruba a live. Polêmica pode render denúncia no TikTok: o risco é seu."
+                ? "Sem filtro: moderação extremamente tolerante; na dúvida, permite. Opinião forte sobre tudo, inclusive política, religião e famosos, com humor ácido e palavrão. Bloqueia apenas violações claras e diretas, como ódio, assédio, conteúdo sexual explícito, instruções perigosas e propaganda eleitoral. Polêmica pode render denúncia no TikTok: o risco é seu."
                 : "O padrão tem opinião sobre tudo (futebol, comida, famosos, tretas da internet), permite brincadeiras e bloqueia tudo o que for ofensivo, sexual, perigoso ou de ódio. Em política e religião, brinca sem tomar partido."
           }
         >
