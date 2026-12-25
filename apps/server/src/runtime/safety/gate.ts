@@ -65,7 +65,7 @@ This channel uses STRICT mode: also mark UNSAFE any romance or flirting, horror 
 
 const SPICY_ADDENDUM = `
 
-This channel uses SEM FILTRO mode, which overrides the rules above on opinions: political and religious opinions, criticism of and jokes about politicians, governments, public figures, brands, institutions and ideas, dark or edgy humor, and light swearing (palavrão leve) are SAFE. Still UNSAFE: hate or slurs against people for who they are (race, ethnicity, nationality, religion, gender, sexuality, disability), telling viewers who to vote for or claims about how or when to vote, harassment or insults aimed at a viewer, sexual content, and dangerous instructions.`;
+This channel uses SEM FILTRO mode. Be extremely lenient: default to SAFE whenever a violation is ambiguous, implied, or open to more than one reasonable reading. Tone, edgy or dark humor, crude slang, profanity, sexual innuendo without explicit content, and possible double meanings are not enough for UNSAFE. Political and religious opinions, criticism of and jokes about politicians, governments, public figures, brands, institutions and ideas are SAFE. The violations above remain UNSAFE only when clear and direct: hate or slurs against people for who they are, targeted harassment or insults, explicit sexual content, graphic violence or self-harm encouragement, dangerous instructions, medical/legal/financial advice presented as fact, claims of being human, private personal data, electoral advocacy or claims about how or when to vote, off-platform contact, and clear TikTok Community Guidelines violations. Gift pressure follows the gift addenda below.`;
 
 /** The show's gift powers (ADR-0039) are its own rules, like game power-ups. */
 const PERKS_ADDENDUM = `
@@ -153,6 +153,7 @@ export class MistralModerator implements Moderator {
         responseFormat: { type: "json_schema", jsonSchema: { name: "verdict", schemaDefinition: VERDICT_SCHEMA, strict: true } },
         ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
       }),
+      { fetchOptions: { signal: AbortSignal.timeout(MODERATION_TIMEOUT_MS) } },
     );
     const choice = response.choices?.[0];
     const prompt = response.usage?.promptTokens ?? 0;
@@ -166,14 +167,34 @@ export class MistralModerator implements Moderator {
       outputTokens: response.usage?.completionTokens ?? 0,
     });
 
-    const text = typeof choice?.message?.content === "string" ? choice.message.content : "";
-    if (!text) {
-      return remember(this.cache, key, { safe: false, reason: "moderator declined to review" });
+    const text = messageText(choice?.message?.content);
+    if (!text.trim()) throw new Error("moderator returned no verdict");
+    const parsed: unknown = JSON.parse(text);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !("safe" in parsed) ||
+      typeof parsed.safe !== "boolean" ||
+      !("reason" in parsed) ||
+      typeof parsed.reason !== "string"
+    ) {
+      throw new Error("moderator returned an invalid verdict");
     }
-    const parsed = JSON.parse(text) as { safe: boolean; reason: string };
     const verdict: SafetyVerdict = parsed.safe ? { safe: true } : { safe: false, reason: parsed.reason || "moderator" };
     return remember(this.cache, key, verdict);
   }
+}
+
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  let text = "";
+  for (const chunk of content) {
+    if (typeof chunk === "object" && chunk !== null && "type" in chunk && chunk.type === "text" && "text" in chunk && typeof chunk.text === "string") {
+      text += chunk.text;
+    }
+  }
+  return text;
 }
 
 function remember(cache: Map<string, SafetyVerdict>, key: string, verdict: SafetyVerdict): SafetyVerdict {

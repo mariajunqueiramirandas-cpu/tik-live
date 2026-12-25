@@ -55,6 +55,8 @@ const CHALLENGE_REPLAY_MS = 6_000;
 const QUIET_MS = 30_000;
 /** Silent this long, an on-air stage is disconnected; if the page wakes up it reconnects and gets the show as it is now. */
 const SILENT_CLOSE_MS = 60_000;
+const MIN_RECONNECT_MS = 1_000;
+export const CLOSE_TOO_FAST = 4008;
 
 type VoteView = NonNullable<Extract<StageServerPayload, { t: "vote" }>["vote"]>;
 
@@ -119,6 +121,7 @@ interface Playback {
  */
 export class StageHub implements SpeechOutput, StageNotifier {
   private readonly peers = new Map<string, StagePeer>();
+  private readonly lastDetachAt = new Map<StageRole, number>();
   private readonly playing = new Map<string, Playback>();
   private lastSegment: Segment | undefined;
   private lastGame: GameScene | null = null;
@@ -163,6 +166,12 @@ export class StageHub implements SpeechOutput, StageNotifier {
   }
 
   attach(peer: Peer, role: StageRole): void {
+    const lastDetach = this.lastDetachAt.get(role);
+    if (lastDetach !== undefined && this.now() - lastDetach < MIN_RECONNECT_MS) {
+      this.options.log?.warn(`${role} stage ${peer.id} reconnected too fast; refusing`);
+      peer.close(CLOSE_TOO_FAST, "reconnecting too fast");
+      return;
+    }
     this.peers.set(peer.id, { peer, role, heardAt: this.now(), lagging: false, dj: null });
     this.sendTo(peer, {
       t: "hello",
@@ -210,16 +219,17 @@ export class StageHub implements SpeechOutput, StageNotifier {
       // Past its end the next track is on its way; nothing to join.
       if (offsetMs < this.lastDj.track.seconds * 1000) this.sendTo(peer, this.djMessage(this.lastDj.track, offsetMs, this.lastDj.next));
     }
-    this.options.log?.debug(`${role} stage connected`);
+    this.options.log?.debug(`${role} stage ${peer.id} connected`);
   }
 
   detach(peerId: string): void {
     const entry = this.peers.get(peerId);
     if (!entry) return;
     this.peers.delete(peerId);
+    this.lastDetachAt.set(entry.role, this.now());
     // A stage that left can't finish its lines; don't wait for it.
     for (const playback of [...this.playing.values()]) this.settle(playback, peerId);
-    this.options.log?.debug(`${entry.role} stage disconnected`);
+    this.options.log?.debug(`${entry.role} stage ${peerId} disconnected`);
   }
 
   handleMessage(peerId: string, raw: unknown): void {

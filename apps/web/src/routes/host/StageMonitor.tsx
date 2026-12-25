@@ -1,7 +1,7 @@
-import type { StageConnection, StageEngine } from "@tik-live/engine";
+import { connectStage, stageSocketUrl, type StageConnection, type StageEngine } from "@tik-live/engine";
 import { Volume2, VolumeX } from "lucide-react";
 import { useRef, useState } from "react";
-import { EngineCanvas, loadEngine } from "../../components/EngineCanvas";
+import { EngineCanvas } from "../../components/EngineCanvas";
 import { Button } from "../../ui/Button";
 import { stageKeyOf } from "./context";
 import s from "./studio.module.css";
@@ -34,15 +34,13 @@ export function StageMonitor({ stageUrl, name }: { stageUrl: string; name: strin
         label={`Prévia ao vivo do palco de ${name}`}
         onReady={(created) => {
           engine.current = created;
-          let connection: StageConnection | null = null;
-          let disposed = false;
-          void loadEngine().then(({ connectStage, stageSocketUrl }) => {
-            if (disposed) return;
-            connection = connectStage({ engine: created, url: stageSocketUrl(location, stageKeyOf(stageUrl), "preview"), role: "preview" });
+          const connection: StageConnection = connectStage({
+            engine: created,
+            url: stageSocketUrl(location, stageKeyOf(stageUrl), "preview"),
+            role: "preview",
           });
           return () => {
-            disposed = true;
-            connection?.close();
+            connection.close();
             engine.current = null;
             setListening(false);
           };
