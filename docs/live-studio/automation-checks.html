@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TikTok LIVE Studio 1.43.0 — Automated Livestream Checks</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f7f8;
+    --surface: #ffffff;
+    --surface-2: #eef3f4;
+    --text: #182024;
+    --muted: #5e6b70;
+    --border: #d9e2e5;
+    --accent: #0b7168;
+    --accent-soft: #e4f4f1;
+    --blue: #245a8d;
+    --blue-soft: #e8f1fa;
+    --amber: #8a5700;
+    --amber-soft: #fff3d6;
+    --red: #9c3131;
+    --red-soft: #fbeaea;
+    --code: #233238;
+    --shadow: 0 10px 30px rgba(20, 40, 45, .07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111719;
+      --surface: #182124;
+      --surface-2: #202c30;
+      --text: #e8eff1;
+      --muted: #a6b4b9;
+      --border: #314146;
+      --accent: #66d4c7;
+      --accent-soft: #173b38;
+      --blue: #8ab9e6;
+      --blue-soft: #1c3043;
+      --amber: #f0bf66;
+      --amber-soft: #3a2c13;
+      --red: #f0a0a0;
+      --red-soft: #3b1e1e;
+      --code: #dce8eb;
+      --shadow: 0 12px 32px rgba(0, 0, 0, .28);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.58 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  .wrap { width: min(1120px, calc(100% - 36px)); margin: 0 auto; }
+  header.hero {
+    padding: 54px 0 30px;
+    background:
+      radial-gradient(circle at 84% 10%, color-mix(in srgb, var(--accent) 12%, transparent) 0, transparent 34%),
+      linear-gradient(180deg, color-mix(in srgb, var(--surface) 88%, transparent), transparent);
+    border-bottom: 1px solid var(--border);
+  }
+  .eyebrow { margin: 0 0 12px; color: var(--accent); font-size: 12px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+  h1 { margin: 0; max-width: 880px; font-size: clamp(32px, 5vw, 58px); line-height: 1.04; letter-spacing: -.035em; }
+  .dek { max-width: 850px; margin: 18px 0 0; color: var(--muted); font-size: 19px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 7px 10px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface); color: var(--muted); font-size: 12.5px; font-weight: 650;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  nav.toc { padding: 18px 0; border-bottom: 1px solid var(--border); background: var(--surface); position: sticky; top: 0; z-index: 2; }
+  nav.toc .wrap { display: flex; gap: 6px; overflow-x: auto; }
+  nav.toc a { flex: 0 0 auto; padding: 6px 9px; border-radius: 7px; color: var(--muted); text-decoration: none; font-size: 12.5px; font-weight: 650; }
+  nav.toc a:hover { background: var(--surface-2); color: var(--text); }
+  main { padding: 34px 0 70px; }
+  section { margin: 0 0 46px; scroll-margin-top: 76px; }
+  h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 16px; font-size: 27px; line-height: 1.2; letter-spacing: -.02em; }
+  h2 .num { color: var(--accent); font: 700 13px/1 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  h3 { margin: 24px 0 9px; font-size: 18px; line-height: 1.3; }
+  p { margin: 9px 0; }
+  ul, ol { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .lead { max-width: 900px; color: var(--muted); font-size: 17px; }
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 22px 0 0; }
+  .card { padding: 18px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); }
+  .card .k { display: block; color: var(--muted); font-size: 11.5px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+  .card .v { display: block; margin-top: 8px; font-weight: 750; line-height: 1.3; }
+  .card p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+  .callout { margin: 20px 0; padding: 15px 17px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 9px; background: var(--accent-soft); }
+  .callout strong { color: var(--text); }
+  .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.blue { border-left-color: var(--blue); background: var(--blue-soft); }
+  .badge { display: inline-block; margin: 0 2px 2px 0; padding: 2px 7px; border-radius: 5px; font: 700 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; vertical-align: 1px; }
+  .confirmed { color: var(--accent); background: var(--accent-soft); }
+  .configured { color: var(--amber); background: var(--amber-soft); }
+  .server { color: var(--blue); background: var(--blue-soft); }
+  .unknown { color: var(--muted); background: var(--surface-2); }
+  .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 18px 0; }
+  .flow div { position: relative; padding: 15px 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 13px; line-height: 1.42; }
+  .flow div:not(:last-child)::after { content: "→"; position: absolute; right: -8px; top: 50%; transform: translateY(-50%); color: var(--accent); font-weight: 800; }
+  .flow b { display: block; margin-bottom: 4px; font-size: 14px; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 11px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { background: var(--surface-2); color: var(--muted); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+  tr:last-child td { border-bottom: 0; }
+  td code, p code, li code, .callout code { padding: 1px 4px; border-radius: 4px; background: var(--surface-2); color: var(--code); font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+  pre { margin: 12px 0; padding: 14px 15px; overflow-x: auto; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); color: var(--code); font: 12.5px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .ref { color: var(--muted); font-size: 12.5px; }
+  .small { color: var(--muted); font-size: 13px; }
+  .divider { height: 1px; margin: 28px 0; background: var(--border); border: 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .clean-list { margin: 8px 0; padding: 0; list-style: none; }
+  .clean-list li { position: relative; margin: 10px 0; padding-left: 20px; }
+  .clean-list li::before { content: ""; position: absolute; left: 0; top: .62em; width: 7px; height: 7px; border-radius: 2px; background: var(--accent); }
+  .hash { font-size: 11px; overflow-wrap: anywhere; color: var(--muted); }
+  .status { white-space: nowrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 18px; }
+  footer { padding: 24px 0 36px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; }
+  @media (max-width: 800px) {
+    .cards, .flow, .two { grid-template-columns: 1fr; }
+    .flow div:not(:last-child)::after { content: "↓"; right: auto; left: 50%; top: auto; bottom: -12px; transform: translateX(-50%); }
+    header.hero { padding-top: 38px; }
+  }
+  @media print {
+    nav.toc { position: static; }
+    body { background: #fff; color: #111; font-size: 12px; }
+    header.hero { background: none; padding-top: 0; }
+    .card, .table-wrap, .callout, pre { box-shadow: none; break-inside: avoid; }
+    section { break-inside: avoid-page; }
+    a { color: #111; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Static package analysis</p>
+    <h1>Automated and pre-recorded livestream checks</h1>
+    <p class="dek">TikTok LIVE Studio 1.43.0 on Windows x64, mapped from the shipped Electron bundles and native artifacts. The client does not ship one generic “automation detector”; it combines a local pre-record heuristic with server-controlled source permissions and server-pushed enforcement.</p>
+    <div class="meta">
+      <span class="chip"><span class="dot"></span>Version 1.43.0 · branch studio/release/1.43</span>
+      <span class="chip">Installed at C:\Program Files\TikTok LIVE Studio</span>
+      <span class="chip">Prepared for Lantern integration review</span>
+      <span class="chip">24 December 2026</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Report contents">
+  <div class="wrap">
+    <a href="#verdict">Verdict</a>
+    <a href="#prerecord">Local pre-record check</a>
+    <a href="#virtual-camera">Virtual camera &amp; source policy</a>
+    <a href="#enforcement">Server enforcement</a>
+    <a href="#lantern">Lantern implications</a>
+    <a href="#evidence">Evidence &amp; limits</a>
+  </div>
+</nav>
+
+<main class="wrap">
+  <section id="verdict">
+    <h2><span class="num">01</span>What the client actually checks</h2>
+    <p class="lead">The closest client-side implementation to an “automated livestream” check is internally named <code>prerecord</code> / <code>piracy</code>. It collects source, audio, process and raw-input signals. In the inspected shipped paths, its aggregate result is sent as telemetry; the client blocks or terminates a live only when server-supplied room and message fields say so.</p>
+
+    <div class="cards">
+      <div class="card">
+        <span class="k">Local heuristic</span>
+        <span class="v">Four signals, 3-of-4 aggregate</span>
+        <p>Source blacklist, microphone anomaly, no keyboard/mouse/gamepad displacement, and task-manager/process block. Telemetry only in the direct call paths found.</p>
+      </div>
+      <div class="card">
+        <span class="k">Source policy</span>
+        <span class="v">Virtual-camera and per-source gates</span>
+        <p>A device classifier plus server threshold and deny-list data can disable a camera or capture source.</p>
+      </div>
+      <div class="card">
+        <span class="k">Enforcement</span>
+        <span class="v">Server fields and IM pushes</span>
+        <p><code>ban_status</code>, <code>perception_messages</code>, <code>IMMsg.Perception</code>, and access-recall messages drive blocks, banners and end-live behavior.</p>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>Key boundary:</strong> the client has a local compliance checkup, but the pre-recorded wire field <code>RoomPrivateInfo.pre_recorded</code> is parsed and not read by any executable code in the inspected package. The client learns about pre-recording enforcement through server room data and messages, not from that field.
+    </div>
+
+    <div class="flow" aria-label="Control flow">
+      <div><b>Observe</b>Sources, audio devices, process list, raw input, room state.</div>
+      <div><b>Classify</b>Local heuristic and camera/source policy produce flags.</div>
+      <div><b>Report</b>Telemetry events and current source state.</div>
+      <div><b>Enforce</b>Server create-info and IM messages disable, warn, suspend, or end the live.</div>
+    </div>
+
+    <div class="table-wrap" style="margin-top:18px">
+      <table>
+        <thead><tr><th>Question</th><th>Finding</th><th>Evidence class</th></tr></thead>
+        <tbody>
+          <tr><td>Is there one “automation detector”?</td><td>No. The package exposes a pre-record/“piracy” heuristic plus separate source-permission and server-enforcement paths.</td><td><span class="badge confirmed">confirmed</span></td></tr>
+          <tr><td>Does the local aggregate block the stream?</td><td>No local gate, abort or state mutation was found. <code>livesdk_prerecord_check_live_take</code> and the model-prediction event are telemetry.</td><td><span class="badge confirmed">confirmed in inspected paths</span></td></tr>
+          <tr><td>Does the client enforce server bans?</td><td>Yes. A server <code>ban_status.is_ban</code> or <code>perception_messages[].access_type === 3</code> blocks go-live and drives suspension UI.</td><td><span class="badge confirmed">confirmed</span></td></tr>
+          <tr><td>Are warning codes 103/128/401/404 mapped locally?</td><td>The strings exist in locale files. No executable consumer or numeric-code mapping was found in the inspected package.</td><td><span class="badge unknown">unresolved</span></td></tr>
+          <tr><td>Are the thresholds hard-coded?</td><td>Some defaults ship in the bundle, but source-capture lists, process lists and sensitive-camera names are server-driven dynamic settings. Real values are not established statically.</td><td><span class="badge server">server-controlled</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="prerecord">
+    <h2><span class="num">02</span>Local pre-record / “piracy” checkup</h2>
+    <p>The local feature is presented to the user as <strong>“Local compliance checkup”</strong>. Its description says TikTok always performs server-side checks even when the local setting is turned off. That is the clearest client-side disclosure of the split between this local check and server enforcement.</p>
+
+    <h3>Execution paths</h3>
+    <div class="two">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th colspan="2">One-shot live-start report</th></tr></thead>
+          <tbody>
+            <tr><td>Trigger</td><td>One React effect subscribes to room state and calls <code>rj(a.current)</code> once when the room is online and the first room-state payload is not an end-live report.</td></tr>
+            <tr><td>Inputs</td><td>Server room-state <code>source_list</code>, local audio inputs, and the <code>canCollectPiracyData</code> setting.</td></tr>
+            <tr><td>Important limitation</td><td><code>rj</code> calls <code>rE</code> with <code>microMuteList: []</code> and omits <code>noKeyboardMouseSignal</code>. Therefore <code>keyboardMouse</code> is always <code>"pass"</code>, and the <code>no_volume</code> microphone result cannot occur on this path.</td></tr>
+            <tr><td>Output</td><td><code>collectEvent("livesdk_prerecord_check_live_take", {…})</code> with <code>prerecord_status</code>, the four signal strings, <code>room_id</code>, and <code>anchor_id</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th colspan="2">Periodic feature collector</th></tr></thead>
+          <tbody>
+            <tr><td>Configured cadence</td><td>A <code>Piracy</code> feature with a <code>PollingTrigger</code> interval of 60 seconds.</td></tr>
+            <tr><td>Additional inputs</td><td><code>getSystemProcessList</code> (Stream Deck / process block), raw input counts, audio-device detail, VAD, and game moments.</td></tr>
+            <tr><td>Model scorer</td><td>After enough records and a non-empty model key, calls <code>startXgboostPrediction(..., "piracy_prediction")</code> for head and tail windows and emits <code>livesdk_piracy_model_prediction</code>.</td></tr>
+            <tr><td>Static reachability</td><td>The feature-store writer for <code>piracyFeatures</code> was not found; do not treat the periodic/model path as runtime-proven from this package alone.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <h3>Decision signals</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Signal</th><th>Static test</th><th>Code value</th><th>One-shot behavior</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>Source blacklist</strong></td>
+            <td>A source of one of seven capture types has a visible source entry with <code>proportion ≥ 0.5</code>; its <code>detail_info</code> contains a string from <code>piracy_source_capture_list</code>.</td>
+            <td><code>blacklist</code> / <code>pass</code></td>
+            <td>Can fire; list is server-driven and empty in shipped defaults.</td>
+          </tr>
+          <tr>
+            <td><strong>Microphone anomaly</strong></td>
+            <td>If a phone-projection source is visible, pass. Otherwise, all enabled audio inputs virtual → <code>no_physical_microphone</code>; otherwise a non-empty all-muted list → <code>no_volume</code>.</td>
+            <td><code>no_physical_microphone</code> / <code>no_volume</code> / <code>pass</code></td>
+            <td><code>no_physical_microphone</code> can fire; muted list is empty, so <code>no_volume</code> cannot.</td>
+          </tr>
+          <tr>
+            <td><strong>Task-manager block</strong></td>
+            <td>Reads <code>featureCenter.features.get().piracyTaskManagerBlock.taskManagerBlock</code>. The periodic path also scans <code>getSystemProcessList</code> for configured process names.</td>
+            <td><code>blacklist</code> / <code>pass</code></td>
+            <td>Reads the server/feature flag; process-list scanning is not observed on this path.</td>
+          </tr>
+          <tr>
+            <td><strong>No input displacement</strong></td>
+            <td>Raw input must report <code>isSuccess</code>, no Stream Deck, no phone projection, and mouse = keyboard = gamepad = 0.</td>
+            <td><code>no_input_displacement</code> / <code>pass</code></td>
+            <td>Always <code>pass</code>: the signal argument is omitted by <code>rj</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Aggregate</strong></td>
+            <td><code>[source, microphone, no-input, task-block].filter(Boolean).length ≥ 3</code> → <code>yes</code>.</td>
+            <td><code>yes</code> / <code>no</code></td>
+            <td>Telemetry only; no branch consumes the value.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Visibility and source-type gates</h3>
+    <p><code>rC</code> is the “really displaying” predicate for the one-shot path. A source is rejected when any of these is true: <code>exception &gt; 0</code>; opacity is below <code>100 × opacity_threshold</code> (default 50); proportion is below <code>proportion_threshold</code> (default 0.1); or the <code>display</code> field is falsy. The source-blacklist test adds a stricter proportion floor of <code>0.5</code> and requires a matching dynamic substring.</p>
+    <p>The seven eligible capture types come from module <code>684102</code>: camera, game, monitor, window, browser, media, and collecting card. Four phone-projection types are used only to suppress the microphone anomaly branch.</p>
+
+    <div class="callout blue">
+      <strong>Why the local result matters to product work:</strong> the one-shot path does not include raw input, so “no keyboard/mouse activity” is not a confirmed local signal at go-live. The periodic collector is the path that contains the process scan and raw-input code; its runtime activation depends on the feature framework and server settings, which are not proven by static inspection.
+    </div>
+  </section>
+
+  <section id="virtual-camera">
+    <h2><span class="num">03</span>Virtual-camera and source permissions</h2>
+    <p>Virtual-camera handling is a separate policy path. It has a local device classifier, but the restrictions are controlled by server configuration: a threshold response, an allow/deny list, and an <code>advancedFeatureBan</code> map.</p>
+
+    <h3>How a camera is classified</h3>
+    <pre><code>isVirtualCamera(deviceId, deviceName):
+  if missing either value: return false
+  if deviceId starts with "ByteCast VirtualCamera": return false
+  base = (deviceId == deviceName) || !isPhysicalBusId(deviceId)
+  if server sensitive_restricted_config exists:
+      return !physical_camera_list.includes(deviceName)
+             &amp;&amp; (virtual_camera_ist.includes(deviceName) || base)
+  return base
+
+isPhysicalBusId(id):
+  macOS: true                         // U0 == "darwin" === process.platform
+  Windows: /usb#/i or /pci#/i or /rdcamera_bus#/i</code></pre>
+    <p class="ref">Normalized from <code>static/js/async/48038.b41326d3.js</code> line 3 around character 1,608,370, with the helper at line 2 around character 644,118. The spelling <code>virtual_camera_ist</code> is verbatim in the bundle.</p>
+
+    <ul class="clean-list">
+      <li><strong>Own device exemption:</strong> <code>ByteCast VirtualCamera</code> is excluded from this classifier. The enumerator separately adds a transport-type predicate: on macOS, <code>deviceTransportType === "Virtual"</code>.</li>
+      <li><strong>Windows logic:</strong> a device whose ID lacks a physical bus marker is treated as virtual; an ID equal to its friendly name is also treated as virtual.</li>
+      <li><strong>Server allowlist wins:</strong> a name in <code>physical_camera_list</code> is treated as physical regardless of the local heuristic. A name in <code>virtual_camera_ist</code> is treated as virtual.</li>
+    </ul>
+
+    <h3>When classification becomes a restriction</h3>
+    <p>A camera becomes sensitive when it is classified virtual and at least one of these is true: the threshold response has <code>enable</code>, <code>advanced_feature_ban["virtual_camera"]</code> is set, or <code>source_deny_virtual_camera</code> is blacklisted. The source then receives <code>bizState = false</code> with reason <code>sensitive_restriction</code>; the picker marks the device disabled and shows the restriction tooltip. Display capture and dual layout have separate threshold/ban paths.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Control</th><th>Request / payload</th><th>Client use</th></tr></thead>
+        <tbody>
+          <tr><td>Sensitive-feature threshold</td><td><code>GET /webcast/anchor_tool/threshold/check</code></td><td>Maps <code>allowed</code>, <code>advanced_feature_ban</code>, <code>dual_canvas_used</code>, and <code>days_to_reach</code> into <code>{enable, dualEnable, restNum, advancedFeatureBan}</code>. A non-zero <code>status_code</code> fails open for this restriction.</td></tr>
+          <tr><td>Source allow/deny list</td><td><code>POST /webcast/game/basic/list_check/</code> with <code>item_name</code> containing <code>source_access_whitelist</code> and <code>source_deny_&lt;type&gt;</code></td><td>Response <code>data.in_list</code> is read into <code>{isUserInWhitelist, blacklistedSources}</code>. Types include virtual camera, monitor, game, window, analog, iOS, Android, media, and phone camera.</td></tr>
+          <tr><td>Feature ban map</td><td><code>advancedFeatureBan</code> from the threshold payload</td><td>Maps source types to <code>media_file_streaming</code>, <code>capture_card_streaming</code>, <code>window_casting</code>, <code>desktop_screen_casting</code>, <code>virtual_camera</code>, and related keys. <code>dual_canvas</code> is read directly.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout warn">
+      <strong>Local classifier, server decision:</strong> the client can compute “virtual” from device properties, but whether that becomes a restriction is governed by server data. The shipped dynamic-settings defaults do not establish the production lists or thresholds.
+    </div>
+  </section>
+
+  <section id="enforcement">
+    <h2><span class="num">04</span>Server-pushed enforcement</h2>
+    <p>The client’s authoritative enforcement inputs are server values and messages. The most important client predicate is shared by the room service and the go-live screen: a room is considered banned when <code>ban_status.is_ban</code> is true, or any <code>perception_messages</code> entry has <code>access_type === 3</code>.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Surface</th><th>Observed behavior</th><th>Client role</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST /webcast/room/create/</code> → <code>createInfo</code></td><td>The room service stores <code>ban_status</code> and <code>perception_messages</code>. The go-live gate calls <code>afterRoomSuspended()</code> and returns false when the predicate is true.</td><td>Local blocking decision driven by server data.</td></tr>
+          <tr><td><code>IMMsg.Perception</code></td><td>Dispatches by server-provided <code>punishType</code> / <code>punishTypeId</code> / dialog scene. Observed branches include <code>box_ban</code>, <code>green_screen_ban</code>, <code>cohost_ban</code>, <code>multiguest_ban</code>, viewer-limit penalties, and fixed “live ban” toasts.</td><td>Handlers, local flags, popups, and state writes.</td></tr>
+          <tr><td><code>IMMsg.AccessRecall</code></td><td>Envelope/gift recall popups and <code>updateEnvelopAuth(status: 3)</code>; overlay windows show fixed ban toasts.</td><td>UI renderer plus local auth-state update.</td></tr>
+          <tr><td><code>IMMsgAccessControl</code></td><td>Only <code>payload.captcha</code> is consumed.</td><td>Captcha modal; not a ban channel.</td></tr>
+          <tr><td>Room control message action 4</td><td>Maps to <code>liveBreakByAdmin</code>, <code>afterRoomSuspended(STOP_FORBIDDEN)</code>, and <code>endLive()</code>.</td><td>Client ends the live after server instruction.</td></tr>
+          <tr><td><code>/webcast/room/finish_abnormal/</code></td><td>A client-initiated end-live RPC, not a detection endpoint.</td><td>Called when the client already decided to end the room.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Pre-recorded fields and warning strings</h3>
+    <p><code>RoomPrivateInfo.pre_recorded</code> is defined as <code>PreRecordedType</code> with values <code>NotPreRecorded</code>, <code>PreRecordedAndExempted</code>, and <code>PreRecordedAndNotExempted</code>. The client serializes and deserializes the field, but no executable consumer was found in <code>static</code>, <code>electron</code>, or <code>plugins</code>. It is not the trigger for the local suspension banner.</p>
+    <p>Locale files contain the warning strings <code>live_warn_toast_103</code>, <code>_128</code>, <code>_401</code>, and <code>_404</code>, including “pre-recorded or duplicated” and “static visuals.” No executable reference or numeric-code mapping exists in the inspected package. The client can render a server-sent title through its translation function, but the production mapping remains server-side/unknown.</p>
+  </section>
+
+  <section id="lantern">
+    <h2><span class="num">05</span>What this means for Lantern</h2>
+    <p>Lantern is described as a fully autonomous AI host for TikTok LIVE, with an OBS/Live Studio browser-source path and a Pro cloud path using headless Chromium + ffmpeg → RTMP. The relevant integration surface is not a single “automation flag”; it is the set of observations and server permissions above.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Lantern surface</th><th>Relevant shipped check</th><th>What is confirmed</th></tr></thead>
+        <tbody>
+          <tr><td>No human at the keyboard</td><td>Raw-input counts and the no-input signal</td><td>The one-shot prerecord report omits raw input entirely. The periodic collector contains the raw-input bridge and a 60-second polling configuration, but its activation and model store are not runtime-proven from the package.</td></tr>
+          <tr><td>AI voice / virtual audio</td><td><code>no_physical_microphone</code> if every enabled audio input is virtual</td><td>Confirmed local test on the one-shot path; phone projection suppresses it.</td></tr>
+          <tr><td>OBS browser source or Live Studio source</td><td>Source blacklist, visible-display thresholds, source deny list, <code>advancedFeatureBan</code></td><td>The client can classify/disable specific local sources; the production lists and thresholds are server data.</td></tr>
+          <tr><td>Virtual camera path</td><td><code>isVirtualCamera</code> + threshold/deny policy</td><td>Classifier logic is confirmed; the restriction state depends on server responses.</td></tr>
+          <tr><td>Local Bridge Agent</td><td>No anti-automation decision found in the inspected Electron main path</td><td>The bridge can start/stop the live, but enforcement signals remain server-side. The client’s “automation” literals in main are test-harness labels, not a stream classifier.</td></tr>
+          <tr><td>Warnings and suspension</td><td><code>ban_status</code>, <code>perception_messages</code>, <code>IMMsg.Perception</code></td><td>Client behavior after a server decision is confirmed. The conditions that produce that decision are not in the package.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout">
+      <strong>Integration conclusion:</strong> treat this as a control map, not a detector contract. The shipped client can tell you which local observations are collected and which server flags it reacts to; it cannot establish the production classifier, thresholds, account eligibility, or enforcement policy. For Lantern, the safe engineering boundary is to measure and display these signals for compliance and QA, while keeping AI disclosure and platform-policy requirements in the product path.
+    </div>
+
+    <h3>Recommended validation before pairing</h3>
+    <ul>
+      <li>Run a disposable test account and capture the actual telemetry events: <code>livesdk_prerecord_check_live_take</code>, <code>livesdk_piracy_model_prediction</code>, and <code>livesdk_physical_device_list_report</code>.</li>
+      <li>Verify whether the production feature framework populates <code>piracyFeatures</code>; without that, the 60-second/model path is configured but not established as active.</li>
+      <li>Test each source path separately: Live Studio browser source, OBS virtual camera, OBS virtual audio, display/window capture, and cloud RTMP. Do not assume the client checks are identical across them.</li>
+      <li>Keep the platform response path visible in the product: server <code>ban_status</code>, perception messages, captchas, and access recalls can arrive independently of any local heuristic.</li>
+    </ul>
+  </section>
+
+  <section id="evidence">
+    <h2><span class="num">06</span>Evidence and limits</h2>
+
+    <div class="legend">
+      <span><span class="badge confirmed">confirmed</span> direct shipped-code evidence</span>
+      <span><span class="badge server">server-controlled</span> value or decision not present in client</span>
+      <span><span class="badge unknown">unresolved</span> bounded negative or unproven reachability</span>
+    </div>
+
+    <h3>Artifact identity</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Artifact</th><th>SHA-256</th><th>Role</th></tr></thead>
+        <tbody>
+          <tr><td><code>TikTok LIVE Studio.exe</code></td><td class="hash">7a0b986ee1477b7b1c6a5e1b36e5d4234391490298b73c4aa9dab28889fada86</td><td>Electron shell executable</td></tr>
+          <tr><td><code>main.dll</code></td><td class="hash">36db08662a3cc7f2411607961a1b38d5d8fcd93fb279beafee09d799d3b36d9d</td><td>Native shell / app runtime</td></tr>
+          <tr><td><code>electron/main-bundle.js</code></td><td class="hash">1d48ce6261e14027f21a11900aabb70596e0ffa914d5a25fe9f1134ea3fd659a</td><td>Main-process bundle and native bridge</td></tr>
+          <tr><td><code>static/js/async/4559.2e614a33.js</code></td><td class="hash">4a8343dfd5c1752dcb6504126b2e804e431431bf0946004f33b8788df5309f8a</td><td>Pre-record strategy, one-shot report, UI gate</td></tr>
+          <tr><td><code>static/js/async/48038.b41326d3.js</code></td><td class="hash">9caf5d50f7554f364e009dd2c81aed02e78ffd8921608d3919f3bd38cf308871</td><td>Source policy, virtual-camera classifier, periodic collector</td></tr>
+          <tr><td><code>static/js/modal.4c7ae73a.js</code></td><td class="hash">1f152bd530e3f498499dfd65efa7c42845d045807f5e75f01267559aa0f7f371</td><td>Camera selector and virtual-device UI</td></tr>
+          <tr><td><code>static/js/effectPreview.084576e7.js</code></td><td class="hash">4f0a3adc6d34d705a8f30df97937d4151514d363e7254716f88e4d557e92c9b9</td><td>Camera restriction mirror and device enumeration</td></tr>
+          <tr><td><code>static/js/main.39391c65.js</code></td><td class="hash">ae284baa14cb0c9c9f630a38d609ac56ce085cd8ed0623ce5cf7ee5742f7f421</td><td>Policy hooks, deny keys, endpoint client</td></tr>
+          <tr><td><code>static/js/async/24476.90e0dbd1.js</code></td><td class="hash">e4411b99eeb5ba4ad37ffe4d9c2e96aae97ce890f7f58dd59035aa62887f9c42</td><td><code>ban_status</code> / <code>access_type === 3</code> selector</td></tr>
+          <tr><td><code>static/js/17507.ba58040a.js</code></td><td class="hash">09df539ed2d4108aa0dd124ad4973102e6e4586ad109f7e4488e9b2c21dab60e</td><td>Pre-recorded protobuf schema</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Primary source anchors</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Finding</th><th>Anchor</th></tr></thead>
+        <tbody>
+          <tr><td>Local setting and strategy</td><td><code>static/js/async/4559.2e614a33.js:16</code> character 138520–141400</td></tr>
+          <tr><td>One-shot report call</td><td><code>static/js/async/4559.2e614a33.js:16</code> character 167606; <code>microMuteList: []</code> at 140995</td></tr>
+          <tr><td>Eligible source types</td><td><code>static/js/async/87620.f9fcba43.js:1</code> module 684102</td></tr>
+          <tr><td>Periodic collector and model output</td><td><code>static/js/async/48038.b41326d3.js:12</code> around 531062–553943</td></tr>
+          <tr><td>Virtual-camera service</td><td><code>static/js/async/48038.b41326d3.js:3</code> around 1608370; helper at <code>:2</code> around 644118</td></tr>
+          <tr><td>Source permission request</td><td><code>static/js/async/48038.b41326d3.js:2</code> around 319861; client at <code>:3</code> around 678126</td></tr>
+          <tr><td>Threshold request</td><td><code>static/js/async/48038.b41326d3.js:3</code> around 1338042</td></tr>
+          <tr><td>Go-live suspension gate</td><td><code>static/js/async/4559.2e614a33.js:30</code> around 404560</td></tr>
+          <tr><td>Shared ban predicate</td><td><code>static/js/async/24476.90e0dbd1.js:1</code> around 2451</td></tr>
+          <tr><td>Raw input bridge</td><td><code>electron/main-bundle.js</code> proto at byte 1686355; export map at byte 6849621</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Limits</h3>
+    <ul>
+      <li><strong>Static analysis:</strong> the package was read, not executed. No debugger, instrumentation, network capture, or live-account test was used for this report.</li>
+      <li><strong>Minified code:</strong> bundles are heavily minified and some identifiers are reused. Conclusions are limited to exact observed source ranges and call references.</li>
+      <li><strong>Server boundary:</strong> production threshold values, deny-list contents, process/source lists, model keys, account eligibility, and enforcement conditions are not in the client artifact.</li>
+      <li><strong>Periodic/model activation:</strong> the polling configuration and scorer exist, but the feature-store writer and runtime activation are not proven.</li>
+      <li><strong>Native boundary:</strong> raw-input and process-list handlers are native/opaque; string presence alone is not a behavioral proof.</li>
+      <li><strong>Warning mapping:</strong> no executable mapping for the numeric warning keys was found in the inspected package; the actual server payload field remains unknown.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    Static package review of TikTok LIVE Studio 1.43.0 · Windows x64 · evidence is build-specific and should be re-resolved on updates.
+  </div>
+</footer>
+</body>
+</html>
