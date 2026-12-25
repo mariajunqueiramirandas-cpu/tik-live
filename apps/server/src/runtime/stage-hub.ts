@@ -171,7 +171,8 @@ export class StageHub implements SpeechOutput, StageNotifier {
       look: this.options.look,
       disclosure: DISCLOSURE,
     });
-    if (this.festive) this.sendTo(peer, { t: "festive", festive: this.festive });
+    // A reconnecting renderer may still be wearing yesterday’s hat.
+    this.sendTo(peer, { t: "festive", festive: this.festive });
     if (this.lastSegment) this.sendTo(peer, { t: "segment", title: this.lastSegment.title });
     if (this.lastStats) this.sendTo(peer, { t: "stats", ...this.lastStats });
     if (this.lastGame) this.sendTo(peer, { t: "game", scene: this.lastGame });

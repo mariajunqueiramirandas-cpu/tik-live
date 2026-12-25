@@ -230,3 +230,30 @@ test("browse templates and start a host with the selected character on mobile", 
   await page.getByRole("link", { name: "Cancelar" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Visão geral");
 });
+
+test("the Christmas switch updates the character preview and survives a reload", async ({ page, request }) => {
+  const created = await request.post("/api/channels", {
+    data: { name: "Noel", timezone: "America/Sao_Paulo" },
+    headers: { origin: "http://localhost:8099" },
+  });
+  expect(created.ok()).toBe(true);
+  const { channel } = await created.json();
+  // It's already the 26th in UTC, still Christmas in São Paulo.
+  await page.clock.setFixedTime(new Date("2026-12-26T01:00:00Z"));
+  await page.goto(`/app/hosts/${channel.id}/character?tab=look`);
+  const toggle = page.getByRole("switch", { name: "Visual de Natal" });
+  const preview = page.getByRole("complementary", { name: "Prévia" }).getByRole("img");
+  const label = `Prévia de ${channel.persona.name}`;
+  await expect(toggle).toBeChecked();
+  await expect(preview).toHaveAccessibleName(`${label} com visual de Natal`);
+  await toggle.click();
+  await expect(preview).toHaveAccessibleName(label);
+  await expect(page.getByRole("status").filter({ hasText: /^Salvo$/ })).toBeVisible();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(preview).toHaveAccessibleName(`${label} com visual de Natal`);
+  await page.clock.setFixedTime(new Date("2026-12-26T03:00:00Z"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(preview).toHaveAccessibleName(label);
+});
