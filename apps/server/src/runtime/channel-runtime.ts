@@ -48,7 +48,7 @@ import { TikTokSource } from "./sources/tiktok";
 import type { EventSource } from "./sources/types";
 import type { StageHub } from "./stage-hub";
 import { StreamRecorder } from "./stream-recorder";
-import { InactivityWatch } from "./inactivity";
+import { INACTIVITY_TIMEOUT_REASON, InactivityWatch } from "./inactivity";
 import type { StudioFeed } from "./studio-feed";
 import { UsageMeter, type UsageReport } from "./usage";
 import { SpeechPipeline, type SpeechCue } from "./voice/pipeline";
@@ -77,6 +77,11 @@ export interface ChannelRuntimeOptions {
   makeHost?: (channel: ChannelRow) => HostBrain;
   makeTts?: (channel: ChannelRow) => TtsProvider;
   onStatus?: (status: RuntimeStatus, detail: string) => void;
+  /**
+   * TikTok's inactivity window passed without the operator resuming the show.
+   * The manager uses it to end the live.
+   */
+  onWarningTimeout?: (reason: string) => void | Promise<void>;
 }
 
 const FLUSH_MS = 5_000;
@@ -127,6 +132,8 @@ export class ChannelRuntime {
   private flushTimer: ReturnType<typeof setInterval> | undefined;
   private readonly inactivity: InactivityWatch;
   private inactivityTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the open check is what paused the host, so we only undo our own pause. */
+  private warningPaused = false;
   private flushCount = 0;
   private lastTickAt: number;
   private budgetWarned = false;
@@ -339,6 +346,8 @@ export class ChannelRuntime {
     this.flushTimer = undefined;
     clearTimeout(this.inactivityTimer);
     this.inactivityTimer = undefined;
+    this.inactivity.acknowledge();
+    this.warningPaused = false;
     this.director?.stop();
     this.speech?.stop();
     this.dj?.stop();
@@ -396,6 +405,10 @@ export class ChannelRuntime {
         this.notice("warn", "paused", "Apresentador pausado. Nada será dito até você retomar.");
         return { ok: true };
       case "resume":
+        if (this.acknowledgeInactivity()) {
+          this.notice("info", "inactivity_acknowledged", "Confirmação de atividade do TikTok dispensada: o apresentador foi retomado antes do prazo.");
+        }
+        this.warningPaused = false;
         this.director.resume();
         this.notice("info", "resumed", "Apresentador retomado.");
         return { ok: true };
@@ -688,13 +701,44 @@ export class ChannelRuntime {
     const check = this.inactivity.begin(event);
     if (!check) return;
     this.log.warn(`TikTok pediu confirmação de atividade (${check.verifyDurationInSec} s para responder)`);
+    // The check is the owner's to answer: stop the show so nothing is said while they're away.
+    this.warningPaused ||= !this.director.isPaused();
+    this.director.pause();
     this.notice(
       "warn",
       "inactivity_check",
-      `O TikTok pediu para confirmar que você está ao vivo. Responda no TikTok LIVE Studio em até ${check.verifyDurationInSec} s, ou a live será encerrada por inatividade.`,
+      `O TikTok pediu confirmação de que você está ao vivo. O apresentador foi pausado automaticamente. Responda no TikTok LIVE Studio e clique em "Retomar" no painel em até ${check.verifyDurationInSec} s; se não retomar a tempo, a live será encerrada automaticamente.`,
     );
     clearTimeout(this.inactivityTimer);
-    this.inactivityTimer = setTimeout(() => this.closeInactivity(), check.verifyDurationInSec * 1000);
+    this.inactivityTimer = setTimeout(() => void this.onInactivityTimeout(check.captchaRecordId), check.verifyDurationInSec * 1000);
+  }
+
+  /**
+   * TikTok's window passed with the check still open: the owner never resumed.
+   * Announce the end and let the manager stop the channel.
+   */
+  private async onInactivityTimeout(captchaRecordId: string): Promise<void> {
+    this.inactivityTimer = undefined;
+    const open = this.inactivity.current();
+    // A new check, an acknowledgement or the stream's end already closed this one.
+    if (!open || open.captchaRecordId !== captchaRecordId) return;
+    if (this.inactivity.windowPassed() !== "window_passed") return;
+    // Past this point the live is no longer ours to end.
+    if (this.status !== "live") {
+      if (this.warningPaused) {
+        this.warningPaused = false;
+        this.director.resume();
+      }
+      return;
+    }
+    this.warningPaused = false;
+    this.log.warn(`TikTok inactivity check ${captchaRecordId} expired without acknowledgement`);
+    this.notice("error", "inactivity_timeout", "O prazo da confirmação de atividade do TikTok passou sem confirmação no painel. A live está sendo encerrada automaticamente.");
+    try {
+      await this.options.onWarningTimeout?.(INACTIVITY_TIMEOUT_REASON);
+    } catch (err) {
+      this.log.error("could not end the live after the TikTok inactivity check expired", err);
+    }
   }
 
   /** Closes the open check: at the stream's end time, or once its window has passed. */
@@ -707,6 +751,18 @@ export class ChannelRuntime {
     } else if (outcome === "window_passed") {
       this.notice("info", "inactivity_window_passed", "O prazo da confirmação de atividade passou. O painel não recebe a resposta: confira no TikTok se a live continua.");
     }
+    // The stream is over; undo the pause we caused so the next live starts speaking.
+    if (endedAt !== undefined && this.warningPaused) {
+      this.warningPaused = false;
+      this.director.resume();
+    }
+  }
+
+  /** The operator resumed: cancel the open check's warning and automatic end. */
+  private acknowledgeInactivity(): boolean {
+    clearTimeout(this.inactivityTimer);
+    this.inactivityTimer = undefined;
+    return this.inactivity.acknowledge();
   }
 
   private async onStandbyChange(standby: boolean): Promise<void> {

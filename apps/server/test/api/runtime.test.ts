@@ -5,7 +5,8 @@ import { openDatabase } from "../../src/db/client";
 import { loadHostFacts, saveHostFacts } from "../../src/repos/host-memory";
 import { createSession, listSessions, listUtterances } from "../../src/repos/streams";
 import { usageSince } from "../../src/repos/usage";
-import { eventually, startTestServer, stageKeyFrom, type TestServer, type TestSocket } from "../harness";
+import { INACTIVITY_TIMEOUT_REASON } from "../../src/runtime/inactivity";
+import { eventually, startTestServer, stageKeyFrom, wait, type TestServer, type TestSocket } from "../harness";
 
 const MIGRATIONS = path.resolve(import.meta.dir, "../../drizzle");
 let server: TestServer;
@@ -206,6 +207,101 @@ describe("running a channel end to end", () => {
     expect(look.name).toBe("Glow");
     expect(look.look.primary).toBe("#00FF88");
     stage.close();
+  });
+});
+
+describe("TikTok's inactivity warning", () => {
+  it("pauses the host, warns the owner, and a studio resume cancels the automatic end", async () => {
+    const channel = await newChannel("guard");
+    const stage = await programStage(channel);
+    await stage.next((m) => m.t === "hello");
+    const studio = await server.socket(`/ws/studio/${channel.id}`, "guard");
+    await studio.next((m) => m.t === "snapshot");
+    await server.json(`/api/channels/${channel.id}/start`, { method: "POST", user: "guard" });
+    await stage.next((m) => m.t === "speak");
+
+    server.sources.get(channel.id)!.push({ kind: "inactivity_check", at: Date.now(), captchaRecordId: "rec-ack", verifyDurationInSec: 2 });
+    const warning = await studio.next<{ level: string; code: string; message: string }>((m) => m.t === "notice" && m.code === "inactivity_check");
+    expect(warning.level).toBe("warn");
+    expect(warning.message).toContain("O TikTok pediu confirmação");
+    expect(warning.message).toContain("pausado automaticamente");
+    expect(warning.message).toContain('"Retomar" no painel');
+    expect(warning.message).toContain("2 s");
+    expect(warning.message).toContain("encerrada automaticamente");
+    await studio.next((m) => m.t === "patch" && m.state.paused === true);
+
+    // Nothing new goes on stage while the host is paused.
+    await wait(300);
+    const spoken = stage.messages.filter((m) => m.t === "speak").length;
+    await wait(300);
+    expect(stage.messages.filter((m) => m.t === "speak")).toHaveLength(spoken);
+
+    // The owner resumes from the panel before the deadline: the warning is acknowledged.
+    studio.send({ v: 1, t: "command", id: "resume-before-deadline", command: { kind: "resume" } });
+    expect(await studio.next((m) => m.t === "ack" && m.id === "resume-before-deadline")).toMatchObject({ ok: true });
+    await studio.next((m) => m.t === "patch" && m.state.paused === false);
+    await studio.next((m) => m.t === "notice" && m.code === "inactivity_acknowledged");
+
+    // The deadline passes without ending a live the owner already answered.
+    await wait(1_600);
+    const current = await server.json<{ channel: ChannelDto }>(`/api/channels/${channel.id}`, { user: "guard" });
+    expect(current.body.channel.runtime.status).toBe("live");
+    expect(current.body.channel.desiredState).toBe("running");
+    await server.json(`/api/channels/${channel.id}/stop`, { method: "POST", user: "guard" });
+    stage.close();
+    studio.close();
+  });
+
+  it("ends the channel when the deadline passes without an acknowledgement", async () => {
+    const channel = await newChannel("guard-away");
+    const stage = await programStage(channel);
+    await stage.next((m) => m.t === "hello");
+    const studio = await server.socket(`/ws/studio/${channel.id}`, "guard-away");
+    await studio.next((m) => m.t === "snapshot");
+    await server.json(`/api/channels/${channel.id}/start`, { method: "POST", user: "guard-away" });
+    await stage.next((m) => m.t === "speak");
+
+    server.sources.get(channel.id)!.push({ kind: "inactivity_check", at: Date.now(), captchaRecordId: "rec-gone", verifyDurationInSec: 1 });
+    await studio.next((m) => m.t === "notice" && m.code === "inactivity_check");
+    const terminal = await studio.next<{ level: string; code: string; message: string }>((m) => m.t === "notice" && m.code === "inactivity_timeout");
+    expect(terminal.level).toBe("error");
+    expect(terminal.message).toContain("prazo da confirmação de atividade do TikTok passou");
+    expect(terminal.message).toContain("encerrada automaticamente");
+
+    await eventually(async () => (await server.json(`/api/channels/${channel.id}`, { user: "guard-away" })).body.channel.runtime.status === "stopped");
+    const stopped = await server.json<{ channel: ChannelDto }>(`/api/channels/${channel.id}`, { user: "guard-away" });
+    expect(stopped.body.channel.desiredState).toBe("stopped");
+    const sessions = await listSessions(server.deps.db, channel.id);
+    expect(sessions[0]?.endReason).toBe(INACTIVITY_TIMEOUT_REASON);
+    stage.close();
+    studio.close();
+  });
+
+  it("keeps the stream's own ending when the live stops during the check", async () => {
+    const channel = await newChannel("guard-ended");
+    const stage = await programStage(channel);
+    await stage.next((m) => m.t === "hello");
+    const studio = await server.socket(`/ws/studio/${channel.id}`, "guard-ended");
+    await studio.next((m) => m.t === "snapshot");
+    await server.json(`/api/channels/${channel.id}/start`, { method: "POST", user: "guard-ended" });
+    await stage.next((m) => m.t === "speak");
+
+    const source = server.sources.get(channel.id)!;
+    source.push({ kind: "inactivity_check", at: Date.now(), captchaRecordId: "rec-ended", verifyDurationInSec: 1 });
+    await studio.next((m) => m.t === "notice" && m.code === "inactivity_check");
+    source.push({ kind: "stream_end", at: Date.now(), reason: "ended" });
+    await studio.next((m) => m.t === "notice" && m.code === "inactivity_ended");
+    await studio.next((m) => m.t === "patch" && m.state.status === "standby");
+
+    // The check's deadline passes without ending a stream that already ended.
+    await wait(1_300);
+    const current = await server.json<{ channel: ChannelDto }>(`/api/channels/${channel.id}`, { user: "guard-ended" });
+    expect(current.body.channel.runtime.status).toBe("standby");
+    expect(current.body.channel.desiredState).toBe("running");
+    expect(studio.messages.some((m) => m.t === "notice" && m.code === "inactivity_timeout")).toBe(false);
+    await server.json(`/api/channels/${channel.id}/stop`, { method: "POST", user: "guard-ended" });
+    stage.close();
+    studio.close();
   });
 });
 

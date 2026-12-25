@@ -462,6 +462,7 @@ export class RuntimeManager {
       stage: slot.stage,
       studio: slot.studio,
       ...(this.options.liveStudio ? { liveStudio: this.options.liveStudio } : {}),
+      onWarningTimeout: (reason) => this.stop(channel.id, reason),
       ...this.options.runtimeOverrides,
     });
     slot.runtime = runtime;
