@@ -113,6 +113,7 @@ describe("MistralModerator", () => {
     expect(await new MistralModerator({ client: fakeClient(calls), model: "mistral-5-nano", settings }).review("Oi, gente!")).toEqual({ safe: true });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.model).toBe("mistral-5-nano");
+    expect(calls[0]?.reasoningEffort).toBe("low");
   });
 
   it("caches repeat verdicts", async () => {

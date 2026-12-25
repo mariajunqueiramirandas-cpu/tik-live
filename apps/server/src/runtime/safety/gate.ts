@@ -112,7 +112,7 @@ export interface MistralModeratorOptions {
   client: MistralClient;
   model: string;
   settings: Pick<SafetySettings, "strictness" | "avoidTopics" | "giftAsks" | "giftPerks">;
-  /** How long it may think about a line; the least the model allows when unset. */
+  /** How long it may think about a line; "low" when unset. */
   effort?: ReasoningEffort;
   /** Stable per-channel key for Mistral prompt caching (the policy prefix is shared). */
   cacheKey?: string;
@@ -142,7 +142,7 @@ export class MistralModerator implements Moderator {
     if (cached) return cached;
 
     // Every line waits for this verdict before it airs.
-    const response = await withEffort(this.options.model, this.options.effort ?? "none", (reasoning) =>
+    const response = await withEffort(this.options.model, this.options.effort ?? "low", (reasoning) =>
       this.options.client.chat.complete(
         wellFormedDeep({
           model: this.options.model,

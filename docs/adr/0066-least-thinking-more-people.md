@@ -23,9 +23,11 @@ answered.
 
 ## Decision
 
-- **Effort.** The host and the moderator ask for `none`. A model that refuses
-  it (400 or 422 naming the reasoning setting) gets `low`, then no setting, and
-  the refusal is remembered. The chronicler and the game writer run in the
+- **Effort.** The host and the moderator ask for `low`, the least Mistral 5 Nano
+  is listed as taking, so no request is spent on a `none` it would refuse.
+  `HOST_EFFORT=none` stays available for models that can turn thinking off. A
+  model that refuses its setting (400 or 422 naming it) gets `low`, then no
+  setting, and the refusal is remembered. The chronicler and the game writer run in the
   background and keep the model's default.
 - **Replies.** Every call reads text through `messageText`, which skips
   thinking chunks.
@@ -64,9 +66,9 @@ run before it are unchanged, and errors still fail closed.
 
 - A cached prefix twice as long can cost up to twice as much per turn, and a
   cache miss takes longer to read.
-- If Mistral 5 Nano always thinks, `low` is the floor and some delay stays.
+- The host still thinks a little before it speaks, so some delay stays.
 
 ## Action Items
 
 1. [x] Send the effort, read chunks, raise the budgets, cover more people.
-2. [ ] On a real live, check which effort Mistral 5 Nano settles on, and the time to the first word.
+2. [ ] On a real live, check that Mistral 5 Nano takes `low`, and the time to the first word.

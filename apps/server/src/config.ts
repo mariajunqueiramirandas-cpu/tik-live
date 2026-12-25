@@ -41,10 +41,10 @@ const envSchema = z.object({
   /** Deployment override for every plan's host model (ADR-0012); unset = each plan's own. */
   HOST_MODEL: z.string().optional(),
   /**
-   * How long the host may think before it speaks. "none" turns it off where
-   * the model allows that, and falls back to the least it does (ADR-0066).
+   * How long the host may think before it speaks. "low" is the least Mistral 5
+   * Nano is listed as taking; "none" is for models that can turn it off (ADR-0066).
    */
-  HOST_EFFORT: z.enum(["none", "low", "medium", "high"]).default("none"),
+  HOST_EFFORT: z.enum(["none", "low", "medium", "high"]).default("low"),
   /**
    * How far behind real time viewers watch the stream (TikTok LIVE is
    * usually a few seconds). Game rounds keep taking answers this long after
