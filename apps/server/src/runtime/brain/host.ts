@@ -1,4 +1,4 @@
-import { Mistral } from "@mistralai/mistralai";
+import type { MistralClient } from "../mistral";
 import { hostPicksMusic, wellFormedDeep, type DjMood, type Effect, type Persona, type SafetySettings } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import type { UsageReport } from "../usage";
@@ -56,7 +56,7 @@ export class HostStalledError extends Error {
 }
 
 export interface MistralHostOptions {
-  client: Mistral;
+  client: MistralClient;
   persona: Persona;
   safety: SafetySettings;
   /** The only language the voice speaks, if it has one (BCP 47). */

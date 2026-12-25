@@ -30,7 +30,8 @@ ENV NODE_ENV=production \
     DJ_CACHE_DIR=/data/dj
 WORKDIR /app
 COPY --from=build /src/apps/server/dist/ /app/server/dist/
-COPY --from=build /src/apps/server/drizzle/ /app/server/drizzle/
+# Checkouts with a restrictive umask can leave migrations readable only by their owner.
+COPY --from=build --chown=bun:bun /src/apps/server/drizzle/ /app/server/drizzle/
 COPY --from=build /src/apps/web/dist/ /app/web/
 COPY --from=build /src/apps/bridge/dist/lantern-bridge.exe /app/bridge/lantern-bridge.exe
 # A new volume mounted here takes this owner, so the app can write to it.
@@ -39,4 +40,4 @@ USER bun
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=4s --start-period=30s --retries=3 \
   CMD ["bun", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-CMD ["bun", "server/dist/index.js"]
+CMD ["bun", "--no-install", "server/dist/index.js"]

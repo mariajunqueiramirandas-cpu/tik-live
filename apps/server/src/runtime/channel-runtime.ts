@@ -1,4 +1,4 @@
-import { Mistral } from "@mistralai/mistralai";
+import type { MistralClient } from "./mistral";
 import {
   djOn,
   injectEventSchema,
@@ -58,7 +58,7 @@ import { TtsError, type TtsProvider } from "./voice/tts";
 export interface RuntimeContext {
   db: Db;
   config: AppConfig;
-  mistral: Mistral | null;
+  mistral: MistralClient | null;
   log: Logger;
   now?: () => number;
   /** The DJ's tracks on disk (ADR-0055). Without it there's no music. */
