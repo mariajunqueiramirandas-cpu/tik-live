@@ -203,7 +203,7 @@ test("the studio reloads the stage in OBS", async ({ page, context, request }) =
   await expect(reload).toBeEnabled();
   const reloaded = stage.waitForEvent("load");
   await reload.click();
-  await expect(page.getByText("Palco recarregado no OBS")).toBeVisible();
+  await expect(page.getByText("Palco recarregado no OBS", { exact: true })).toBeVisible();
   await reloaded;
   await expect(stage.locator("#stage")).toBeVisible();
   await stage.close();
