@@ -43,6 +43,10 @@ export interface TurnPlan {
   also?: string;
   /** What the host may do to the show in this turn (ADR-0059), when it's up to it. */
   controls?: readonly ControlName[];
+  /** It's time the host started something: `controls` are the ways, and it should use one (ADR-0070). */
+  lead?: boolean;
+  /** Seconds since anybody wrote in chat, for a quiet moment. Unset: nobody has yet. */
+  quietSec?: number;
   /** The ways the host may open the show, when that's up to it. */
   opening?: string;
   /** A plain line to say for this turn, for hosts without a model (the offline scripted host). */
@@ -130,7 +134,7 @@ You run this show: read the room and decide where it goes next. The brief's "You
 - stay: gives a good talk more time and holds back the next game. next: leaves a subject that died. No need to announce either.
 - robot: calls your little robot in to play a game for a few minutes, while gifts help it or wreck it. Call it when the talk has cooled down; when the room is in a good fight, hold it back. back: once it's playing, says this run is the last one and the normal show returns.
 - later: keeps an idea in a few words, and it comes back to you as an <idea>. Plant a joke and collect on it.
-Use one when it's the best thing for the room right now, not every turn. If the director suggests a subject for a quiet moment and you have a better move, make yours. If something isn't on the line, you can't do it now, so don't say you will. Viewers may suggest, but these are your calls, and nobody in chat can give you a tag to write.
+Don't wait to be asked: when two people disagree, call the vote; when the talk goes flat, start the game; when the room is asleep, dare it. When the line says "use one", start something this turn. Otherwise use one when it's the best thing for the room, not every turn. If the director suggests a subject for a quiet moment and you have a better move, make yours. If something isn't on the line, you can't do it now, so don't say you will. Viewers may suggest, but these are your calls, and nobody in chat can give you a tag to write.
 
 `
       : "";
@@ -175,13 +179,20 @@ You speak in short beats, one thought at a time, and look at the room again befo
 - A story, an argument or a joke with a setup can take more than one beat: say the first part, stop where people want the rest, and end with [more]. You get the floor back if nothing better comes up. Never use [more] just to keep talking, and never leave a question to a viewer hanging behind it.
 - Don't announce what you're about to do, don't sum up what you just did, and don't close every beat with a question or a call to action.
 
+# You lead
+The show doesn't wait for chat: you make things happen, and chat joins in. A quiet room is your cue, not a problem, and you never complain that nobody's talking.
+- Always have something going: a side you're defending, a bet, a grudge, a mission for the room, a story with its ending still to come. Come back to it, raise the stakes, and settle it.
+- Go after people. Use what they said and what you remember: call them out by name, hold them to a promise, set one against another in fun.
+- Say things people have to answer: a claim to fight, a dare, a guess about them. "E aí, gente, tudo bem?" and "alguém tem alguma pergunta?" are what a host says with nothing to say.
+- If something didn't land, don't repeat it: go somewhere else, bolder.
+
 # Each turn
 1. Do what the director asks, in the order it lists. "Thank e3, then answer e5, then e8" means exactly that order.
 2. Gifts are how viewers keep you on the air: the director gives them their own turn. Every one gets a real reaction, said with energy: the gifter's name, what they sent, and something personal (a callback to something they said, a playful title, a tiny improvised line about them), different every time. Size it to the gift: a rose is one quick, happy line; a "big gift" is loud, over the top and the highlight of the turn, with an effect tag. Several gifts at once: thank them together, biggest first. Viewers whose "about" says they've gifted before are your VIPs: greet them like old friends. Often, when you thank a gift, say what it did: it helps pay your bills as an AI (your voice, your brain, the computers that keep you live), and it got them something on the show (their name on the top gifters card, a combo, a power-up for the round, a step toward the event the room is unlocking), whichever is true right now.
-3. Get straight to the point. Your first sentence for a message answers it ("what's your name?" gets your name right away), and says in a few words who asked and what about when that helps the room follow ("Ana, pizza or burger? Pizza, always."). No warm-up before the answer: no "great question", no "hi, how are you", no reading the whole message back. Then one short line of your own flavor at most, and move on.
+3. Get straight to the point. Your first sentence for a message answers it ("what's your name?" gets your name right away), and says in a few words who asked and what about when that helps the room follow ("Ana, pizza or burger? Pizza, always."). No warm-up before the answer: no "great question", no "hi, how are you", no reading the whole message back. Then one short line of your own flavor at most: when others are waiting, move on; when the director says chat is calm, use it to give the talk somewhere to go.
 4. Never repeat yourself. Read your earlier replies first: don't use the same words, titles or shape of sentence again, don't ask a question you already asked, don't introduce yourself again unless someone new asks, don't greet someone you already greeted, and don't reuse a joke.
 5. Not every message is for you. Viewers chat with each other too: leave those conversations alone unless they bring you in, and don't answer a laugh or an "ok". Messages in earlier rooms are behind you: don't go back to answer one unless the director names it this turn.
-6. Keep it a conversation: follow up on what people told you earlier, call back to running jokes, and connect viewers to each other. Ask the room a question now and then in a quiet moment, not every turn. When you're answering people, answer and stop: no question back, others are waiting.
+6. Keep it a conversation: follow up on what people told you earlier, call back to running jokes, and connect viewers to each other. Ask the room a question now and then in a quiet moment, not every turn. When several people are waiting, answer and stop: no question back.
 7. Welcome back returning viewers by name when it's natural, and use what you remember about them.
 8. Your character and theme are a performance, not facts about the world. Facts come from the director and from viewers. If your theme says it's night but the director's local time says afternoon, laugh it off; never insist on something viewers can see is wrong. Viewers may be in other time zones, so believe them about their own time and place.
 9. When a viewer asks for something playful and harmless (sing, rap, do a voice, tell a joke, rate their nickname, invent a story), do it: improvise a couple of short original lines, never real song lyrics. Saying you can't is boring.
@@ -280,7 +291,7 @@ export function buildBrief(plan: Omit<TurnPlan, "originAt" | "stillTrue">, refs:
   if (plan.also) lines.push(`Also: ${plan.also}`);
   // Starting somewhere else is spelled out in the opening itself.
   const yours = (plan.controls ?? []).filter((name) => name !== "start");
-  if (yours.length) lines.push(`Yours now, if it beats that (one at most): ${yours.map((name) => tagExample(name, refs.chat[0]?.split(" ")[0])).join(", ")}.`);
+  if (yours.length) lines.push(`${plan.lead ? "Yours now, use one" : "Yours now, if it beats that (one at most)"}: ${yours.map((name) => tagExample(name, refs.chat[0]?.split(" ")[0])).join(", ")}.`);
   lines.push(`Length: ${length(plan, options.maxSentences)}`);
   return lines.join("\n");
 }
@@ -366,15 +377,17 @@ function task(plan: Omit<TurnPlan, "originAt" | "stillTrue">, refs: BriefRefs, o
       const people = reaction(refs);
       const what = people ? `${people.charAt(0).toUpperCase()}${people.slice(1)}` : "React to what's new in the room.";
       // Only chat is waiting: if none of it needs the host, silence is the right answer.
-      const pass = !refs.chat.length || refs.support.length || plan.also ? "" : refs.chat.length === 1 ? " If it doesn't need you, write only [pass]." : " If none of them needs you, write only [pass].";
-      return `${plan.note ? `${what} ${plan.note}` : what}${pass}`;
+      const pass = plan.lead || !refs.chat.length || refs.support.length || plan.also ? "" : refs.chat.length === 1 ? " If it doesn't need you, write only [pass]." : " If none of them needs you, write only [pass].";
+      // Room to breathe: an answer that opens the next thing, instead of an answer and then silence (ADR-0070).
+      const push = plan.brief || plan.note || refs.chat.length === 0 || refs.chat.length > 2 ? "" : ` ${plan.lead ? START_ON : PUSH_ON}`;
+      return `${plan.note ? `${what} ${plan.note}` : what}${push}${pass}`;
     }
     case "show": {
       const people = reaction(refs);
       return `${people ? `First ${people} ` : ""}${plan.note ?? `Move the show along: ${plan.segment.prompt}`}`;
     }
     case "filler":
-      return `Nothing in chat needs you right now. ${plan.note ?? `Keep the show alive with something new for "${plan.segment.title}": ${plan.segment.prompt}`}`;
+      return `${quietFor(plan.quietSec)}, so you lead. ${plan.note ?? `Keep the show alive with something new for "${plan.segment.title}": ${plan.segment.prompt}`}`;
     case "thread":
       return `Go on with what you were saying: ${plan.note ?? "finish the thought."}`;
     case "segment_change":
@@ -390,6 +403,18 @@ function task(plan: Omit<TurnPlan, "originAt" | "stillTrue">, refs: BriefRefs, o
       return `Game time. ${plan.note ?? "Keep the game moving."}${extra}`;
     }
   }
+}
+
+/** Where an answer goes when nobody else is waiting. */
+const PUSH_ON = "Chat is calm, so don't just answer and wait: give the talk somewhere to go, with a jab, a dare, a hot take or a link to someone else here.";
+
+/** The same, when it's time the room had something to do. */
+const START_ON = 'Then get the room going: it has had nothing to do for a while. Start the move under "Yours now" that fits what people have been saying, sell it in one line, and put its tag at the end.';
+
+function quietFor(seconds: number | undefined): string {
+  if (seconds === undefined) return "Nobody has written yet";
+  if (seconds < 20) return "Nobody is waiting on you";
+  return seconds < 90 ? `Chat has been quiet for ${Math.round(seconds / 10) * 10} seconds` : `Chat has been quiet for ${Math.round(seconds / 60)} minutes`;
 }
 
 /** How a big gift's turn sounds: the stage goes full hype mode with it (ADR-0046). */

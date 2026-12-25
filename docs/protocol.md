@@ -496,7 +496,7 @@ turned sound effects off.
 #### `dj`
 
 ```json
-{ "v": 1, "t": "dj", "track": { "id": "werq", "title": "Werq", "artist": "Kevin MacLeod", "credit": "Kevin MacLeod (incompetech.com) · CC BY 4.0", "url": "/api/stage/<stageKey>/dj/werq", "seconds": 162 }, "offsetMs": 0, "next": "/api/stage/<stageKey>/dj/realizer" }
+{ "v": 1, "t": "dj", "track": { "id": "werq", "title": "Werq", "artist": "Kevin MacLeod", "credit": "Kevin MacLeod (incompetech.com) · CC BY 4.0", "url": "/api/stage/<stageKey>/dj/werq", "seconds": 162 }, "offsetMs": 0, "next": "/api/stage/<stageKey>/dj/realizer", "volume": 50 }
 ```
 
 The show's music ([ADR-0055](adr/0055-recorded-music-that-cannot-go-silent.md)):
@@ -504,7 +504,10 @@ play this recorded track from `offsetMs` in, crossfading from the one before;
 `"track": null` fades it out. The stage streams `url` (same origin, so it
 mixes into the stage's audio output), shows the title and `credit` while it
 plays (CC BY asks for it), and ducks it under speech. `next` is the track
-after this one, to start loading early; it can still change. `seconds` is
+after this one, to start loading early; it can still change. `volume` is the
+creator's setting, 0 to 100 ([ADR-0071](adr/0071-the-music-has-a-volume.md));
+the same track sent again with another `volume` only changes how loud it is.
+`seconds` is
 measured in the file. The server sends the next track a few seconds before
 this one ends, or right away when a stage says it doesn't sound (`dj` in
 [`telemetry`](#telemetry)). A stage that connects mid-track gets it after

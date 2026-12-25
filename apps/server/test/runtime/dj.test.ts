@@ -380,12 +380,20 @@ describe("StageHub and the DJ", () => {
       track: { id: "werq", title: "Werq", artist: "Kevin MacLeod", credit: "Kevin MacLeod (incompetech.com) · CC BY 4.0", url: "/api/stage/key123/dj/werq", seconds: werq.seconds },
       offsetMs: 0,
       next: "/api/stage/key123/dj/realizer",
+      volume: 50,
     });
+
+    // Turned down mid-track (ADR-0071): the same track, where it is, and only when it really changed.
+    const heard = obs.sent.length;
+    hub.setDjVolume(20);
+    hub.setDjVolume(20);
+    expect(obs.sent).toHaveLength(heard + 1);
+    expect(obs.sent.at(-1)).toMatchObject({ t: "dj", track: { id: "werq" }, volume: 20 });
 
     clock.advance(30_000);
     const late = new FakePeer("late");
     hub.attach(late, "broadcast");
-    expect(late.sent.find((m) => m.t === "dj")).toMatchObject({ track: { id: "werq" }, offsetMs: 30_000 });
+    expect(late.sent.find((m) => m.t === "dj")).toMatchObject({ track: { id: "werq" }, offsetMs: 30_000, volume: 20 });
 
     // Past the track's end there's nothing to join.
     clock.advance(werq.seconds * 1000);

@@ -327,7 +327,7 @@ describe("the host's own calls (ADR-0059)", () => {
 
   it("holds the show's own challenge while the host keeps a talk going", async () => {
     const { write, step, got } = await setup();
-    await step(4 * 60_000 - 5_000);
+    await step(3 * 60_000 - 5_000);
     await write("Não, pera, isso aqui tá bom demais! [stay]");
     await step(30_000);
     expect(got.challenges.filter(Boolean)).toHaveLength(0);
@@ -339,12 +339,52 @@ describe("the host's own calls (ADR-0059)", () => {
   it("leaves a dead subject on an automatic show", async () => {
     const { director, write, step } = await setup({ show: { autoShow: true, finalVote: false } });
     const first = director.segment().title;
-    await step(3 * 60_000);
+    await step(2.5 * 60_000);
     await write("Tá, esse assunto já deu o que tinha que dar. [next]");
     expect(director.segment().title).toBe(first);
     await step(8_000);
     await step(8_000);
     expect(director.segment().title).not.toBe(first);
+  });
+
+  it("is told to start something when the room has had nothing to do, and not again right away (ADR-0070)", async () => {
+    const { host, step } = await setup({ show: { challenges: false } });
+    const led = () => host.turns.filter((turn) => turn.lead);
+    await step(30_000);
+    await step(30_000);
+    expect(led()).toHaveLength(0);
+    // Past the first minute or so; a call to passers-by may take one quiet moment first.
+    await step(30_000);
+    await step(20_000);
+    expect(led()).toHaveLength(1);
+    expect(host.brief).toContain("start something this turn");
+    expect(host.brief).toContain("Yours now, use one: [vote: pergunta? | opção | opção], [stay].");
+    await step(20_000);
+    expect(host.turns.at(-1)?.kind).toBe("filler");
+    expect(led()).toHaveLength(1);
+    // It didn't do it: it's told again a minute later.
+    await step(45_000);
+    expect(led()).toHaveLength(2);
+  });
+
+  it("isn't told to start anything while the room has something to do", async () => {
+    const { host, step, write, got } = await setup({ show: { challenges: false } });
+    await step(60_000);
+    await step(31_000);
+    const before = host.turns.filter((turn) => turn.lead).length;
+    await write(VOTE);
+    await step(1_000);
+    expect(got.votes.filter(Boolean).length).toBeGreaterThan(0);
+    const during = host.turns.filter((turn) => turn.lead).length;
+    expect(during).toBeLessThanOrEqual(before + 1);
+    for (let i = 0; i < 5; i++) await step(15_000);
+    expect(host.turns.filter((turn) => turn.lead)).toHaveLength(during);
+  });
+
+  it("isn't told to start anything when the creator runs the show", async () => {
+    const { host, step } = await setup({ show: { hostControls: false, challenges: false } });
+    for (let i = 0; i < 10; i++) await step(30_000);
+    expect(host.turns.some((turn) => turn.lead)).toBe(false);
   });
 
   it("brings a kept idea back later, as data", async () => {

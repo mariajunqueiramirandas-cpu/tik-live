@@ -1,4 +1,5 @@
 import {
+  DJ_VOLUME_DEFAULT,
   djCredit,
   DISCLOSURE,
   parseMessage,
@@ -159,6 +160,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
   private telemetry: EngineTelemetry | null = null;
   private cueListener: CueListener | null = null;
   private djListener: DjListener | null = null;
+  private djVolume = DJ_VOLUME_DEFAULT;
   private readonly now: () => number;
 
   constructor(private readonly options: StageHubOptions) {
@@ -528,6 +530,14 @@ export class StageHub implements SpeechOutput, StageNotifier {
     this.broadcast(track ? this.djMessage(track, Math.max(0, this.now() - startedAt), next) : { t: "dj", track: null });
   }
 
+  /** How loud the music is (ADR-0071): from the next track on, and on the one playing now. */
+  setDjVolume(volume: number): void {
+    if (volume === this.djVolume) return;
+    this.djVolume = volume;
+    const on = this.lastDj;
+    if (on) this.broadcast(this.djMessage(on.track, Math.max(0, this.now() - on.startedAt), on.next));
+  }
+
   sfx(sound: Sound): void {
     this.broadcast({ t: "sfx", sound });
   }
@@ -695,7 +705,7 @@ export class StageHub implements SpeechOutput, StageNotifier {
       url: this.djUrl(track),
       seconds: track.seconds,
     };
-    return { t: "dj", track: stageTrack, offsetMs: Math.round(offsetMs), ...(next ? { next: this.djUrl(next) } : {}) };
+    return { t: "dj", track: stageTrack, offsetMs: Math.round(offsetMs), ...(next ? { next: this.djUrl(next) } : {}), volume: this.djVolume };
   }
 
   private djUrl(track: DjTrack): string {

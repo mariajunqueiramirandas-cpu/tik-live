@@ -98,6 +98,10 @@ describe("the automatic DJ", () => {
     const fourth = await stage.next<{ track: { id: string } }>(playing);
     expect(djTrack(fourth.track.id)?.style).toBe("beats");
 
+    // The volume (ADR-0071) reaches the stage at once, on the track that's playing.
+    await save({ music: true, effects: true, styles: ["beats"], volume: 15 });
+    expect(await stage.next<{ track: { id: string }; volume: number }>((m) => playing(m) && m.volume === 15)).toMatchObject({ track: { id: fourth.track.id } });
+
     await save({ music: true, effects: true, dj: false });
     await stage.next((m) => m.t === "dj" && m.track === null);
     studio.send({ v: 1, t: "command", id: "s2", command: { kind: "dj_skip" } });

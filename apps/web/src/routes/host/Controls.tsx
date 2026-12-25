@@ -1,4 +1,4 @@
-import { ROOM_EVENT_INFO, ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, djOn, GAME_KINDS, GAME_LABELS, type ArcadeKind, type GameKind, type GameStatus, type DjMood, type DjStatus, type LoopRankingStatus, type RuntimeSnapshot, SHOW_MODES, type ShowMode, type StudioCommand } from "@tik-live/shared";
+import { ROOM_EVENT_INFO, ARCADE_INFO, ARCADE_KINDS, BOT_MODE_LABELS, djOn, djVolume, GAME_KINDS, GAME_LABELS, type ArcadeKind, type GameKind, type GameStatus, type DjMood, type DjStatus, type LoopRankingStatus, type RuntimeSnapshot, SHOW_MODES, type ShowMode, type StudioCommand } from "@tik-live/shared";
 import { Bot, Disc3, Gamepad2, Gift, Heart, Pause, Play, RotateCcw, Send, SkipForward, Square, Target, Trophy, Vote } from "lucide-react";
 import { Link } from "react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -9,7 +9,7 @@ import { useHotkeys } from "../../lib/hotkeys";
 import { useUpdateChannel } from "../../lib/query";
 import { useStudio, type StudioStore } from "../../lib/studio";
 import { Button } from "../../ui/Button";
-import { Field, Input, Select, Switch, TextArea } from "../../ui/Field";
+import { Field, Input, Select, Slider, Switch, TextArea } from "../../ui/Field";
 import { Tooltip } from "../../ui/Overlay";
 import { cx } from "../../ui/cx";
 import { toast } from "../../ui/toast-store";
@@ -574,10 +574,15 @@ function DjPane({ store, dj, disabled, onAir }: { store: StudioStore; dj: DjStat
   const { channel } = useHost();
   const update = useUpdateChannel(channel.id);
   const on = djOn(channel.persona);
-  const toggle = (next: boolean) => {
+  const save = (change: { dj: boolean } | { volume: number }) => {
     const sound = channel.persona.sound;
-    update.mutate({ persona: { ...channel.persona, sound: { ...sound, music: sound?.music ?? true, effects: sound?.effects ?? true, dj: next } } });
+    update.mutate({ persona: { ...channel.persona, sound: { ...sound, music: sound?.music ?? true, effects: sound?.effects ?? true, ...change } } });
   };
+  /** Where the slider is while it's dragged and until the save lands; then the saved one counts. */
+  const saved = djVolume(channel.persona);
+  const [dragged, setDragged] = useState<number | null>(null);
+  useEffect(() => setDragged(null), [saved]);
+  const volume = dragged ?? saved;
   const trouble = dj && onAir ? djTrouble(dj) : null;
   return (
     <section className={s.dj} aria-labelledby="dj-heading">
@@ -585,7 +590,12 @@ function DjPane({ store, dj, disabled, onAir }: { store: StudioStore; dj: DjStat
         <h2 id="dj-heading">Música</h2>
         {on && !onAir && <span className={s.paneHint}>Toca quando o apresentador entrar no ar</span>}
       </div>
-      <Switch label="Tocar música na live" hint="Faixas gravadas por músicos, com licença para live, por baixo da voz." checked={on} disabled={update.isPending} onChange={toggle} />
+      <Switch label="Tocar música na live" hint="Faixas gravadas por músicos, com licença para live, por baixo da voz." checked={on} disabled={update.isPending} onChange={(dj) => save({ dj })} />
+      {on && (
+        <Field label={`Volume da música: ${volume}%`}>
+          {() => <Slider label="Volume da música, em porcentagem" value={volume} min={5} max={100} step={5} onChange={setDragged} onCommit={(next) => (next === saved ? setDragged(null) : save({ volume: next }))} />}
+        </Field>
+      )}
       {dj?.track && <DjNowPlaying dj={dj} track={dj.track} store={store} disabled={disabled} />}
       {trouble && (
         <p className={s.paneHint} role="status">

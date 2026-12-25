@@ -20,7 +20,7 @@ import { displayName, type TurnKind, type TurnPlan } from "./prompt";
 /** Vote, game and challenge change what the whole room is doing: this long apart, whichever they are. */
 const BIG_GAP_MS = 90_000;
 const VOTE_GAP_MS = 3 * 60_000;
-const GAME_GAP_MS = 5 * 60_000;
+const GAME_GAP_MS = 2 * 60_000;
 const SHOW_GAP_MS = 45_000;
 const LATER_GAP_MS = 90_000;
 /** A kept idea comes back once it's had time to be forgotten. */
@@ -37,6 +37,15 @@ const NEXT_MIN_MS = 2 * 60_000;
 const SHOW_CHARS = 60;
 const SHOW_AGE_MS = 90_000;
 const VOTE_MIN_VIEWERS = 2;
+/**
+ * The host takes the lead (ADR-0070): with nothing for the room to do for
+ * this long, a turn that's up to the host is told to start something, and
+ * again after a while if it didn't.
+ */
+const LEAD_AFTER_MS = 75_000;
+const LEAD_AGAIN_MS = 60_000;
+/** What gives the whole room something to do. */
+const MOVES: ReadonlySet<ControlName> = new Set(["vote", "game", "challenge", "robot"]);
 
 /** Turns where the choice of what comes next is the host's. Gifts, game rounds and announcements have their own. */
 const FREE_TURNS: ReadonlySet<TurnKind> = new Set(["react", "show", "filler", "thread", "request", "segment_change"]);
@@ -108,6 +117,8 @@ export class HostControls {
   private showAt = -Infinity;
   private laterAt = -Infinity;
   private holdUntil = -Infinity;
+  private openedAt = -Infinity;
+  private ledAt = -Infinity;
   /** The segment the host already stretched, and the one it wrapped up (by when each started). */
   private stretched: number | null = null;
   private wrapped: number | null = null;
@@ -127,9 +138,30 @@ export class HostControls {
       // The segment's already changing, and only a message in front of the host can go on screen.
       if (plan.kind === "segment_change" && (name === "stay" || name === "next")) return false;
       if (name === "show" && !plan.items.some((item) => item.event.kind === "chat" || item.event.kind === "question")) return false;
+      // Told to do something now, not later. Staying on a talk that's going well, or leaving a dead one, is doing something.
+      if (plan.lead && name === "later") return false;
       return this.isOpen(name);
     });
     return open.length ? { ...plan, controls: open } : plan;
+  }
+
+  /** The show just opened: the room has its first minutes before anything is asked of the host. */
+  showOpened(now = this.now()): void {
+    this.openedAt = now;
+  }
+
+  /**
+   * It's time the host started something: the room has had nothing to do for
+   * a while, whoever started the last thing, and there's a move open. True
+   * once, then not again for a minute, so the turns between stay its own.
+   */
+  takeLead(now = this.now()): boolean {
+    const last = Math.max(this.openedAt, this.bigAt, this.room.lastGame().endedAt, this.room.lastChallengeAt());
+    if (now - last < LEAD_AFTER_MS || now - this.ledAt < LEAD_AGAIN_MS || this.holding(now)) return false;
+    if (![...MOVES].some((name) => this.isOpen(name))) return false;
+    this.ledAt = now;
+    this.room.log?.debug("nothing going on for a while: the host is told to start something");
+    return true;
   }
 
   private isOpen(name: ControlName): boolean {
@@ -381,7 +413,7 @@ export class HostControls {
     if (usage.length) this.room.log?.info(`host controls: ${usage.map(([name, { used, refused }]) => `${name} ${used} used, ${refused} refused`).join("; ")}`);
     this.counts.clear();
     this.vote = null;
-    this.bigAt = this.voteAt = this.gameAt = this.showAt = this.laterAt = this.holdUntil = -Infinity;
+    this.bigAt = this.voteAt = this.gameAt = this.showAt = this.laterAt = this.holdUntil = this.openedAt = this.ledAt = -Infinity;
     this.stretched = this.wrapped = null;
   }
 

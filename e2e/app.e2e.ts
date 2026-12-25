@@ -209,6 +209,29 @@ test("the studio reloads the stage in OBS", async ({ page, context, request }) =
   await stage.close();
 });
 
+test("the music's volume changes during the live, and is saved", async ({ page, request }) => {
+  const problems = watchConsole(page);
+  const headers = { origin: "http://localhost:8099" };
+  const created = await request.post("/api/channels", { data: { name: "Volume" }, headers });
+  const { channel } = (await created.json()) as { channel: { id: string } };
+  await request.post(`/api/channels/${channel.id}/start`, { headers });
+  const saved = async () => ((await (await request.get(`/api/channels/${channel.id}`)).json()) as { channel: { persona: { sound?: { volume?: number } } } }).channel.persona.sound?.volume;
+
+  await page.goto(`/app/hosts/${channel.id}`);
+  const slider = page.getByRole("slider", { name: "Volume da música, em porcentagem" });
+  await expect(slider).toHaveAttribute("aria-valuenow", "50");
+  await slider.press("ArrowLeft");
+  await slider.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuenow", "40");
+  await expect(page.getByText("Volume da música: 40%")).toBeVisible();
+  await expect.poll(saved).toBe(40);
+
+  await page.goto(`/app/hosts/${channel.id}/character?tab=voice`);
+  await expect(page.getByRole("slider", { name: "Volume da música, em porcentagem" })).toHaveAttribute("aria-valuenow", "40");
+  await request.post(`/api/channels/${channel.id}/stop`, { headers });
+  expect(problems).toEqual([]);
+});
+
 test("unknown stage links explain themselves", async ({ request }) => {
   const res = await request.get("/s/not-a-real-key");
   expect(res.status()).toBe(404);

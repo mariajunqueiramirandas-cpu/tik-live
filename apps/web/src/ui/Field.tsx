@@ -134,9 +134,9 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Slider({ value, min, max, step = 1, onChange, label }: { value: number; min: number; max: number; step?: number; onChange: (v: number) => void; label: string }) {
+export function Slider({ value, min, max, step = 1, onChange, onCommit, label }: { value: number; min: number; max: number; step?: number; onChange: (v: number) => void; /** Once, when the drag ends or a key lands. */ onCommit?: (v: number) => void; label: string }) {
   return (
-    <RadixSlider.Root className={s.slider} value={[value]} min={min} max={max} step={step} onValueChange={([v]) => onChange(v ?? value)} aria-label={label}>
+    <RadixSlider.Root className={s.slider} value={[value]} min={min} max={max} step={step} onValueChange={([v]) => onChange(v ?? value)} onValueCommit={([v]) => onCommit?.(v ?? value)} aria-label={label}>
       <RadixSlider.Track className={s.track}>
         <RadixSlider.Range className={s.range} />
       </RadixSlider.Track>
