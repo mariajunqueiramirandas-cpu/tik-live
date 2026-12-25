@@ -49,11 +49,11 @@ describe("stageSocketUrl", () => {
 });
 
 describe("reconnectDelay", () => {
-  it("doubles from 0.5 s to a 10 s ceiling with jitter", () => {
-    expect(reconnectDelay(0, () => 1)).toBe(500);
-    expect(reconnectDelay(1, () => 1)).toBe(1000);
-    expect(reconnectDelay(10, () => 1)).toBe(10_000);
-    expect(reconnectDelay(10, () => 0)).toBe(5000);
+  it("doubles from 2 s to a 15 s ceiling with jitter", () => {
+    expect(reconnectDelay(0, () => 1)).toBe(2000);
+    expect(reconnectDelay(1, () => 1)).toBe(4000);
+    expect(reconnectDelay(10, () => 1)).toBe(15_000);
+    expect(reconnectDelay(10, () => 0)).toBe(7500);
   });
 });
 
@@ -97,14 +97,14 @@ describe("connectStage", () => {
     socket().open();
     socket().drop();
     expect(states.at(-1)).toBe("reconnecting");
-    expect(timers.runNext()).toBe(500);
+    expect(timers.runNext()).toBe(2000);
     expect(FakeSocket.instances).toHaveLength(2);
     socket().drop();
-    expect(timers.runNext()).toBe(1000);
+    expect(timers.runNext()).toBe(4000);
     socket().open();
     expect(states.at(-1)).toBe("connected");
     socket().drop();
-    expect(timers.runNext()).toBe(500); // backoff resets after a good connection
+    expect(timers.runNext()).toBe(2000); // backoff resets after a good connection
   });
 
   it("retries promptly after the server says it is restarting", () => {

@@ -48,8 +48,8 @@ export interface StageConnection {
 export const CLOSE_REVOKED = 4001;
 export const CLOSE_GONE = 4004;
 
-const MIN_DELAY_MS = 500;
-const MAX_DELAY_MS = 10_000;
+const MIN_DELAY_MS = 2_000;
+const MAX_DELAY_MS = 15_000;
 const RELOAD_GUARD_KEY = "lantern.stage.reloadedAt";
 /**
  * A live page tells the server it's there this often, from a timer rather

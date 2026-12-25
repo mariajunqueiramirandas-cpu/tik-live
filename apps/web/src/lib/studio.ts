@@ -101,7 +101,7 @@ export class StudioStore {
       this.socket = null;
       ws?.close(1000);
       this.set({ connection: "closed" });
-    }, 2000);
+    }, 10_000);
   }
 
   private connect(): void {

@@ -358,3 +358,34 @@ describe("StageHub streaming audio", () => {
     after();
   });
 });
+
+describe("StageHub reconnect rate limiting", () => {
+  it("refuses a reconnect within 1 s of a disconnect, accepts after", () => {
+    const { hub, clock, attach, after } = setup();
+    const first = attach("obs", "program");
+    expect(first.closedWith).toBeUndefined();
+    hub.detach("obs");
+    const fast = attach("obs2", "program");
+    expect(fast.closedWith).toBe(4008);
+    expect(hub.counts().program).toBe(0);
+    clock.advance(1_000);
+    const slow = attach("obs3", "program");
+    expect(slow.closedWith).toBeUndefined();
+    expect(hub.counts().program).toBe(1);
+    after();
+  });
+
+  it("tracks roles independently", () => {
+    const { hub, clock, attach, after } = setup();
+    attach("obs", "program");
+    hub.detach("obs");
+    const preview = attach("studio", "preview");
+    expect(preview.closedWith).toBeUndefined();
+    const fast = attach("obs2", "program");
+    expect(fast.closedWith).toBe(4008);
+    clock.advance(1_000);
+    const ok = attach("obs3", "program");
+    expect(ok.closedWith).toBeUndefined();
+    after();
+  });
+});
