@@ -1,4 +1,4 @@
-import { Mistral } from "@mistralai/mistralai";
+import type { MistralClient } from "../mistral";
 import { wellFormedDeep, type SafetySettings } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import { PERKS } from "../perks";
@@ -109,7 +109,7 @@ const VERDICT_SCHEMA = {
 } as const;
 
 export interface MistralModeratorOptions {
-  client: Mistral;
+  client: MistralClient;
   model: string;
   settings: Pick<SafetySettings, "strictness" | "avoidTopics" | "giftAsks" | "giftPerks">;
   /** Stable per-channel key for Mistral prompt caching (the policy prefix is shared). */
