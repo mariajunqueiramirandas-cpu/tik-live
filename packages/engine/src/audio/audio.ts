@@ -12,8 +12,10 @@ import { syllableEnvelope, type Envelope, type MouthShape } from "./envelope";
 export interface PlaybackHandle {
   /** Resolves when the line finished (or was stopped). */
   done: Promise<void>;
-  /** Seconds the line will take, known once audio decodes. */
+  /** Seconds the line will take. For a line still streaming in, the best estimate so far; read it live. */
   duration: number;
+  /** Seconds of the line heard so far, on the audio clock. Absent without audio: the caller's own clock is right. */
+  elapsed?(): number;
   stop(): void;
 }
 
@@ -203,6 +205,8 @@ export class AudioEngine {
     const sources: AudioBufferSourceNode[] = [];
     let nextTime = ctx.currentTime + 0.06;
     let totalSeconds = 0;
+    /** How long the line should take until the stream ends and says how long it is. */
+    const estimate = fallbackMs / 1000 / rate;
     let leftover = new Uint8Array(0);
     let endedCount = 0;
     let streamDone = false;
@@ -211,7 +215,9 @@ export class AudioEngine {
 
     const handle: PlaybackHandle = {
       done: Promise.resolve(),
-      duration: fallbackMs / 1000,
+      duration: estimate,
+      // What's scheduled minus what's still ahead: holds still while the stream runs dry.
+      elapsed: () => Math.max(0, totalSeconds - Math.max(0, nextTime - ctx.currentTime)),
       stop: () => this.stopIf(token),
     };
 
@@ -290,12 +296,14 @@ export class AudioEngine {
             nextTime += buffer.duration / rate;
             totalSeconds += buffer.duration / rate;
             sources.push(source);
-            handle.duration = totalSeconds;
+            // The chunks so far are not the line: the first one is a fraction of a second.
+            handle.duration = Math.max(estimate, totalSeconds);
           }
         } catch {
           // Stream broke mid-line: play out what was scheduled, then finish.
         }
         streamDone = true;
+        handle.duration = totalSeconds;
         scheduleEnd();
       })();
     });
@@ -496,8 +504,9 @@ export class AudioEngine {
       const watchdog = setTimeout(finish, duration * 1000 + END_SLACK_MS);
     });
     // A hair of lead time keeps the start sample-accurate and glitch-free.
-    source.start(ctx.currentTime + 0.02);
-    return { done, duration, stop: () => this.stopIf(token) };
+    const startAt = ctx.currentTime + 0.02;
+    source.start(startAt);
+    return { done, duration, elapsed: () => Math.max(0, ctx.currentTime - startAt), stop: () => this.stopIf(token) };
   }
 
   private playEnvelope(text: string, durationMs: number, token: number): PlaybackHandle {

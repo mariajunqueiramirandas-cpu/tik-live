@@ -185,7 +185,8 @@ export async function speakVoxtralStream(options: VoxtralTtsOptions, input: stri
   return {
     mime: "audio/pcm",
     data: first,
-    durationMs: estimateSpeechMs(input),
+    // The emotion tag is a direction, not words to say.
+    durationMs: estimateSpeechMs(input.replace(/^\[emotion=[^\]]*\]\s*/, "")),
     costUsd: estimateTtsCostUsd(options.model, Buffer.byteLength(input)),
     stream: { chunks, sampleRate: stream.sampleRate, done: stream.done },
   };

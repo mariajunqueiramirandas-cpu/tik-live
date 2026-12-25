@@ -136,6 +136,48 @@ describe("AudioEngine streaming PCM playback", () => {
     engine.destroy();
   });
 
+  it("tells the caption how long the line is, not the first chunk, and where the voice is in it", async () => {
+    let ctx!: StreamAudioContext;
+    globalThis.AudioContext = class extends StreamAudioContext {
+      constructor() {
+        super();
+        ctx = this;
+      }
+    } as unknown as typeof AudioContext;
+    let audio!: ReadableStreamDefaultController<Uint8Array>;
+    const engine = new AudioEngine({
+      fetch: async () =>
+        new Response(new ReadableStream<Uint8Array>({ start: (controller) => void (audio = controller) }), {
+          headers: { "content-type": "audio/pcm", "x-audio-sample-rate": "24000" },
+        }),
+    });
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    const seconds = (s: number) => pcm16Bytes(Array.from({ length: 24_000 * s }, () => 1_000));
+
+    const playing = engine.play("Hugo e vini, valeu!", "/api/stage/k/audio/c4?stream=1", 4_000);
+    await tick();
+    audio.enqueue(seconds(0.1));
+    const handle = await playing;
+    await tick();
+    expect(handle.duration).toBe(4);
+    expect(handle.elapsed!()).toBe(0);
+
+    audio.enqueue(seconds(0.9));
+    await tick();
+    ctx.currentTime = 0.56; // the line started at 0.06
+    expect(handle.elapsed!()).toBeCloseTo(0.5, 5);
+    ctx.currentTime = 3; // the stream ran dry after its first second: the caption waits with the voice
+    expect(handle.elapsed!()).toBeCloseTo(1, 5);
+
+    audio.enqueue(seconds(2));
+    audio.close();
+    await tick();
+    expect(handle.duration).toBeCloseTo(3, 5); // the real length, now that it's known
+    ctx.currentTime = 4.02;
+    expect(handle.elapsed!()).toBeCloseTo(2, 5);
+    engine.destroy();
+  });
+
   it("falls back to the silent envelope when AudioContext is suspended", async () => {
     let ctx!: StreamAudioContext;
     globalThis.AudioContext = class extends StreamAudioContext {

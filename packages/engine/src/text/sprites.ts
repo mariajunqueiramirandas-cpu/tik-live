@@ -109,13 +109,20 @@ const CAPTION = { centerX: 540, top: 906, maxWidth: 920, maxLines: 3, sizes: [78
 /** During games the caption sits under the board, still above TikTok's comment feed. */
 const GAME_CAPTION = { top: 1206, maxLines: 2, sizes: [46, 42, 38] };
 
+/** The voice a caption follows. `duration` may be corrected while the line plays. */
+export interface CaptionVoice {
+  readonly duration: number;
+  /** Seconds heard so far. Without it (no audio), the stage's clock counts from the start. */
+  elapsed?(): number;
+}
+
 /** The spoken line, revealed word by word in time with the voice. */
 export class Caption {
   readonly sprite: TextSprite;
   private layout: CaptionLayout | null = null;
   private text = "";
   private startedAt = -1;
-  private durationS = 1;
+  private voice: CaptionVoice | null = null;
   private shownWord = -2;
   private glow = "#7CF5FF";
   private fadeAt = -1;
@@ -133,14 +140,9 @@ export class Caption {
   /** New line: lay it out now; the reveal starts with `start()`. */
   show(text: string): void {
     this.text = text;
-    const fit = this.game ? GAME_CAPTION : CAPTION;
-    this.layout = layoutCaption(text, {
-      maxWidth: CAPTION.maxWidth,
-      maxLines: fit.maxLines,
-      fontSizes: fit.sizes,
-      measure: (size) => measureWith(`400 ${size}px ${FONT_FAMILY}`),
-    });
+    this.relayout();
     this.startedAt = -1;
+    this.voice = null;
     this.shownWord = -2;
     this.fadeAt = -1;
     this.sprite.opacity.target = 1;
@@ -148,14 +150,15 @@ export class Caption {
     this.sprite.offsetY.target = 0;
   }
 
-  start(now: number, durationS: number): void {
+  start(now: number, voice: CaptionVoice): void {
     this.startedAt = now;
-    this.durationS = Math.max(0.4, durationS);
+    this.voice = voice;
   }
 
   /** Called when speech ends: hold the full line briefly, then fade. */
   finish(now: number): void {
     this.startedAt = -1;
+    this.voice = null;
     this.shownWord = (this.layout?.words.length ?? 0) - 1;
     this.fadeAt = now + 1.6;
   }
@@ -165,9 +168,28 @@ export class Caption {
     this.fadeAt = -1;
   }
 
-  /** Invalidates the raster (fonts loaded, scale changed). */
+  /** Repaints what's up (fonts loaded, scale changed), without losing its place in the line. */
   invalidate(): void {
-    if (this.text) this.show(this.text);
+    if (this.layout) this.relayout();
+  }
+
+  private relayout(): void {
+    const fit = this.game ? GAME_CAPTION : CAPTION;
+    this.layout = layoutCaption(this.text, {
+      maxWidth: CAPTION.maxWidth,
+      maxLines: fit.maxLines,
+      fontSizes: fit.sizes,
+      measure: (size) => measureWith(`400 ${size}px ${FONT_FAMILY}`),
+    });
+    // Zero width: the next update paints it from scratch.
+    this.sprite.width = 0;
+  }
+
+  /** The word being said. Never goes back: a line that turns out longer than estimated waits instead. */
+  private spokenWord(words: CaptionLayout["words"], now: number): number {
+    const elapsed = this.voice?.elapsed?.() ?? now - this.startedAt;
+    const duration = Math.max(0.4, this.voice?.duration ?? 0);
+    return Math.max(this.shownWord, wordAtProgress(words, elapsed / duration));
   }
 
   /** `game` 0..1: how far the stage is into game layout (the caption moves down). */
@@ -176,21 +198,13 @@ export class Caption {
     if (game > 0.5 !== this.game) {
       // Re-fit at the size for where it's going; keep the reveal where it was.
       this.game = !this.game;
-      if (this.layout) {
-        this.layout = layoutCaption(this.text, {
-          maxWidth: CAPTION.maxWidth,
-          maxLines: this.game ? GAME_CAPTION.maxLines : CAPTION.maxLines,
-          fontSizes: this.game ? GAME_CAPTION.sizes : CAPTION.sizes,
-          measure: (size) => measureWith(`400 ${size}px ${FONT_FAMILY}`),
-        });
-        this.sprite.width = 0;
-      }
+      if (this.layout) this.relayout();
     }
     this.sprite.y = CAPTION.top + (GAME_CAPTION.top - CAPTION.top) * game - CAPTION.pad;
     if (this.layout) {
       let word = this.shownWord;
       if (this.startedAt >= 0) {
-        word = wordAtProgress(this.layout.words, (now - this.startedAt) / this.durationS);
+        word = this.spokenWord(this.layout.words, now);
       } else if (this.shownWord === -2) {
         word = -1;
       }
