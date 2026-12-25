@@ -73,6 +73,8 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0065](0065-lenient-sem-filtro-moderation.md) | Extremely lenient Sem filtro moderation | Proposed (reviews speech only with `MODERATION_SPEECH`, 0067) |
 | [0066](0066-least-thinking-more-people.md) | The least thinking, more of the show, more people answered | Proposed |
 | [0067](0067-no-second-model-on-speech.md) | No second model on what the host says | Proposed |
+| [0068](0068-top-likers-beside-the-comments.md) | The top likers, beside the comments | Proposed |
+| [0069](0069-likes-move-the-room-on.md) | Likes move the room on to the next event | Proposed |
 | [0070](0070-the-host-takes-the-lead.md) | The host takes the lead | Proposed |
 | [0071](0071-the-music-has-a-volume.md) | The music has a volume, and starts low | Proposed |
 

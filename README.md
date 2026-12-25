@@ -93,6 +93,8 @@ TikTok LIVE ──(chat, gifts, likes, follows, joins)──► Triage
   segment or podium) with a countdown, and a card that takes turns between
   who sent the most likes in the last 15 minutes and the most diamonds in
   the last hour ([ADR-0028](docs/adr/0028-up-next-likes-and-loop-ranking.md)).
+  The top five likers are always up, right of TikTok's comments
+  ([ADR-0068](docs/adr/0068-top-likers-beside-the-comments.md)).
   The top gifters get the loud version: gold, a crowned first place, a glow
   around the card, and they cut in whenever a gift comes in.
 - **Gift combos, power-ups and a vote**: gifts in a row build a combo on
@@ -135,7 +137,8 @@ TikTok LIVE ──(chat, gifts, likes, follows, joins)──► Triage
   ([ADR-0037](docs/adr/0037-fan-levels-and-passers-by.md)).
 - **Goals the room unlocks**: everyone's diamonds together open an event for
   a few minutes (chat pelts the host with tomatoes, puts it on trial, makes
-  it jump...), likes open a taste of it, and chat votes for free on the next.
+  it jump...), likes open a taste of it, and after either one chat votes for free on the
+  next ([ADR-0069](docs/adr/0069-likes-move-the-room-on.md)).
   While the robot plays, the events hit its game. Targets follow the size
   and pace of the room, or the creator sets them
   ([ADR-0058](docs/adr/0058-what-the-room-unlocks.md)).

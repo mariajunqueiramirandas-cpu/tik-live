@@ -270,6 +270,7 @@ export const HUD: { schedule: StageServerPayload; likes: StageServerPayload; gif
       { name: "mari.souza", value: 1834 },
       { name: "thiago_k", value: 960 },
       { name: "joão.pedro.silva.oficial", value: 412 },
+      { name: "bia", value: 87 },
     ],
   },
   gifts: {

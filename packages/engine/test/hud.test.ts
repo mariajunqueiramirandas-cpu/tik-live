@@ -2,7 +2,7 @@ import { hintPages, rowsThatFit } from "../src/text/powers";
 import { describe, expect, it } from "bun:test";
 import type { Challenge } from "@tik-live/shared";
 import { alertDetail } from "../src/engine";
-import { alertVerb, nextLabel, nextMood, toastLine, toastSlots, voteTab } from "../src/text/hud";
+import { alertVerb, likerPlaces, nextLabel, nextMood, toastLine, toastSlots, voteTab } from "../src/text/hud";
 import { formatClock, goalLeft, goalNear, goalPercent, pickHeader, ringFraction, wrapLines } from "../src/text/kit";
 import { lasting, TASTE_LABEL, thanksLine } from "../src/text/room";
 import { challengeBarText, challengeFraction, challengeHeadline, MomentQueue, tileReveal, type MomentKind } from "../src/text/spotlight";
@@ -206,5 +206,14 @@ describe("the card of what gifts changed", () => {
     const pages = hintPages(["NOVELA", "NARRADOR", "VILÃO", "POETA"], 16, (text) => text.length);
     expect(pages).toEqual(["NOVELA", "NARRADOR · VILÃO", "POETA"]);
     expect(hintPages([], 10, (text) => text.length)).toEqual([]);
+  });
+});
+
+describe("the top likers beside the comments (ADR-0068)", () => {
+  it("always has five places: who's on it, the next one open, the rest empty", () => {
+    const places = likerPlaces([{ name: "mari", value: 12_340 }, { name: "duda", value: 960 }]);
+    expect(places).toEqual([{ kind: "liker", name: "mari", count: "12,3 mil" }, { kind: "liker", name: "duda", count: "960" }, { kind: "open" }, { kind: "empty" }, { kind: "empty" }]);
+    const full = Array.from({ length: 7 }, (_, i) => ({ name: `v${i}`, value: 10 - i }));
+    expect(likerPlaces(full).map((place) => place.kind)).toEqual(["liker", "liker", "liker", "liker", "liker"]);
   });
 });

@@ -1,4 +1,4 @@
-import type { GiftSumView, KingView, AlertKind, LeaderBoard, LeaderRow, Ticker, UpNextItem } from "@tik-live/shared";
+import { LEADERS_MAX, type GiftSumView, type KingView, type AlertKind, type LeaderBoard, type LeaderRow, type Ticker, type UpNextItem } from "@tik-live/shared";
 import { Spring, SPRINGS } from "../anim/spring";
 import type { Gl } from "../gl/gl";
 import {
@@ -43,6 +43,7 @@ import {
   WAY_COLORS,
   WAY_MARKS,
   WHITE,
+  windowLabel,
   wrapToFit,
   YELLOW,
   type Canvas2D,
@@ -63,6 +64,8 @@ import { PLAQUE_LEFT } from "./powers";
  *   the always-on support line, and alerts as name cards.
  * - Up next rests in the moment stage under the character (`spotlight.ts`)
  *   and moves to the top of the left column during a game.
+ * - Right of TikTok's comments, the top five likers (ADR-0068), at rest and in
+ *   a game alike.
  *
  * During a game the side cards fold to one line per row and end above the
  * board. Painted when content changes; anything that counts or fills
@@ -780,6 +783,116 @@ export class LeaderCard {
       crossfade,
       now,
     );
+  }
+}
+
+// ---- the top likers ---------------------------------------------------------------
+
+const LIKERS = { head: 64, row: 76, foot: 12 };
+
+/** One place on the top likers' sheet: somebody, the next one open, or an empty one. */
+export type LikerPlace = { kind: "liker"; name: string; count: string } | { kind: "open" } | { kind: "empty" };
+
+/** All five places, always: the first free one is an invitation. */
+export function likerPlaces(rows: readonly LeaderRow[]): LikerPlace[] {
+  return Array.from({ length: LEADERS_MAX }, (_, i) => {
+    const row = rows[i];
+    if (row) return { kind: "liker", name: row.name, count: formatCount(row.value) };
+    return { kind: i === rows.length ? "open" : "empty" };
+  });
+}
+
+/**
+ * Who taps the most, five of them, right of TikTok's comments (ADR-0068). A
+ * long comment runs over its left side, so the sheet is black (comments are
+ * white) and what's there is the place's number, which the order says anyway.
+ * Its size never changes, so nothing jumps beside the chat.
+ */
+export class LikersCard {
+  readonly sprite: TextSprite;
+  private rows: readonly LeaderRow[] = [];
+  private windowMin = 15;
+
+  constructor(gl: Gl) {
+    this.sprite = new TextSprite(gl);
+  }
+
+  set(rows: readonly LeaderRow[], windowMin: number, now: number, scale: number): void {
+    const before = this.rows;
+    this.rows = rows.slice(0, LEADERS_MAX);
+    this.windowMin = windowMin;
+    if (!this.rows.length) {
+      this.sprite.opacity.target = 0;
+      return;
+    }
+    const wasHidden = this.sprite.opacity.target === 0;
+    this.paint(scale, !wasHidden, now);
+    enter(this.sprite, wasHidden);
+    // Somebody climbed, or just got on it.
+    if (!wasHidden && this.rows.some((row, i) => row.name !== before[i]?.name)) this.sprite.pop(1.04);
+  }
+
+  update(dt: number, now: number): void {
+    this.sprite.update(dt, now);
+  }
+
+  repaint(scale: number): void {
+    if (this.rows.length) this.paint(scale, false, 0);
+  }
+
+  private paint(scale: number, crossfade: boolean, now: number): void {
+    const width = HUD.likersWidth;
+    const height = LIKERS.head + LIKERS.row * LEADERS_MAX + LIKERS.foot;
+    place(this.sprite, HUD.right - width, HUD.likersTop);
+    paintPanel(
+      this.sprite,
+      width,
+      height,
+      scale,
+      (ctx) => {
+        paper(ctx, 0, 0, width, height, BLACK, { seed: 57 });
+        heart(ctx, 34, 36, 34, PINK);
+        ctx.font = slim(36);
+        ctx.textAlign = "right";
+        ctx.fillStyle = WHITE;
+        const window = windowLabel(this.windowMin);
+        ctx.fillText(window, width - 16, 50);
+        ctx.textAlign = "left";
+        const title = shrinkToFit("TOP CURTIDAS", slim, 42, 34, width - 60 - 16 - 14 - measureWith(slim(36))(window));
+        ctx.font = title.font;
+        ctx.fillStyle = PINK;
+        ctx.fillText(title.text, 60, 51);
+        likerPlaces(this.rows).forEach((at, i) => this.row(ctx, at, i, LIKERS.head + i * LIKERS.row, width));
+      },
+      crossfade,
+      now,
+    );
+  }
+
+  private row(ctx: Canvas2D, at: LikerPlace, index: number, y: number, width: number): void {
+    const first = index === 0;
+    const x = 10;
+    const w = width - x * 2;
+    const base = y + LIKERS.row / 2;
+    ctx.fillStyle = first ? PINK : "#2B2622";
+    ctx.fillRect(x, y + 3, w, LIKERS.row - 6);
+    ctx.font = fat(40);
+    ctx.fillStyle = first ? BLACK : at.kind === "empty" ? "#6B635B" : PINK;
+    ctx.fillText(String(index + 1), x + 12, base + 15);
+    if (at.kind === "empty") return;
+    const textX = x + 56;
+    const count = at.kind === "liker" ? at.count : "";
+    const countFont = slim(38);
+    const countW = count ? measureWith(countFont)(count) + 14 : 0;
+    const name = shrinkToFit(at.kind === "liker" ? at.name : "Toque na tela!", slim, 42, 34, x + w - 12 - countW - textX);
+    ctx.font = name.font;
+    ctx.fillStyle = first ? BLACK : at.kind === "open" ? YELLOW : WHITE;
+    ctx.fillText(name.text, textX, base + name.size * 0.38);
+    ctx.font = countFont;
+    ctx.fillStyle = first ? BLACK : WHITE;
+    ctx.textAlign = "right";
+    ctx.fillText(count, x + w - 12, base + 15);
+    ctx.textAlign = "left";
   }
 }
 

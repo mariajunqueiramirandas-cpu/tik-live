@@ -60,7 +60,8 @@ export function slim(size: number): string {
  * the top 80 px, and its "entrou" notices and comment feed cover everything
  * from y 1325 down. Inside it, top to bottom: the title and its chips, the
  * side cards flanking the character, the moment stage under the character,
- * and the caption.
+ * and the caption. Under it, only the top likers (ADR-0068): beside the
+ * comments, and nothing anyone needs to follow the show.
  */
 export const HUD = {
   /** The side margin: the whole width shows, this just keeps cards off the edge. */
@@ -81,8 +82,11 @@ export const HUD = {
   stageHeight: 184,
   /** In a game, where the board starts: side panels end above it. */
   boardTop: 440,
-  /** Where TikTok's notices and comments start: nothing to read below this. */
+  /** Where TikTok's notices and comments start: nothing a viewer needs below this. */
   safeBottom: 1310,
+  /** The top likers, right of the comments: they start at the left and most end before this. Over TikTok's input bar (y 1908). */
+  likersTop: 1384,
+  likersWidth: 372,
 } as const;
 
 /** How wide a side column is, at rest or in a game. */

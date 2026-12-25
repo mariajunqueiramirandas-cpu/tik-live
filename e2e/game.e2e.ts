@@ -9,6 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
 const LAB = "http://localhost:5199/lab.html?clock=manual&caption=0";
 
 type Rgba = [number, number, number, number];
+type Rect = [number, number, number, number];
 
 /** Accent per scene (packages/engine/src/game/model.ts PALETTES). */
 const ACCENTS: Record<string, [number, number, number]> = {
@@ -223,11 +224,22 @@ test("each class of gift takes more of the stage than the one below it", async (
   }
 });
 
-test("nothing a viewer reads is drawn where TikTok's notices and comments go", async ({ page }) => {
-  // Measured on a phone: TikTok's "entrou" notices and comment feed cover the stream from y 1325 down.
+test("only the top likers are drawn beside TikTok's notices and comments, and nothing under them", async ({ page }) => {
+  // Measured on a phone: TikTok's "entrou" notices and comment feed cover the stream from y 1325 down,
+  // starting at the left. The top likers have the right side (ADR-0068), above the input bar (y 1908).
+  const comments: Rect = [60, 1330, 640, 1900];
+  const likers: Rect = [660, 1384, 1032, 1844];
+  const around: Rect[] = [[640, 1330, 1032, 1370], [640, 1856, 1032, 1900]];
   await open(page, "bare");
   await page.evaluate(() => (window as any).__lab.frame(2));
-  const empty = await count(page, [60, 1330, 1020, 1900], 10, "bright");
+  const empty = await count(page, comments, 10, "bright");
+  const emptyAround = await Promise.all(around.map((rect) => count(page, rect, 10, "bright")));
+  const emptyLikers = await count(page, likers, 4, "bright");
+  const check = async (name: string) => {
+    expect(await count(page, comments, 10, "bright"), `${name}: under the comments`).toBeLessThanOrEqual(empty + 6);
+    for (const [i, rect] of around.entries()) expect(await count(page, rect, 10, "bright"), `${name}: around the top likers`).toBeLessThanOrEqual((emptyAround[i] as number) + 6);
+    expect(await count(page, likers, 4, "bright"), `${name}: the top likers`).toBeGreaterThan(emptyLikers + 200);
+  };
   for (const name of ["trivia", "truefalse", "poll4", "tug", "potato", "scoreboard"]) {
     await page.evaluate((scene) => {
       const lab = (window as any).__lab;
@@ -238,7 +250,7 @@ test("nothing a viewer reads is drawn where TikTok's notices and comments go", a
       lab.caption("Rodada quatro de cinco, e agora é a pergunta mais difícil de todas, valendo pontos em dobro!");
     }, name);
     await page.evaluate(() => (window as any).__lab.frame(((window as any).__t = ((window as any).__t ?? 2) + 3)));
-    expect(await count(page, [60, 1330, 1020, 1900], 10, "bright"), `${name}: below y 1325`).toBeLessThanOrEqual(empty + 6);
+    await check(name);
   }
   // And at rest: the caption ends above it too.
   await page.evaluate(() => {
@@ -247,6 +259,6 @@ test("nothing a viewer reads is drawn where TikTok's notices and comments go", a
     lab.caption("Chat, vocês estão prontos para a próxima rodada? Valendo pontos em dobro pra quem acertar primeiro!");
     lab.frame(((window as any).__t += 4));
   });
-  expect(await count(page, [60, 1330, 1020, 1900], 10, "bright"), "at rest: below y 1325").toBeLessThanOrEqual(empty + 6);
+  await check("at rest");
   expect(await error(page)).toBeNull();
 });

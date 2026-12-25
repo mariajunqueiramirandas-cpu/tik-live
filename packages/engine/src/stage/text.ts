@@ -1,5 +1,5 @@
 import type { GiftPowers, LeaderBoard, LeaderRow, RoomView } from "@tik-live/shared";
-import { Alerts, Chrome, giftCameIn, LeaderCard, SupportTicker, toastSlots, UpNext, type NextPlacement } from "../text/hud";
+import { Alerts, Chrome, giftCameIn, LeaderCard, LikersCard, SupportTicker, toastSlots, UpNext, type NextPlacement } from "../text/hud";
 import { HUD } from "../text/kit";
 import { ChallengeBanner, GiftShowcase, HookBanner, MomentStage, SupportBanner } from "../text/spotlight";
 import { LegendPlaque, PowerCard, poweredTitle } from "../text/powers";
@@ -27,6 +27,7 @@ function podiumKey(rows: readonly LeaderRow[]): string {
  * reached or a ranking's top three take turns, and up next rests when
  * nothing else is up; then the caption. During a game the side cards fold,
  * up next moves atop the left column, and the stage gives way to the board.
+ * Beside TikTok's comments, always, the top five likers (ADR-0068).
  */
 export class TextLayer implements Layer {
   readonly caption: Caption;
@@ -34,6 +35,8 @@ export class TextLayer implements Layer {
   readonly chrome: Chrome;
   readonly upNext: UpNext;
   readonly card: LeaderCard;
+  /** The top five likers, right of TikTok's comments (ADR-0068). */
+  readonly likers: LikersCard;
   /** What the room is unlocking (ADR-0058): the card, what to type, and the poster when it gets there. */
   readonly room: RoomCard;
   readonly roomBanner: RoomBanner;
@@ -56,6 +59,7 @@ export class TextLayer implements Layer {
     this.chrome = new Chrome(ctx.gl);
     this.upNext = new UpNext(ctx.gl);
     this.card = new LeaderCard(ctx.gl);
+    this.likers = new LikersCard(ctx.gl);
     this.room = new RoomCard(ctx.gl);
     this.roomBanner = new RoomBanner(ctx.gl);
     this.poster = new RoomPoster(ctx.gl);
@@ -98,12 +102,13 @@ export class TextLayer implements Layer {
     this.chrome.takeTitle(poweredTitle(powers), this.plaque.active, scale);
   }
 
-  /** A ranking changed: the kings card, and the top three on the stage when it matters. */
+  /** A ranking changed: the kings card, the top likers by the comments, and the top three on the stage when it matters. */
   leaders(board: LeaderBoard, rows: readonly LeaderRow[], windowMin: number, now: number, scale: number): void {
     const before = this.card.rows(board);
     const moved = podiumKey(before) !== podiumKey(rows);
     const gift = board === "gifts" && giftCameIn(before, rows);
     this.card.set(board, rows, windowMin, now, scale);
+    if (board === "likes") this.likers.set(rows, windowMin, now, scale);
     if (board === "gifts" && (gift || moved) && rows.length) this.moments.queue.push("rank-gifts", now);
     // A new first place among the likers (not the first one ever).
     if (board === "likes" && before.length && (before[0]?.name ?? "") !== (rows[0]?.name ?? "")) this.moments.queue.push("rank-likes", now);
@@ -142,6 +147,7 @@ export class TextLayer implements Layer {
 
     // The edges.
     this.card.update(dt, f.t, this.upNext.columnHeight, compact, f.scale);
+    this.likers.update(dt, f.t);
     this.room.update(dt, f.t, compact, f.scale);
     // In a game the name cards share the support line's spot, and go first.
     const nameCard = compact && this.alerts.showing;
@@ -154,6 +160,7 @@ export class TextLayer implements Layer {
 
   draw(f: Frame): void {
     const { ctx } = this;
+    ctx.drawSprite(this.likers.sprite);
     ctx.drawSprite(this.chrome.title);
     ctx.drawSprite(this.card.sprite);
     ctx.drawSprite(this.room.sprite);
@@ -183,6 +190,7 @@ export class TextLayer implements Layer {
     this.chrome.repaint(scale);
     this.upNext.repaint(scale);
     this.card.repaint(scale);
+    this.likers.repaint(scale);
     this.room.repaint(scale);
     this.roomBanner.repaint(scale);
     this.poster.repaint(scale);
