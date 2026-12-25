@@ -125,8 +125,6 @@ export const liveStudioProbeSchema = z.object({
   stageInjected: z.boolean().optional(),
   /** The URL our stage source points at in Studio's saved scenes, so the dashboard can tell a stale one. */
   stageSourceUrl: z.string().max(500).nullable().optional(),
-  /** A stage source is waiting to be saved: Studio overwrites its scene file while open, so it's written once Studio closes. */
-  stagePending: z.boolean().optional(),
   /** Studio is open (its process or its control port), even when it isn't answering yet. */
   running: z.boolean().optional(),
   /** Studio refused our connection: it asks for Stream Deck token auth, which the agent can't provide. */
@@ -207,7 +205,6 @@ export const BRIDGE_ACTIONS = [
   "source",
   "vibe",
   "camera_effect",
-  "inject_stage",
 ] as const;
 export type BridgeAction = (typeof BRIDGE_ACTIONS)[number];
 
@@ -218,7 +215,6 @@ export const bridgeActionParamsSchema = z.object({
   cameraSource: z.string().max(200).optional(),
   cameraEffectType: z.string().max(200).optional(),
   cameraEffectId: z.string().max(200).optional(),
-  stageUrl: z.string().url().max(500).optional(),
 });
 export type BridgeActionParams = z.infer<typeof bridgeActionParamsSchema>;
 
@@ -238,7 +234,6 @@ export const liveStudioActionRequestSchema = z.discriminatedUnion("action", [
     cameraEffectType: z.string().trim().min(1).max(200),
     cameraEffectId: z.string().trim().min(1).max(200),
   }),
-  z.object({ action: z.literal("inject_stage") }),
   z.object({ action: z.literal("sync_handle") }),
 ]);
 export type LiveStudioActionRequest = z.infer<typeof liveStudioActionRequestSchema>;

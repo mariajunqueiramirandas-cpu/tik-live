@@ -9,7 +9,7 @@ import {
   type LiveStudioVibeItem,
 } from "../broadcast";
 import { StudioAuthError, StudioSocket, type StudioSettings } from "./socket";
-import { injectStageIntoTikTokStore, readLocalTikTokStore } from "./store";
+import { readLocalTikTokStore } from "./store";
 import { findLiveStudioExecutable, windowsStudioSystem, type StudioSystem } from "./system";
 
 export interface LiveStudioResult {
@@ -36,7 +36,6 @@ export interface LocalStudioController {
   toggleSource?(sourceId: string, scene?: string): Promise<LiveStudioResult>;
   triggerVibe?(vibeId: string): Promise<LiveStudioResult>;
   setCameraEffect?(params: CameraEffectParams): Promise<LiveStudioResult>;
-  injectStage?(stageUrl: string): Promise<LiveStudioResult>;
   /** Called when Studio's state changes, so the agent can report it right away. */
   onChange?(listener: () => void): () => void;
   close?(): void;
@@ -144,8 +143,6 @@ export class LocalLiveStudioController implements LocalStudioController {
   private queue: Promise<unknown> = Promise.resolve();
   private busy = 0;
   private startCancel: { cancelled: boolean } | null = null;
-  /** A stage link to save into Studio's scenes once Studio is closed. */
-  private pendingStageUrl: string | null = null;
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -187,7 +184,6 @@ export class LocalLiveStudioController implements LocalStudioController {
       });
     }
     const running = Boolean(socket) || this.authRequired || (await this.system.isStudioRunning());
-    if (!running) this.savePendingStage();
     const store = readLocalTikTokStore(this.ttStoreDir);
     const base: LiveStudioProbe = {
       connected: false,
@@ -201,7 +197,6 @@ export class LocalLiveStudioController implements LocalStudioController {
       ...(store.tiktokUsername ? { tiktokUsername: store.tiktokUsername } : {}),
       ...(store.stageInjected ? { stageInjected: true } : {}),
       ...(store.stageSourceUrl ? { stageSourceUrl: store.stageSourceUrl } : {}),
-      ...(this.pendingStageUrl ? { stagePending: true } : {}),
     };
     const settings = socket?.isReady ? socket.settings : null;
     if (!settings) return fitLiveStudioProbe(base);
@@ -505,33 +500,5 @@ export class LocalLiveStudioController implements LocalStudioController {
         ? { ok: true, detail: "Efeito de câmera alternado no TikTok LIVE Studio." }
         : { ok: false, detail: "Não foi possível aplicar o efeito de câmera (é preciso uma câmera na cena atual)." };
     });
-  }
-
-  /**
-   * Adds or updates the stage's Browser Source in Studio's saved scenes. Studio
-   * overwrites that file while open, so with Studio open the change waits and
-   * is saved as soon as Studio closes.
-   */
-  injectStage(stageUrl: string): Promise<LiveStudioResult> {
-    return this.exclusive(async () => {
-      const running = Boolean(await this.ensureSocket()) || this.authRequired || (await this.system.isStudioRunning());
-      if (!running) {
-        this.pendingStageUrl = null;
-        return injectStageIntoTikTokStore(stageUrl, this.ttStoreDir);
-      }
-      this.pendingStageUrl = stageUrl;
-      return {
-        ok: true,
-        detail: "Feche o TikTok LIVE Studio: a fonte do palco é gravada assim que ele fechar e aparece quando você abrir de novo. Deixe o agente aberto.",
-      };
-    });
-  }
-
-  private savePendingStage(): void {
-    const stageUrl = this.pendingStageUrl;
-    if (!stageUrl) return;
-    this.pendingStageUrl = null;
-    const result = injectStageIntoTikTokStore(stageUrl, this.ttStoreDir);
-    if (!result.ok) this.pendingStageUrl = stageUrl;
   }
 }

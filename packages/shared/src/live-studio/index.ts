@@ -14,5 +14,5 @@ export {
   type LocalStudioController,
 } from "./controller";
 export { StudioAuthError, StudioSocket, type StudioSettings } from "./socket";
-export { findDefaultTTStoreDir, injectStageIntoTikTokStore, readLocalTikTokStore, type LocalTikTokStore } from "./store";
+export { findDefaultTTStoreDir, readLocalTikTokStore, type LocalTikTokStore } from "./store";
 export { findLiveStudioExecutable, inertStudioSystem, isTcpPortOpen, windowsStudioSystem, type StudioSystem } from "./system";

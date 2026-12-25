@@ -181,8 +181,8 @@ Studio keeps its saved state, scenes included, in
 `{ state, version }` entry per internal service (`SourceService` holds the
 scenes). Studio's main process reads the file **once at start-up** and later
 writes its whole in-memory state back over it. An edit made while Studio is
-open is never seen and gets overwritten: write it only while Studio is
-closed, and it shows up the next time Studio opens. (code, verified)
+open is never seen and gets overwritten, so anything we could see there is
+whatever Studio last saved. We only read it. (code, verified)
 
 ## Telemetry
 

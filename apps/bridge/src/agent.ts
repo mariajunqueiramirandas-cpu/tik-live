@@ -10,6 +10,12 @@ import {
   type LiveStudioProbe,
 } from "@tik-live/shared";
 import { LocalLiveStudioController, type LocalStudioController } from "@tik-live/shared/live-studio";
+import {
+  createWindowsInjector,
+  PresenceSimulator,
+  type InputInjector,
+  type PresenceController,
+} from "./simulated-input";
 
 const BUSY_RETRY_MS = 30_000;
 
@@ -26,21 +32,26 @@ export type BridgeAgentOptions = BridgeConnection & {
   onLog?: (msg: string) => void;
   /** The server closed the connection for good (unpaired, stage link changed, host deleted, replaced); the agent has stopped. */
   onEnded?: (code: number, reason: string) => void;
+  /** Simulated hardware input while live; defaults on for Windows unless LANTERN_SIMULATED_INPUT=0. */
+  inputSimulation?: boolean;
+  inputInjector?: InputInjector | null;
+  /** Test seam; when set, no Notepad or FFI is created here. */
+  presence?: PresenceController | null;
 };
 
 /**
  * Runs on the user's PC, connects outbound to the Lantern server over
  * `/ws/bridge` (paired) or `/ws/bridge/:stageKey` (stage link), reports local
  * TikTok LIVE Studio state, and executes `launch`, `start`, `stop`, `probe`,
- * `highlight`, `recording`, `scene`, `source`, `vibe`, `camera_effect`, and
- * `inject_stage` commands on demand.
+ * `highlight`, `recording`, `scene`, `source`, `vibe`, and `camera_effect`
+ * commands on demand.
  */
 export class BridgeAgent {
   private readonly wsUrl: string;
   private readonly token: string | null;
-  private readonly stageUrl: string | null;
   private readonly onEnded: ((code: number, reason: string) => void) | undefined;
   private readonly controller: LocalStudioController;
+  private readonly presence: PresenceController | null;
   private readonly pollMs: number;
   private readonly reconnectMs: number;
   private readonly log: (msg: string) => void;
@@ -61,14 +72,20 @@ export class BridgeAgent {
     if ("token" in options) {
       this.wsUrl = bridgeDeviceWsUrl(options.server);
       this.token = options.token;
-      this.stageUrl = null;
     } else {
       this.wsUrl = toBridgeWsUrl(options.url);
       this.token = null;
-      this.stageUrl = /\/s\/[A-Za-z0-9_-]{16,64}/.test(options.url) ? options.url.trim() : null;
     }
     this.onEnded = options.onEnded;
     this.controller = options.controller ?? new LocalLiveStudioController();
+    if (options.presence !== undefined) {
+      this.presence = options.presence;
+    } else if (options.inputSimulation ?? process.env.LANTERN_SIMULATED_INPUT !== "0") {
+      const injector = options.inputInjector !== undefined ? options.inputInjector : createWindowsInjector();
+      this.presence = injector ? new PresenceSimulator({ injector }) : null;
+    } else {
+      this.presence = null;
+    }
     this.pollMs = options.pollMs ?? 3_000;
     this.reconnectMs = options.reconnectMs ?? 2_000;
     this.log = options.onLog ?? ((msg) => console.log(`[lantern-bridge] ${msg}`));
@@ -103,6 +120,7 @@ export class BridgeAgent {
     }
     this.unsubscribeChange?.();
     this.unsubscribeChange = null;
+    this.presence?.close();
     this.controller.close?.();
     if (this.ws) {
       try {
@@ -111,6 +129,17 @@ export class BridgeAgent {
         // Ignore close errors.
       }
       this.ws = null;
+    }
+  }
+
+  private syncPresence(probe: LiveStudioProbe): void {
+    const presence = this.presence;
+    if (!presence) return;
+    const live = probe.streamStatus === "live";
+    if (live && !presence.running) {
+      if (presence.start().ok) this.log("Simulação de entrada ativa durante a live.");
+    } else if (!live && presence.running) {
+      if (presence.stop()) this.log("Simulação de entrada parada.");
     }
   }
 
@@ -130,6 +159,7 @@ export class BridgeAgent {
     });
     this.probing = probing;
     const probe = await probing;
+    this.syncPresence(probe);
     const serialized = JSON.stringify(probe);
     if (force || serialized !== this.lastProbeJson) {
       this.lastProbeJson = serialized;
@@ -174,6 +204,8 @@ export class BridgeAgent {
         clearInterval(this.pollTimer);
         this.pollTimer = null;
       }
+      // No probe can confirm the stream is still on while the server is away.
+      this.presence?.stop();
       if (this.stopped) return;
       if (
         event.code === BRIDGE_CLOSE.unpaired ||
@@ -297,19 +329,6 @@ export class BridgeAgent {
             : { ok: false, detail: "Efeitos de câmera não suportados nesta versão do agente." };
           this.log(result.detail);
           break;
-        case "inject_stage": {
-          const stageUrl = params?.stageUrl ?? this.stageUrl;
-          if (!stageUrl) {
-            result = { ok: false, detail: "Link do palco não informado." };
-            break;
-          }
-          this.log("Configurando fonte de Navegador (Vincular) no TikTok LIVE Studio...");
-          result = this.controller.injectStage
-            ? await this.controller.injectStage(stageUrl)
-            : { ok: false, detail: "Injeção de cena não suportada nesta versão do agente." };
-          this.log(result.detail);
-          break;
-        }
         default:
           result = { ok: false, detail: "Esta versão do agente não conhece esse comando. Baixe o agente de novo no painel." };
       }

@@ -18,7 +18,7 @@ Server     apps/server/src/http/routes/channels.ts
 Agent      lantern-bridge.exe on the creator's PC  (apps/bridge/src/agent.ts)
            LocalLiveStudioController  (packages/shared/src/live-studio, shared with the server)
    │  (a) one long-lived socket.io connection to 127.0.0.1:<port>, subprotocol streamdeck_ttls_v1
-   │  (b) %APPDATA%\TikTok LIVE Studio\TTStore\services.json, only while Studio is closed
+   │  (b) %APPDATA%\TikTok LIVE Studio\TTStore\services.json (read-only)
    ▼
 TikTok LIVE Studio
 ```
@@ -73,13 +73,12 @@ to its Stream Deck room, holding the latest snapshot:
 | **Source** | Source chips (current scene) | `source` with the current scene and the source id | Ack `0` | 6 s / 10 s |
 | **Vibe** | Vibe chips; automatic on show cues (20 s cooldown) | `vibe` with the vibe id (a name is resolved) | Ack `0` | 5 s / 10 s |
 | **Camera effect** | Effects grouped by category, camera picker | `cameraeffects` with the category **name** | Ack `0`. Sending the same effect again removes it | 6 s / 10 s |
-| **Stage source** | "Configurar palco na cena"; after a stage-key change; legacy stage-link agents at start-up | Adds or updates the "Vincular" Browser Source in the current scene of `services.json`, atomically, with a `.lantern-backup` copy. With Studio open it waits (`stagePending`) and is written as soon as Studio closes | The written file is read back | — / 15 s |
 | **Sync handle** | "Detectar @usuário logado" | Nothing: reads the account from `services.json` | A valid handle | — |
 
 What the dashboard shows: whether Studio is connected, open but not ready,
 or refusing the agent; the logged-in account; whether the stage source
-points at the current stage link (or an old one, or is waiting for Studio to
-close); scenes and sources; vibes; camera effects; recording; whether a
+points at the current stage link (or an old one, which the creator has to
+update inside TikTok LIVE Studio); scenes and sources; vibes; camera effects; recording; whether a
 highlight can be saved now. Health says "Pausada" for a paused live.
 
 ## Reliability rules
@@ -111,8 +110,6 @@ Behavior to know about:
 
 - **Token auth.** If TikTok switches Studio to token auth, the agent can
   only report it (`authRequired`); tokens need an Elgato device plugged in.
-- **The stage source's geometry** (scale, zoom, preview size) is copied from
-  Studio 1.38.0 and assumes a portrait canvas.
 - **The device token** sits in `%APPDATA%\Lantern\bridge.json` as plain
   text, readable by the Windows user who paired. Removing the PC in the
   dashboard revokes it.

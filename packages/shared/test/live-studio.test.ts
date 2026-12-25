@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fitLiveStudioProbe, LIVE_STUDIO_ACTIONS, LIVE_STUDIO_SUBPROTOCOL, type LiveStudioProbe } from "../src/broadcast";
 import {
   AUTH_REQUIRED_DETAIL,
-  injectStageIntoTikTokStore,
   isTcpPortOpen,
   LocalLiveStudioController,
   readLocalTikTokStore,
@@ -221,23 +220,22 @@ describe("LocalLiveStudioController", () => {
 
 describe("TikTok LIVE Studio scene file", () => {
   const sceneId = "f9d3a8fc-1463-47c7-91f5-e6441262639e";
+  const stageUrl = "http://localhost:8080/s/abcdefgh12345678";
+  const rotatedUrl = "http://localhost:8080/s/zyxwvuts87654321";
 
-  function storeDir(extraSources: Record<string, unknown> = {}): string {
+  function fixture(sceneSource: Record<string, unknown>, currentSceneNew = sceneId): string {
     const dir = mkdtempSync(path.join(tmpdir(), "lantern-ttstore-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const store = {
       UserService: { state: { userInfo: { username: "curiosabolha", display_id: "curiosabolha" } }, version: 1 },
       SourceService: {
         state: {
-          currentSceneNew: sceneId,
-          scenes: [{ id: sceneId, name: "Câmera em tela cheia" }],
-          sceneSource: {
-            [sceneId]: {
-              order: ["src-1", ...Object.keys(extraSources)],
-              data: { "src-1": { id: "src-1", name: "Adesivo", type: "rankingSticker", visible: true }, ...extraSources },
-              theme: "Default",
-            },
-          },
+          currentSceneNew,
+          scenes: [
+            { id: sceneId, name: "Câmera em tela cheia" },
+            { id: "other-scene", name: "Só bate-papo" },
+          ],
+          sceneSource,
         },
         version: 1,
       },
@@ -246,78 +244,104 @@ describe("TikTok LIVE Studio scene file", () => {
     return dir;
   }
 
-  function browserSources(dir: string) {
-    const saved = JSON.parse(readFileSync(path.join(dir, "services.json"), "utf8"));
-    return (Object.values(saved.SourceService.state.sceneSource[sceneId].data) as Array<{ name: string; type: string; visible: boolean; payload?: { url?: string } }>).filter(
-      (s) => s.type === "browser",
-    );
+  function browserSource(url: string, name = "Vincular"): Record<string, unknown> {
+    return { id: "src-stage", name, type: "browser", visible: true, payload: { url, cx: 1080, cy: 1920, enableAudio: true } };
   }
 
-  it("adds the stage source, keeps a backup, and updates it in place when the stage key changes", () => {
-    const dir = storeDir();
+  it("reports the logged-in account and no stage source when the scenes have none", () => {
+    const dir = fixture({
+      [sceneId]: {
+        order: ["src-1"],
+        data: {
+          "src-1": { id: "src-1", name: "Adesivo", type: "rankingSticker", visible: true },
+          mine: browserSource("https://linktr.ee/eu", "vincular minhas redes"),
+        },
+        theme: "Default",
+      },
+    });
     expect(readLocalTikTokStore(dir)).toEqual({ tiktokUsername: "curiosabolha", stageInjected: false, stageSourceUrl: null });
-
-    const stageUrl = "http://localhost:8080/s/abcdefgh12345678";
-    const injected = injectStageIntoTikTokStore(stageUrl, dir);
-    expect(injected).toMatchObject({ ok: true, updatedExisting: false, sceneName: "Câmera em tela cheia" });
-    expect(existsSync(path.join(dir, "services.json.lantern-backup"))).toBe(true);
-    expect(readLocalTikTokStore(dir)).toEqual({ tiktokUsername: "curiosabolha", stageInjected: true, stageSourceUrl: stageUrl });
-
-    const rotatedUrl = "http://localhost:8080/s/zyxwvuts87654321";
-    expect(injectStageIntoTikTokStore(rotatedUrl, dir)).toMatchObject({ ok: true, updatedExisting: true });
-    const sources = browserSources(dir);
-    expect(sources).toHaveLength(1);
-    expect(sources[0]).toMatchObject({ name: "Vincular", visible: true, payload: { url: rotatedUrl, cx: 1080, cy: 1920, enableAudio: true } });
-    expect(readLocalTikTokStore(dir).stageSourceUrl).toBe(rotatedUrl);
   });
 
-  it("sees a rotated stage key even when the file keeps its size and timestamp", () => {
-    const dir = storeDir();
+  it("sees a stage Browser Source written by hand into Studio's scene file", () => {
+    const dir = fixture({
+      [sceneId]: {
+        order: ["src-1", "src-stage"],
+        data: {
+          "src-1": { id: "src-1", name: "Adesivo", type: "rankingSticker", visible: true },
+          "src-stage": browserSource(stageUrl),
+        },
+        theme: "Default",
+      },
+    });
+    expect(readLocalTikTokStore(dir)).toEqual({ tiktokUsername: "curiosabolha", stageInjected: true, stageSourceUrl: stageUrl });
+  });
+
+  it("picks up a stage source Studio rewrote, once the file changes", () => {
+    const dir = fixture({
+      [sceneId]: {
+        order: ["src-stage"],
+        data: { "src-stage": browserSource(stageUrl) },
+        theme: "Default",
+      },
+    });
     const file = path.join(dir, "services.json");
-    const stamp = new Date("2026-01-01T00:00:00Z");
-    const stageUrl = "http://localhost:8080/s/abcdefgh12345678";
-    injectStageIntoTikTokStore(stageUrl, dir);
-    utimesSync(file, stamp, stamp);
-    const size = statSync(file).size;
     expect(readLocalTikTokStore(dir).stageSourceUrl).toBe(stageUrl);
 
-    const rotatedUrl = "http://localhost:8080/s/zyxwvuts87654321";
-    injectStageIntoTikTokStore(rotatedUrl, dir);
-    utimesSync(file, stamp, stamp);
-    expect(statSync(file).size).toBe(size);
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    saved.SourceService.state.sceneSource[sceneId].data["src-stage"].payload.url = rotatedUrl;
+    writeFileSync(file, JSON.stringify(saved, null, 2), "utf8");
+    utimesSync(file, new Date("2026-01-02T00:00:00Z"), new Date("2026-01-02T00:00:00Z"));
     expect(readLocalTikTokStore(dir).stageSourceUrl).toBe(rotatedUrl);
   });
 
-  it("leaves the creator's own browser sources alone", () => {
-    const dir = storeDir({
-      mine: { id: "mine", name: "vincular minhas redes", type: "browser", visible: true, payload: { url: "https://linktr.ee/eu" } },
-      lantern: { id: "lantern", name: "Lantern alerts", type: "browser", visible: true, payload: { url: "https://alerts.example/s/abcdefgh12345678" } },
-    });
-    const stageUrl = "http://localhost:8080/s/abcdefgh12345678";
-    expect(injectStageIntoTikTokStore(stageUrl, dir)).toMatchObject({ ok: true, updatedExisting: false });
-    const urls = browserSources(dir).map((s) => s.payload?.url);
-    expect(urls).toContain("https://linktr.ee/eu");
-    expect(urls).toContain("https://alerts.example/s/abcdefgh12345678");
-    expect(urls).toContain(stageUrl);
+  it("reports the stage source of another scene when the current one has none", () => {
+    const dir = fixture(
+      {
+        [sceneId]: { order: ["src-1"], data: { "src-1": { id: "src-1", name: "Adesivo", type: "rankingSticker", visible: true } }, theme: "Default" },
+        "other-scene": { order: ["src-stage"], data: { "src-stage": browserSource(stageUrl) }, theme: "Default" },
+      },
+      "other-scene",
+    );
+    expect(readLocalTikTokStore(dir)).toMatchObject({ stageInjected: true, stageSourceUrl: stageUrl });
   });
 
-  it("waits for Studio to close before writing the scene file", async () => {
-    const dir = storeDir();
-    const system = fakeSystem({ running: true });
-    const controller = controllerFor(null, { system, ttStoreDir: dir });
-    const stageUrl = "http://localhost:8080/s/abcdefgh12345678";
+  it("prefers the current scene's stage source over an older one", () => {
+    const dir = fixture({
+      [sceneId]: { order: ["src-stage"], data: { "src-stage": browserSource(stageUrl) }, theme: "Default" },
+      "other-scene": { order: ["old-stage"], data: { "old-stage": browserSource(rotatedUrl) }, theme: "Default" },
+    });
+    expect(readLocalTikTokStore(dir).stageSourceUrl).toBe(stageUrl);
+  });
 
-    const queued = await controller.injectStage(stageUrl);
-    expect(queued.ok).toBe(true);
-    expect(queued.detail).toContain("Feche o TikTok LIVE Studio");
-    expect(await controller.probe()).toMatchObject({ stagePending: true });
-    expect(browserSources(dir)).toHaveLength(0);
+  it("reports the logged-in account found on a stage link's ttDisplayId", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lantern-ttstore-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(
+      path.join(dir, "services.json"),
+      JSON.stringify({
+        SourceService: {
+          state: {
+            currentSceneNew: sceneId,
+            sceneSource: {
+              [sceneId]: {
+                order: ["src-stage"],
+                data: { "src-stage": browserSource(`${stageUrl}?ttDisplayId=outrapessoa`) },
+                theme: "Default",
+              },
+            },
+          },
+        },
+      }),
+      "utf8",
+    );
+    expect(readLocalTikTokStore(dir)).toEqual({ tiktokUsername: "outrapessoa", stageInjected: true, stageSourceUrl: `${stageUrl}?ttDisplayId=outrapessoa` });
+  });
 
-    system.running = false;
-    const probe = await controller.probe();
-    expect(probe.stagePending).toBeUndefined();
-    expect(probe.stageSourceUrl).toBe(stageUrl);
-    expect(browserSources(dir)).toHaveLength(1);
+  it("returns an empty store when Studio has never run on this PC", () => {
+    const dir = fixture({ [sceneId]: { order: [], data: {}, theme: "Default" } });
+    rmSync(path.join(dir, "services.json"));
+    expect(readLocalTikTokStore(dir)).toEqual({ tiktokUsername: null, stageInjected: false, stageSourceUrl: null });
+    expect(readLocalTikTokStore(null)).toEqual({ tiktokUsername: null, stageInjected: false, stageSourceUrl: null });
   });
 });
 

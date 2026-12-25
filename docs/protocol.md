@@ -799,7 +799,7 @@ and the agent's reports of TikTok LIVE Studio
 | Direction | `t` | Fields |
 |---|---|---|
 | Server to agent | `hello` | `channelId`, `channelName`: the connection is accepted |
-| Server to agent | `request` | `id`, `action` (`probe`, `launch`, `start`, `stop`, `highlight`, `recording`, `scene`, `source`, `vibe`, `camera_effect`, `inject_stage`), `params?` |
+| Server to agent | `request` | `id`, `action` (`probe`, `launch`, `start`, `stop`, `highlight`, `recording`, `scene`, `source`, `vibe`, `camera_effect`), `params?` |
 | Agent to server | `status` | `probe`: sent on connect, whenever Studio's state changes, and on a 3 s check |
 | Agent to server | `response` | `id`, `result?` (`{ ok, detail }`), `probe?` |
 
@@ -807,9 +807,8 @@ and the agent's reports of TikTok LIVE Studio
 executablePath }` plus, when known: `running` (Studio is open, even if not
 answering yet), `authRequired` (Studio refused the agent), `recording`,
 `highlightAble`, `sceneList`, `vibeList`, `playingVibe`, `cameraEffects`,
-`tiktokUsername`, `stageInjected`, `stageSourceUrl` (where the stage source
-in Studio points) and `stagePending` (a stage source waits for Studio to
-close). The agent trims long lists so a probe stays under 12,000
+`tiktokUsername`, `stageInjected` and `stageSourceUrl` (where the stage
+source in Studio points). The agent trims long lists so a probe stays under 12,000
 characters; messages over 16 KB or that don't parse are dropped and logged.
 
 Close codes the agent acts on:

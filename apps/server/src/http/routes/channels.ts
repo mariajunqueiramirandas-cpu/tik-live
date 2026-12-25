@@ -34,7 +34,7 @@ import { loadSegmentScores } from "../../repos/segment-scores";
 import { getSession, listSamples, listSessions, listUtterances } from "../../repos/streams";
 import { SegmentScores } from "../../runtime/segment-scores";
 import { regulars, topSupporters, viewerCount } from "../../repos/viewers";
-import { stageUrlFor, toChannelDto } from "../dto";
+import { toChannelDto } from "../dto";
 import type { AppEnv } from "../env";
 import { notFound, problem } from "../errors";
 import { clientIp, rateLimit, requireUser } from "../middleware";
@@ -156,8 +156,6 @@ export function channelRoutes(deps: AppDeps) {
       });
       if (!row) throw notFound("Esse apresentador");
       await deps.manager.rotateStageKey(row, stage.key);
-      // The PC's stage source still shows the old link: point it at the new one.
-      void deps.liveStudio.refreshStageSource(row.id, await stageUrlFor(deps, row)).catch(() => undefined);
       await audit(deps.db, { userId: user.id, action: "channel.stage_key_rotated", target: row.id, ip: clientIp(c) });
       return c.json({ channel: await toChannelDto(deps, row) });
     })
@@ -258,8 +256,7 @@ export function channelRoutes(deps: AppDeps) {
         });
       }
 
-      const stageUrl = input.action === "inject_stage" ? await stageUrlFor(deps, row) : undefined;
-      const result = await deps.liveStudio.executeAction(row.id, input, stageUrl);
+      const result = await deps.liveStudio.executeAction(row.id, input);
       return c.json({ ...result, channel: null });
       },
     )

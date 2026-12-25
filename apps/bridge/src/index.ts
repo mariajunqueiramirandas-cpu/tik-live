@@ -5,6 +5,7 @@ import { BridgeAgent, type BridgeConnection } from "./agent";
 import { loadConfig, saveConfig } from "./config";
 import { LocalLiveStudioController } from "@tik-live/shared/live-studio";
 import { PairingNetworkError, pairWithCode, readOwnStamp } from "./pair";
+import { createWindowsInjector, PresenceSimulator } from "./simulated-input";
 
 const TITLE = "=== Lantern — Agente Local do TikTok LIVE Studio ===";
 
@@ -100,11 +101,6 @@ function forgetPairing(): void {
 let current: BridgeAgent | null = null;
 
 async function run(connection: BridgeConnection, controller: LocalLiveStudioController): Promise<void> {
-  // Stage link mode: point the "Vincular" Browser Source in TikTok LIVE Studio at it automatically.
-  if ("url" in connection && /^https?:\/\/.+\/s\/[A-Za-z0-9_-]{16,64}/.test(connection.url.trim())) {
-    const injected = await controller.injectStage(connection.url.trim());
-    if (injected.ok) console.log(`[lantern-bridge] ${injected.detail}`);
-  }
   const initialProbe = await controller.probe();
   const server = "token" in connection ? connection.server : new URL(toBridgeWsUrl(connection.url).replace(/^ws/, "http")).origin;
   console.log(TITLE);
@@ -152,6 +148,32 @@ async function main(): Promise<void> {
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
   const args = process.argv.slice(2);
+
+  if (args.includes("--simulate-input")) {
+    const parsed = Number(argValue(args, "--simulate-input"));
+    const seconds = Number.isFinite(parsed) && parsed > 0 ? Math.min(300, Math.max(1, Math.floor(parsed))) : 15;
+    const injector = createWindowsInjector();
+    if (!injector) {
+      console.error("A simulação de entrada só está disponível no Windows.");
+      process.exit(1);
+    }
+    const simulator = new PresenceSimulator({ injector });
+    const started = simulator.start();
+    if (!started.ok) {
+      console.error(started.detail);
+      simulator.close();
+      process.exit(1);
+    }
+    console.log(`Simulando entrada de hardware por ${seconds}s...`);
+    await Bun.sleep(seconds * 1000);
+    simulator.close();
+    const stats = simulator.stats;
+    console.log(
+      `Eventos enviados: ${stats.mouseMoves} movimentos de mouse, ${stats.keyTaps} teclas (${stats.failures} falhas).`,
+    );
+    process.exit(stats.failures > 0 && stats.mouseMoves === 0 && stats.keyTaps === 0 ? 1 : 0);
+  }
+
   const controller = new LocalLiveStudioController();
 
   if (args.includes("--check")) {
@@ -193,12 +215,6 @@ async function main(): Promise<void> {
   const vibeFlag = argValue(args, "--vibe");
   if (vibeFlag) {
     const res = await controller.triggerVibe(vibeFlag);
-    console.log(res.detail);
-    process.exit(res.ok ? 0 : 1);
-  }
-  const injectStageFlag = argValue(args, "--inject-stage");
-  if (injectStageFlag) {
-    const res = await controller.injectStage(injectStageFlag);
     console.log(res.detail);
     process.exit(res.ok ? 0 : 1);
   }
