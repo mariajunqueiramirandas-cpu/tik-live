@@ -357,6 +357,29 @@ describe("StageHub streaming audio", () => {
     await playing;
     after();
   });
+
+  it("does not let a stage's initial started estimate shorten the real streamed duration", async () => {
+    const { hub, attach, after } = setup();
+    attach("obs", "program");
+    // Initial estimate is 200 ms, real streamed audio is 2_500 ms.
+    const line = streamingCue("s4", [Buffer.from([1, 2])], 2_500);
+    line.durationMs = 200;
+    const playing = hub.play(line, new AbortController().signal);
+    await wait(0);
+    // stream.done resolved with 2_500 ms before the stage reports started with the stale 200 ms estimate.
+    expect(line.durationMs).toBe(2_500);
+    hub.handleMessage("obs", { v: 1, t: "started", id: "s4", durationMs: 200 });
+    let finished = false;
+    void playing.then(() => {
+      finished = true;
+    });
+    // Wait past 200 ms + END_GRACE_MS (1_500 ms) — must still be waiting for the 2_500 ms line.
+    await wait(1_800);
+    expect(finished).toBe(false);
+    hub.handleMessage("obs", { v: 1, t: "spoken", id: "s4" });
+    await playing;
+    after();
+  });
 });
 
 describe("StageHub reconnect rate limiting", () => {

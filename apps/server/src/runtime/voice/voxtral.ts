@@ -26,9 +26,31 @@ const ATTEMPT_TIMEOUT_MS = 8_000;
 const RETRY_DELAY_MS = 400;
 /** Waiting longer than this for a rate limit means the line would air too late: caption it instead. */
 const MAX_RETRY_AFTER_MS = 2_000;
-/** Streamed audio is raw PCM: 24 kHz mono 16-bit little-endian, 2 bytes per sample. */
+/**
+ * Mistral's `response_format: "pcm"` streams raw 24 kHz mono 32-bit IEEE-754
+ * little-endian floats (4 bytes/sample). Our stage audio pipeline carries
+ * 24 kHz mono 16-bit signed little-endian PCM (2 bytes/sample).
+ */
 export const VOXTRAL_PCM_SAMPLE_RATE = 24_000;
-const PCM_BYTES_PER_SECOND = VOXTRAL_PCM_SAMPLE_RATE * 2;
+const PCM16_BYTES_PER_SECOND = VOXTRAL_PCM_SAMPLE_RATE * 2;
+const FLOAT32_BYTES_PER_SAMPLE = 4;
+
+/**
+ * Converts 32-bit IEEE-754 little-endian float PCM samples ([-1, 1]) to
+ * signed 16-bit little-endian PCM. Non-finite values become silence and
+ * out-of-range samples are clamped to prevent wrap-around distortion.
+ */
+export function float32PcmToInt16(f32: Buffer): Buffer {
+  const samples = Math.floor(f32.length / FLOAT32_BYTES_PER_SAMPLE);
+  const out = Buffer.allocUnsafe(samples * 2);
+  for (let i = 0; i < samples; i++) {
+    const v = f32.readFloatLE(i * FLOAT32_BYTES_PER_SAMPLE);
+    const clamped = Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
+    const scaled = clamped < 0 ? Math.round(clamped * 32_768) : Math.round(clamped * 32_767);
+    out.writeInt16LE(Math.max(-32_768, Math.min(32_767, scaled)), i * 2);
+  }
+  return out;
+}
 
 /** Voxtral 3 emotion tags, mapped from the show's emotions. Neutral lines get none. */
 export const VOXTRAL_DIRECTIONS: Record<Emotion, string | null> = {
@@ -102,28 +124,45 @@ export class VoxtralTts implements TtsProvider {
  */
 export async function speakVoxtralStream(options: VoxtralTtsOptions, input: string, signal?: AbortSignal): Promise<AudioClip> {
   signal?.throwIfAborted();
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? ATTEMPT_TIMEOUT_MS);
+  const timeoutMs = options.timeoutMs ?? ATTEMPT_TIMEOUT_MS;
+  // Time out connecting + receiving the first chunk, then let an active stream
+  // finish without getting cut off mid-sentence.
+  const firstChunkTimeout = new AbortController();
+  let timedOut = false;
+  const connectTimer = setTimeout(() => {
+    timedOut = true;
+    firstChunkTimeout.abort();
+  }, timeoutMs);
+  const fetchSignal = signal ? AbortSignal.any([signal, firstChunkTimeout.signal]) : firstChunkTimeout.signal;
+
   let response: Response;
   try {
     response = await (options.fetch ?? fetch)(`${options.baseUrl.replace(/\/+$/, "")}/v1/audio/speech`, {
       method: "POST",
       headers: { authorization: `Bearer ${options.apiKey}`, "content-type": "application/json", accept: "text/event-stream", "x-title": PRODUCT_NAME },
       body: JSON.stringify({ model: options.model, input, voice_id: options.voice, response_format: "pcm", stream: true }),
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: fetchSignal,
     });
   } catch (err) {
+    clearTimeout(connectTimer);
     if (signal?.aborted) throw err;
-    const why = timeout.aborted ? "timed out" : `unreachable (${err instanceof Error ? err.message : String(err)})`;
+    const why = timedOut ? "timed out" : `unreachable (${err instanceof Error ? err.message : String(err)})`;
     throw new TtsError(`Voxtral TTS stream ${why}`, "unavailable", { retryable: true });
   }
-  if (!response.ok || !response.body) throw await failure(response);
+  if (!response.ok || !response.body) {
+    clearTimeout(connectTimer);
+    throw await failure(response);
+  }
 
   const stream = pcmStreamFromSSE(response, signal);
   const iterator = stream.chunks[Symbol.asyncIterator]();
   // Wait for the first chunk (or the timeout) so a broken stream falls back
   // to batch instead of airing a silent line.
-  const first = await raceFirstChunk(iterator, options.timeoutMs ?? ATTEMPT_TIMEOUT_MS, signal);
-  if (!first) throw new TtsError("Voxtral TTS stream sent no audio", "unavailable", { retryable: true });
+  const first = await raceFirstChunk(iterator, timeoutMs, signal).finally(() => clearTimeout(connectTimer));
+  if (!first) {
+    await iterator.return?.().catch(() => {});
+    throw new TtsError("Voxtral TTS stream sent no audio", "unavailable", { retryable: true });
+  }
 
   const chunks: AsyncIterable<Buffer> = {
     [Symbol.asyncIterator]: () => {
@@ -173,16 +212,17 @@ async function raceFirstChunk(iterator: AsyncIterator<Buffer>, ms: number, signa
 }
 
 /**
- * Reads a Voxtral SSE response (`data: {"type":"speech.audio.delta","audio_data":"<base64 PCM>"}`)
- * into PCM chunks. Any `data:` JSON object with string `audio_data` carries
- * audio; `[DONE]` and `speech.audio.done` end the stream. `done` resolves
- * with the actual duration in ms.
+ * Reads a Voxtral SSE response (`data: {"type":"speech.audio.delta","audio_data":"<base64 float32le PCM>"}`)
+ * and converts each chunk to 16-bit signed LE PCM. Any `data:` JSON object with
+ * string `audio_data` carries audio; `[DONE]` and `speech.audio.done` end the
+ * stream. `done` resolves with the actual duration in ms.
  */
 function pcmStreamFromSSE(response: Response, signal?: AbortSignal): AudioStream {
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let buffered = "";
-  let totalBytes = 0;
+  let f32Leftover: Buffer = Buffer.alloc(0);
+  let totalPcm16Bytes = 0;
   let resolveDone!: (ms: number) => void;
   let rejectDone!: (err: unknown) => void;
   const done = new Promise<number>((resolve, reject) => {
@@ -226,10 +266,16 @@ function pcmStreamFromSSE(response: Response, signal?: AbortSignal): AudioStream
               throw new TtsError(`Voxtral TTS stream failed${detail}`, "unavailable", { retryable: true });
             }
             if (typeof obj.audio_data === "string" && obj.audio_data.length > 0) {
-              const chunk = Buffer.from(obj.audio_data, "base64");
-              if (chunk.length > 0) {
-                totalBytes += chunk.length;
-                yield chunk;
+              const raw = Buffer.from(obj.audio_data, "base64");
+              if (raw.length > 0) {
+                const combined = f32Leftover.length > 0 ? Buffer.concat([f32Leftover, raw]) : raw;
+                const aligned = combined.length - (combined.length % FLOAT32_BYTES_PER_SAMPLE);
+                f32Leftover = aligned < combined.length ? combined.subarray(aligned) : Buffer.alloc(0);
+                if (aligned > 0) {
+                  const pcm16 = float32PcmToInt16(combined.subarray(0, aligned));
+                  totalPcm16Bytes += pcm16.length;
+                  yield pcm16;
+                }
               }
             }
             if (obj.type === "speech.audio.done") {
@@ -240,7 +286,7 @@ function pcmStreamFromSSE(response: Response, signal?: AbortSignal): AudioStream
         }
       }
       if (finished) await reader.cancel().catch(() => {});
-      resolveDone(Math.round((totalBytes / PCM_BYTES_PER_SECOND) * 1000));
+      resolveDone(Math.round((totalPcm16Bytes / PCM16_BYTES_PER_SECOND) * 1000));
     } catch (err) {
       rejectDone(err);
       throw err;
