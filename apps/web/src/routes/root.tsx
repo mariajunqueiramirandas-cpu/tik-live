@@ -4,7 +4,7 @@ import { Dialog as RadixDialog } from "radix-ui";
 import { useEffect, useId, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigation } from "react-router";
 import { CommandPalette } from "../components/CommandPalette";
-import { HostSwatch } from "../components/Brand";
+import { HostSwatch, LanternMark } from "../components/Brand";
 import { prefetchProps } from "../lib/prefetch";
 import { useChannels, useMe } from "../lib/query";
 import { count } from "../lib/format";
@@ -17,11 +17,7 @@ import s from "./shell.module.css";
 function Brand() {
   return (
     <>
-      <svg width="26" height="28" viewBox="0 0 26 28" fill="currentColor" aria-hidden>
-        <path d="M13 0 25 7 13 14 1 7Z" />
-        <path d="m1 10 5 2.92v10L1 20zm7 4.08 4 2.34v10L8 24.1z" fill="#999" />
-        <path d="m25 10-5 2.92v10L25 20zm-7 4.08-4 2.34v10l4-2.32z" />
-      </svg>
+      <LanternMark />
       {PRODUCT_NAME}
     </>
   );

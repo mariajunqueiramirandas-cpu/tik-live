@@ -1,65 +1,106 @@
 import type { DemoBeat, StageEngine } from "@tik-live/engine";
-import { PLANS, PRODUCT_NAME } from "@tik-live/shared";
+import { PLANS, PRESETS, PRODUCT_NAME } from "@tik-live/shared";
+import { ArrowRight, ArrowUpRight, Check, Eye, Gift, MessageCircle, Moon, Pause, Play, Radio, ShieldCheck, Sparkles, SquarePause, Sun, UserPlus, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { LanternMark } from "../components/Brand";
+import { HostSwatch, LanternMark } from "../components/Brand";
 
-/**
- * The public landing page (ADR-0011). Prerendered to static HTML at build
- * time and hydrated in the browser, where the hero runs the real engine.
- * No CSS-module imports here: the prerender runs this file directly.
- */
 export interface Prices {
   free: string;
   creator: string;
   pro: string;
 }
 
-/** Placeholders the server swaps for configured prices (apps/server/src/http/static.ts). */
+/** The server replaces these tokens before hydration. */
 export const PRICE_TOKENS: Prices = { free: "{{price:free}}", creator: "{{price:creator}}", pro: "{{price:pro}}" };
 
+const BLIP = PRESETS.find((preset) => preset.id === "blip")!.persona;
+
+const REACTIONS = [
+  {
+    icon: MessageCircle, label: "Perguntar",
+    beats: [
+      { kind: "chat", name: "Você", text: "Blip, você dorme?" },
+      { kind: "say", text: "Dormir? Só quando alguém apaga a luz! E olha que eu sou a luz.", emotion: "laugh" },
+    ],
+  },
+  {
+    icon: Gift, label: "Enviar rosa",
+    beats: [
+      { kind: "gift", name: "Você", giftName: "Rosa", diamonds: 1 },
+      { kind: "say", text: "Uma rosa pra mim? Vou botar na frente do palco. Valeu pelo carinho!", emotion: "love" },
+    ],
+  },
+  {
+    icon: UserPlus, label: "Seguir",
+    beats: [
+      { kind: "follow", name: "Você" },
+      { kind: "say", text: "Valeu por seguir! Chega mais, a gente tá escolhendo o próximo jogo.", emotion: "excited" },
+    ],
+  },
+] as const satisfies ReadonlyArray<{ icon: typeof Gift; label: string; beats: readonly DemoBeat[] }>;
+
 interface ChatLine {
-  id: number;
-  kind: "chat" | "gift" | "follow" | "share";
   name: string;
   text: string;
 }
 
-function lineFor(beat: DemoBeat, id: number): ChatLine | null {
+function lineFor(beat: DemoBeat): ChatLine | null {
   switch (beat.kind) {
-    case "chat":
-      return { id, kind: "chat", name: beat.name, text: beat.text };
-    case "gift":
-      return { id, kind: "gift", name: beat.name, text: `enviou ${beat.giftName}${(beat.count ?? 1) > 1 ? ` ×${beat.count}` : ""}` };
-    case "follow":
-      return { id, kind: "follow", name: beat.name, text: "começou a seguir" };
-    case "share":
-      return { id, kind: "share", name: beat.name, text: "compartilhou a live" };
-    default:
-      return null;
+    case "say": return { name: BLIP.name, text: beat.text };
+    case "chat": return beat;
+    case "gift": return { name: beat.name, text: `enviou ${beat.giftName}${(beat.count ?? 1) > 1 ? ` ×${beat.count}` : ""}` };
+    case "follow": return { name: beat.name, text: "começou a seguir" };
+    case "share": return { name: beat.name, text: "compartilhou a live" };
+    default: return null;
   }
 }
 
-/** The hero: the engine in demo mode, with chat rising along the bottom like a LIVE. */
+/** All interactions stay inside the local demo. No TikTok connection or gifts. */
 function LiveDemo() {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [chat, setChat] = useState<ChatLine[]>([]);
+  const [chat, setChat] = useState<ChatLine[]>([
+    { name: "bia", text: "cheguei! já começou?" },
+    { name: BLIP.name, text: "Bem na hora, Bia! Hoje quem escolhe o jogo é o chat." },
+    { name: "rafa", text: "bora de quiz!" },
+  ]);
   const [viewers, setViewers] = useState(214);
   const [ready, setReady] = useState(false);
+  const [playing, setPlaying] = useState(true);
+  const [reaction, setReaction] = useState<readonly DemoBeat[]>([]);
+  const feed = useRef<HTMLOListElement>(null);
+  const [engine, setEngine] = useState<StageEngine | null>(null);
 
   useEffect(() => {
     let disposed = false;
-    let engine: StageEngine | null = null;
-    let stop: (() => void) | null = null;
-    let id = 0;
-    void import("@tik-live/engine").then(({ createEngine, startDemo }) => {
+    let created: StageEngine | undefined;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setPlaying(false);
+    void import("@tik-live/engine").then(({ createEngine }) => {
       if (disposed || !canvas.current) return;
-      engine = createEngine(canvas.current, { mode: "demo", seed: 11, muted: true });
-      setReady(engine.failed !== "webgl2-unavailable");
+      created = createEngine(canvas.current, { mode: "demo", seed: 11, muted: true, maxFps: 30 });
+      setReady(created.failed !== "webgl2-unavailable");
+      setEngine(created);
+    });
+    return () => {
+      disposed = true;
+      created?.destroy();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!engine || !playing) return;
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void import("@tik-live/engine").then(({ startDemo, DEMO_SCRIPT }) => {
+      if (disposed) return;
+      const script = reaction.length ? [...reaction, ...DEMO_SCRIPT] : DEMO_SCRIPT;
       const demo = startDemo(engine, {
-        onBeat(beat) {
-          const line = lineFor(beat, ++id);
-          if (line) setChat((list) => [...list.slice(-5), line]);
-          if (beat.kind === "follow" || beat.kind === "share") setViewers((v) => v + 3 + (id % 5));
+        script,
+        onBeat(beat, index) {
+          // Back to the regular loop once the one-off interaction finishes.
+          if (reaction.length && index === reaction.length) setReaction([]);
+          const line = lineFor(beat);
+          if (line) setChat((list) => [...list.slice(-6), line]);
+          if (beat.kind === "follow" || beat.kind === "share") setViewers((v) => v + 1);
         },
       });
       stop = () => demo.stop();
@@ -67,179 +108,180 @@ function LiveDemo() {
     return () => {
       disposed = true;
       stop?.();
-      engine?.destroy();
     };
-  }, []);
+  }, [engine, playing, reaction]);
+
+  useEffect(() => {
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [chat]);
 
   return (
-    <figure className="phone" aria-label={`Demonstração ao vivo de um apresentador do ${PRODUCT_NAME}`}>
-      <div className="phone-screen">
-        <canvas ref={canvas} className="phone-canvas" role="img" aria-label="Blip, uma bolinha de luz, apresentando uma live" data-ready={ready || undefined} />
-        <div className="phone-top" aria-hidden>
-          <span className="phone-live">Ao vivo</span>
-          <span className="phone-viewers">{viewers} assistindo</span>
+    <figure className="studio" id="demo" aria-label="Demonstração do estúdio">
+      <figcaption className="studio-bar">
+        <HostSwatch look={BLIP.look} size={28} />
+        <strong>{BLIP.name}</strong>
+        <span className="demo-status" data-playing={playing}><i />{playing ? "Demonstração" : "Em pausa"}</span>
+        <span className="viewers" role="img" aria-label={`${viewers} espectadores simulados`}><Eye size={15} aria-hidden />{viewers}</span>
+        <button className="play-control" type="button" aria-label={playing ? "Pausar demonstração" : "Retomar demonstração"} onClick={() => { setPlaying(!playing); setReaction([]); }}>
+          {playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+        </button>
+      </figcaption>
+      <div className="studio-body">
+        <div className="stage">
+          <canvas ref={canvas} className="phone-canvas" role="img" aria-label="Blip apresentando uma live" data-ready={ready || undefined} hidden={!playing} />
+          {(!ready || !playing) && <div className="poster"><HostSwatch look={BLIP.look} size={88} /></div>}
+          <VolumeX className="muted-icon" aria-hidden size={17} />
         </div>
-        <ol className="phone-chat" aria-live="off" aria-label="Chat">
-          {chat.map((line) => (
-            <li key={line.id} className={`chat-line chat-${line.kind}`}>
-              <strong>{line.name}</strong> {line.text}
-            </li>
-          ))}
-        </ol>
+        <div className="room">
+          <h2><MessageCircle size={16} aria-hidden /> Sala da live</h2>
+          <ol ref={feed} role="list" tabIndex={0} aria-live="off" aria-label="Chat simulado">
+            {chat.map((line, index) => (
+              <li key={index} className="chat-line" data-host={line.name === BLIP.name || undefined}>
+                <strong>{line.name}</strong> {line.text}
+              </li>
+            ))}
+          </ol>
+          <div className="demo-actions">
+            <p>Teste uma reação do Blip</p>
+            {REACTIONS.map(({ icon: Icon, label, beats }) => (
+              <button type="button" key={label} onClick={() => { setPlaying(true); setReaction([...beats]); }}>
+                <Icon size={15} aria-hidden /> {label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
-      <figcaption className="visually-hidden">Blip lê o chat, responde pelo nome e reage aos presentes, por conta própria.</figcaption>
     </figure>
   );
 }
 
 const NIGHT = [
-  { time: "21h", title: "Você entra ao vivo e sai de cena", text: "Comece a live pelo TikTok LIVE Studio ou pelo OBS. Seu apresentador cumprimenta os primeiros espectadores pelo nome." },
-  { time: "23h", title: "O chat esquenta", text: "Ele responde perguntas, faz jogos com a galera e agradece cada presente, grande ou pequeno." },
-  { time: "3h", title: "Madrugada, e segue no ar", text: "Com pouca gente, ele desacelera e conversa como um amigo. Sem ninguém assistindo, ele espera em vez de falar sozinho." },
-  { time: "8h", title: "O resumo", text: "Veja quem passou, quem mandou presentes e tudo o que ele falou. Ele lembra dos seus espectadores frequentes na próxima vez." },
+  { time: "21h", icon: Radio, title: "A live começa", text: "Abra a transmissão pelo OBS ou pelo TikTok LIVE Studio. O apresentador recebe quem chega pelo nome." },
+  { time: "23h", icon: Sparkles, title: "O chat escolhe o jogo", text: "A galera vota, disputa o placar e manda presentes. O apresentador narra as rodadas e agradece a cada um." },
+  { time: "3h", icon: Moon, title: "A sala fica quieta", text: "Com pouca gente, o papo fica mais tranquilo. Se todo mundo sair, o apresentador espera alguém voltar." },
+  { time: "8h", icon: Sun, title: "Você vê o resumo", text: "Confira quem passou, os presentes e a transcrição. Na próxima live, o apresentador reconhece quem voltou." },
 ];
 
 const SAFETY = [
-  { title: "O chat é filtrado antes", text: "Spam, links e tentativas de reescrever as instruções nunca chegam ao apresentador." },
-  { title: "Toda fala é conferida", text: "Uma checagem de segurança separada lê cada fala antes de alguém ouvir. As falas bloqueadas aparecem no seu painel." },
-  { title: "Um toque para silenciar", text: "Pausar corta a frase atual na hora, pelo celular." },
-  { title: "Ele avisa que é uma IA", text: "Um aviso na tela da live e uma resposta direta sempre que alguém pergunta." },
+  { icon: ShieldCheck, title: "Filtro de chat", text: "O filtro barra spam, links e tentativas de mudar as instruções antes que cheguem ao apresentador." },
+  { icon: MessageCircle, title: "Revisão de cada fala", text: "Uma segunda checagem avalia cada frase antes de ir ao ar. Veja o que foi bloqueado no painel." },
+  { icon: SquarePause, title: "Pausa imediata", text: "Mesmo pelo celular, um toque corta a fala atual. O apresentador espera você liberar o microfone." },
+  { icon: Radio, title: "Identificação de IA", text: "Um aviso na tela identifica o apresentador como IA. Ele também responde quando alguém pergunta." },
 ];
 
 const TIERS = ["free", "creator", "pro"] as const;
 
 export function Landing({ prices }: { prices: Prices }) {
-  const year = 2026;
   return (
     <>
-      <a href="#main" className="skip">
-        Pular para o conteúdo
-      </a>
+      <a href="#main" className="skip">Pular para o conteúdo</a>
       <header className="nav">
-        <a href="/" className="brand" aria-label={`Início do ${PRODUCT_NAME}`}>
-          <LanternMark size={30} />
-          <span>{PRODUCT_NAME}</span>
-        </a>
-        <nav className="nav-links" aria-label="Principal">
-          <a href="#night">Como funciona</a>
-          <a href="#pricing">Preços</a>
-          <a href="/app" className="nav-signin">
-            Entrar
+        <div className="wrap nav-inner">
+          <a href="/" className="brand" aria-label={`Início do ${PRODUCT_NAME}`}>
+            <LanternMark />{PRODUCT_NAME}
           </a>
-          <a href="/app/new" className="button button-primary button-small">
-            Comece grátis
-          </a>
-        </nav>
+          <nav aria-label="Principal">
+            <a href="#night">Como funciona</a>
+            <a href="#models">Modelos</a>
+            <a href="#safety">Segurança</a>
+            <a href="#pricing">Preços</a>
+          </nav>
+          <div className="nav-actions">
+            <a href="/app">Entrar</a>
+            <a href="/app/new" className="button primary small">Comece grátis</a>
+          </div>
+        </div>
       </header>
 
       <main id="main">
         <section className="hero" aria-labelledby="hero-title">
           <div className="hero-copy">
             <h1 id="hero-title">Um apresentador que nunca sai do ar.</h1>
-            <p className="lede">
-              O {PRODUCT_NAME} dá à sua TikTok LIVE um personagem que comanda a live sozinho. Ele lê o chat, responde perguntas, agradece presentes pelo nome e mantém a sala animada às 3 da manhã.
-            </p>
+            <p>Crie um personagem de IA para sua TikTok LIVE. Ele lê o chat, responde pelo nome e comanda jogos enquanto você descansa.</p>
             <div className="hero-actions">
-              <a href="/app/new" className="button button-primary">
-                Crie seu apresentador
-              </a>
-              <a href="#night" className="button button-quiet">
-                Veja como é uma noite
-              </a>
+              <a href="/app/new" className="button primary">Crie seu apresentador <ArrowRight size={17} aria-hidden /></a>
+              <a href="#demo" className="button"><Play size={15} aria-hidden /> Ver demonstração</a>
             </div>
             <p className="fine">Grátis para começar. Sem cartão.</p>
           </div>
           <LiveDemo />
         </section>
 
-        <section id="night" className="night" aria-labelledby="night-title">
-          <h2 id="night-title">Como é uma noite</h2>
-          <ol className="timeline">
-            {NIGHT.map((step) => (
-              <li key={step.time}>
-                <span className="time">{step.time}</span>
-                <h3>{step.title}</h3>
-                <p>{step.text}</p>
+        <section id="night" className="wrap block" aria-labelledby="night-title">
+          <h2 id="night-title">Uma noite com o {PRODUCT_NAME}</h2>
+          <ol className="timeline" role="list">
+            {NIGHT.map(({ time, title, text, icon: Icon }) => (
+              <li key={time}>
+                <div className="time"><Icon size={18} aria-hidden />{time}</div>
+                <h3>{title}</h3>
+                <p>{text}</p>
               </li>
             ))}
           </ol>
         </section>
 
-        <section className="make" aria-labelledby="make-title">
-          <div className="make-copy">
-            <h2 id="make-title">Do seu jeito, até o bordão</h2>
-            <p>
-              Comece com um personagem e dê a ele um nome, uma história, um jeito de falar e uma voz. Escolha as cores e veja tudo mudar no palco enquanto você digita. Monte o roteiro em quadros: um papo, um jogo, uma opinião polêmica, uma história que o chat escreve junto.
-            </p>
+        <section id="models" className="wrap block" aria-labelledby="make-title">
+          <div className="section-head">
+            <div>
+              <h2 id="make-title">Do seu jeito, até o bordão.</h2>
+              <p>Escolha um modelo e defina a voz, as cores e o jeito de falar. Monte o roteiro com conversas, jogos e histórias que o chat escreve junto.</p>
+            </div>
+            <a href="/app/templates" className="button small">Ver todos os modelos <ArrowRight size={15} aria-hidden /></a>
           </div>
-          <ul className="make-list" role="list">
-            <li>
-              <strong>Um personagem brilhante ou só uma voz.</strong> Uma bolinha expressiva que reage a cada momento, ou uma onda sonora para lives só de voz.
-            </li>
-            <li>
-              <strong>Lembra dos frequentes.</strong> Cumprimenta pelo nome quem volta e sabe quem apoiou a live.
-            </li>
-            <li>
-              <strong>Sem computador no {PLANS.pro.name}.</strong> Transmita direto da nuvem, a noite toda.
-            </li>
-          </ul>
-        </section>
-
-        <section className="safety" aria-labelledby="safety-title">
-          <h2 id="safety-title">Nada constrangedor vai ao ar</h2>
-          <ul className="safety-list" role="list">
-            {SAFETY.map((item) => (
-              <li key={item.title}>
-                <h3>{item.title}</h3>
-                <p>{item.text}</p>
+          <ul className="models" role="list">
+            {PRESETS.slice(0, 3).map(({ id, pitch, persona }) => (
+              <li key={id}>
+                <a href={`/app/new?preset=${id}`}>
+                  <div className={`cover cover-${id}`} />
+                  <h3>{persona.name} <ArrowUpRight size={17} aria-hidden /></h3>
+                  <p>{pitch}</p>
+                </a>
               </li>
             ))}
           </ul>
         </section>
 
-        <section id="pricing" className="pricing" aria-labelledby="pricing-title">
+        <section id="safety" className="wrap block safety" aria-labelledby="safety-title">
+          <h2 id="safety-title">Você decide o que vai ao ar.</h2>
+          <ul role="list">
+            {SAFETY.map(({ title, text, icon: Icon }) => (
+              <li key={title}>
+                <Icon aria-hidden size={21} />
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="pricing" className="wrap block" aria-labelledby="pricing-title">
           <h2 id="pricing-title">Preços</h2>
           <ul className="tiers" role="list">
             {TIERS.map((id) => {
               const plan = PLANS[id];
               return (
-                <li key={id} className={`tier tier-${id}`}>
-                  <div className="tier-head">
-                    <h3>{plan.name}</h3>
-                    <p>{plan.summary}</p>
-                  </div>
-                  <ul role="list" className="tier-points">
-                    {plan.highlights.map((h) => (
-                      <li key={h}>{h}</li>
-                    ))}
-                  </ul>
-                  <p className="tier-price">
-                    <span className="money">{prices[id]}</span>
-                    {id !== "free" && <span className="per"> por mês</span>}
-                  </p>
+                <li key={id} className="tier">
+                  <div><h3>{plan.name}</h3><p>{plan.summary}</p></div>
+                  <div className="price"><strong>{prices[id]}</strong>{id !== "free" && " por mês"}</div>
+                  <ul role="list">{plan.highlights.map((h) => <li key={h}><Check size={16} aria-hidden />{h}</li>)}</ul>
+                  {id === "free" ? <a className="button primary" href="/app/new">Comece grátis</a> : (
+                    <a className="button" href="/app/billing">Ver plano {plan.name} <ArrowRight size={16} aria-hidden /></a>
+                  )}
                 </li>
               );
             })}
           </ul>
           <p className="fine">Os planos pagos renovam todo mês pelo Mercado Pago. Cancele quando quiser.</p>
         </section>
-
-        <section className="closing" aria-labelledby="closing-title">
-          <h2 id="closing-title">Mantenha sua live acordada hoje.</h2>
-          <a href="/app/new" className="button button-primary">
-            Crie seu apresentador
-          </a>
+        <section className="wrap closing" aria-labelledby="closing-title">
+          <h2 id="closing-title">Quem vai apresentar sua próxima live?</h2>
+          <a href="/app/new" className="button primary">Crie seu apresentador <ArrowRight size={17} aria-hidden /></a>
         </section>
       </main>
 
-      <footer className="footer">
-        <span className="brand brand-small">
-          <LanternMark size={22} />
-          {PRODUCT_NAME}
-        </span>
-        <p>
-          © {year} {PRODUCT_NAME}. Sem vínculo com o TikTok.
-        </p>
+      <footer className="wrap footer">
+        <a href="/" className="brand"><LanternMark size={21} />{PRODUCT_NAME}</a>
+        <p>© 2026 {PRODUCT_NAME}. Sem vínculo com o TikTok.</p>
       </footer>
     </>
   );

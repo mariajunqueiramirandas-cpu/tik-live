@@ -1,23 +1,13 @@
 import type { Look } from "@tik-live/shared";
 import { useId } from "react";
 
-/** The Lantern mark: a small glowing orb, the same character the stage draws. */
-export function LanternMark({ size = 28 }: { size?: number }) {
-  // Unique per instance: a hidden copy (the desktop sidebar on phones) must not own the gradient.
-  const id = `lantern-mark-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+/** Shared by the public site, sign-in page and dashboard. */
+export function LanternMark({ size = 26 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden style={{ flex: "none" }}>
-      <defs>
-        <radialGradient id={id} cx="38%" cy="32%" r="72%">
-          <stop offset="0" stopColor="#fff" />
-          <stop offset="0.33" stopColor="#7CF5FF" />
-          <stop offset="1" stopColor="#FF5FD2" />
-        </radialGradient>
-      </defs>
-      <circle cx="16" cy="16" r="13" fill={`url(#${id})`} />
-      <ellipse cx="11.6" cy="14.6" rx="1.7" ry="2.5" fill="#0B0420" />
-      <ellipse cx="20.4" cy="14.6" rx="1.7" ry="2.5" fill="#0B0420" />
-      <path d="M13 19.6q3 2.4 6 0" stroke="#0B0420" strokeWidth="1.7" fill="none" strokeLinecap="round" />
+    <svg width={size} height={Math.round(size * 28 / 26)} viewBox="0 0 26 28" fill="currentColor" aria-hidden>
+      <path d="M13 0 25 7 13 14 1 7Z" />
+      <path d="m1 10 5 2.92v10L1 20zm7 4.08 4 2.34v10L8 24.1z" fill="#999" />
+      <path d="m25 10-5 2.92v10L25 20zm-7 4.08-4 2.34v10l4-2.32z" />
     </svg>
   );
 }

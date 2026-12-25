@@ -21,8 +21,17 @@ test("the landing page is prerendered and the demo runs", async ({ page, request
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Um apresentador que nunca sai do ar.");
   await expect(page.locator(".phone-canvas")).toHaveAttribute("data-ready", "true");
-  // Scripted chat rises along the stage.
-  await expect(page.locator(".chat-line").first()).toBeVisible();
+  // The demo controls use the local stage and chat without sending a real gift.
+  await page.getByRole("link", { name: "Ver demonstração" }).click();
+  await expect(page).toHaveURL(/#demo$/);
+  await page.getByRole("button", { name: "Enviar rosa" }).click();
+  await expect(page.locator(".chat-line").filter({ hasText: "Você enviou Rosa" })).toBeVisible();
+  await expect(page.locator(".chat-line").filter({ hasText: "Uma rosa pra mim?" })).toBeVisible();
+  await page.getByRole("button", { name: "Pausar demonstração" }).click();
+  await expect(page.getByText("Em pausa", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Retomar demonstração" }).click();
+  await expect(page.getByRole("button", { name: "Pausar demonstração" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Nova / })).toHaveAttribute("href", "/app/new?preset=nova");
   await expect(page.getByRole("heading", { name: "Preços" })).toBeVisible();
   expect(problems).toEqual([]);
 });

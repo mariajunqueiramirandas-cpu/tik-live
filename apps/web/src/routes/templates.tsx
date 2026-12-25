@@ -5,7 +5,7 @@ import { prefetchProps } from "../lib/prefetch";
 import p from "./page.module.css";
 import s from "./templates.module.css";
 
-const covers = import.meta.glob<string>("../art/*.webp", { eager: true, query: "?url", import: "default" });
+const covers = import.meta.glob<string>(["../art/*.webp", "!../art/horizon.webp", "!../art/terrain.webp"], { eager: true, query: "?url", import: "default" });
 
 export function Templates({ featured = false }: { featured?: boolean }) {
   const presets = featured ? PRESETS.slice(0, 3) : PRESETS;
