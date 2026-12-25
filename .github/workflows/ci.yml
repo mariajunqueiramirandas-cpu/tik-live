@@ -9,9 +9,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
-    name: Typecheck, test, build
+    name: Typecheck, build, compose
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +33,6 @@ jobs:
           cp deploy/.env.example deploy/.env
           docker compose -f deploy/compose.yaml --profile broadcast --profile tts config -q
           docker compose -f compose.dokploy.yaml --env-file deploy/dokploy.env.example --profile broadcast --profile tts config -q
-      - run: bun test
       # Builds the web app (with prerender), the server, the broadcaster and the Windows bridge agent.
       - run: bun run build
       - uses: actions/upload-artifact@v4
@@ -44,6 +47,21 @@ jobs:
           name: lantern-bridge
           path: apps/bridge/dist/lantern-bridge.exe
           retention-days: 7
+
+  test:
+    name: Unit tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bun test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # services/tts: the C++ engine against its numpy reference (a tiny random model, no download).
   tts:
@@ -64,30 +82,40 @@ jobs:
       - run: python -m unittest discover -s tests -t . -v
 
   e2e:
-    name: End-to-end (Playwright)
+    name: End-to-end (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    needs: check
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
+      - run: bunx playwright install-deps chromium
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: bunx playwright install chromium
       - run: bun run --filter @tik-live/web build
-      - run: bun run e2e
+      - run: bunx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # What the stage looks like in a real browser (e2e/pictures.e2e.ts), to review visual changes.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stage-pictures
+          name: stage-pictures-shard-${{ matrix.shard }}
           path: test-results/stage-pictures
           if-no-files-found: ignore
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-shard-${{ matrix.shard }}
           path: |
             playwright-report
             test-results
@@ -100,7 +128,7 @@ jobs:
     name: Publish the bridge agent
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    needs: [check, e2e]
+    needs: [check, test, e2e]
     permissions:
       contents: write
     steps:
@@ -119,7 +147,7 @@ jobs:
     name: Publish images
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    needs: [check, tts, e2e]
+    needs: [check, test, tts, e2e]
     permissions:
       contents: read
       packages: write
