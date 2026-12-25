@@ -30,10 +30,10 @@ export interface ViewerPersistence {
 
 /** A gap longer than this between two sightings counts as a new visit. */
 export const NEW_VISIT_GAP_MS = 3 * 60 * 60 * 1000;
-const RECENT_LINES = 3;
+const RECENT_LINES = 6;
 const MAX_NOTES = 8;
 /** How many notes the host reads about a viewer at once (the newest). */
-const NOTES_SHOWN = 4;
+const NOTES_SHOWN = 8;
 const TOPIC_MAX = 30;
 const MAX_CACHED = 20_000;
 

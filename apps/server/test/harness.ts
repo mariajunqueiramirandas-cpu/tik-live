@@ -1,3 +1,4 @@
+import type { MistralClient } from "../src/runtime/mistral";
 import type { LiveEvent, StageServerMessage, StudioServerMessage } from "@tik-live/shared";
 import { websocket } from "hono/bun";
 import path from "node:path";
@@ -53,6 +54,8 @@ export async function startTestServer(
     database?: Awaited<ReturnType<typeof openDatabase>>;
     broadcaster?: BroadcasterClient;
     liveStudio?: LiveStudioClient;
+    /** A stand-in for the Mistral API (moderator, games); none by default. Hosts stay scripted. */
+    mistral?: MistralClient;
     /** Every host's voice; captions only by default. */
     tts?: () => TtsProvider;
     /** The server's clock; the real one by default. */
@@ -64,7 +67,7 @@ export async function startTestServer(
   await database.migrate();
   const sources = new Map<string, ManualSource>();
   const deps = await createDeps(config, database, {
-    mistral: null,
+    mistral: options.mistral ?? null,
     ...(options.mercadoPago ? { mercadoPago: options.mercadoPago } : {}),
     ...(options.identity ? { identity: options.identity } : {}),
     ...(options.broadcaster ? { broadcaster: options.broadcaster } : {}),

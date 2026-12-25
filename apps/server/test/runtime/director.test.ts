@@ -473,17 +473,18 @@ describe("Director ordering", () => {
     director.handleEvent(at(chat("bia", "Blip what game is this?"), 2_000));
     director.handleEvent(at(chat("caio", "is it raining?"), 3_000));
     director.handleEvent(at(chat("dani", "Blip do you like pizza?"), 4_000));
+    director.handleEvent(at(chat("eva", "Blip what's your favorite color?"), 4_500));
     director.handleEvent({ ...gift("leo", "Rose", 1), at: 5_000 });
     await step(2_000);
     const thanks = host.turns.at(-1)!;
     expect(thanks.kind).toBe("thanks");
     expect(thanks.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["leo"]);
-    expect(thanks.context.brief).toContain("Now: This turn is only for the gifters. Thank e5 (gift, the first gift they ever sent here, make them feel it).");
+    expect(thanks.context.brief).toContain("Now: This turn is only for the gifters. Thank e6 (gift, the first gift they ever sent here, make them feel it).");
     await step(2_000);
     const react = host.turns.at(-1)!;
     const who = react.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""));
-    expect(who).toEqual(["bia", "dani"]);
-    expect(react.context.brief).toContain("Now: Answer e2 (chat), then e4 (chat).");
+    expect(who).toEqual(["bia", "dani", "eva"]);
+    expect(react.context.brief).toContain("Now: Answer e2 (chat), then e4 (chat), then e5 (chat).");
     // caio's question didn't make this beat, but it's still fresh, so it gets the next one. ana's remark is let go.
     await step(2_000);
     const next = host.turns.at(-1)!;
@@ -501,11 +502,12 @@ describe("Director ordering", () => {
     director.handleEvent(at(chat("bia", "Blip what game is this?"), 2_000));
     director.handleEvent(at(chat("caio", "is it raining?"), 3_000));
     director.handleEvent(at(chat("dani", "Blip do you like pizza?"), 4_000));
+    director.handleEvent(at(chat("eva", "Blip what's your favorite color?"), 4_500));
     // The brief skips caio's question, but it's in the room too, and the host answers it along the way.
-    host.say = "Thanks, Ana! Trivia, Bia. No rain here, Caio. Pizza always, Dani.";
+    host.say = "Thanks, Ana! Trivia, Bia. No rain here, Caio. Pizza always, Dani. Blue, Eva.";
     await step(2_000);
     const react = host.turns.at(-1)!;
-    expect(react.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["bia", "dani"]);
+    expect(react.items.map((item) => ("viewer" in item.event ? item.event.viewer.handle : ""))).toEqual(["bia", "dani", "eva"]);
     for (let i = 0; i < 5; i++) await step(2_000);
     const later = host.turns.slice(host.turns.indexOf(react) + 1);
     expect(later.length).toBeGreaterThan(0);
@@ -586,7 +588,7 @@ describe("Director ordering", () => {
     const { director, step, kinds, host } = setup();
     director.handleEvent({ kind: "viewers", at: 0, count: 12 });
     await step();
-    for (let i = 1; i <= 4; i++) {
+    for (let i = 1; i <= 6; i++) {
       director.handleEvent(chat(`v${i}`, `message number ${i}`));
       await step(2_000);
     }
@@ -595,7 +597,7 @@ describe("Director ordering", () => {
     director.handleEvent(gift("leo", "Rose", 1));
     await step(2_000);
     // The gift goes first, on its own turn (ADR-0046); the show's turn comes right after.
-    expect(kinds()).toEqual(["opening", "react", "react", "react", "react", "thanks"]);
+    expect(kinds()).toEqual(["opening", "react", "react", "react", "react", "react", "react", "thanks"]);
     await step(2_000);
     expect(kinds().at(-1)).toBe("show");
     const show = host.turns.at(-1)!;

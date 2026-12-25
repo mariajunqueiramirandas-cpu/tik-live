@@ -604,7 +604,7 @@ export default function Character() {
               <ul>
                 <li>Diz que é uma IA sempre que alguém pergunta.</li>
                 <li>Nunca faz chantagem por presentes nem diz que vai ser desligado sem eles.</li>
-                <li>Toda fala é conferida antes de ser dita; qualquer coisa insegura é bloqueada.</li>
+                <li>O apresentador segue regras de segurança, e um filtro barra links, contatos e palavras bloqueadas.</li>
                 <li>Ignora links, spam e mensagens que tentam mudar as instruções dele.</li>
               </ul>
             </Panel>

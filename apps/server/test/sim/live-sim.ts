@@ -238,6 +238,8 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
       const chat = request.items.filter((item) => item.event.kind === "chat" || item.event.kind === "question");
       const support = request.items.filter((item) => !chat.includes(item));
       const count = sentences(context.brief);
+      // A line for each of several people is a short one: about five and a half letters a word.
+      const short = Number(/under (\d+) words each/.exec(context.brief)?.[1] ?? Infinity) * 5.5;
       // The thank-yous share the first sentence, then each message gets the next one (the last takes whoever is left).
       const covers = new Map<number, LiveEvent[]>();
       const cover = (index: number, events: LiveEvent[]) => covers.set(Math.min(index, count - 1), [...(covers.get(Math.min(index, count - 1)) ?? []), ...events]);
@@ -256,7 +258,7 @@ export async function simulate(options: SimOptions): Promise<SimResult> {
           if (signal.aborted) return;
           const last = i === count - 1;
           const tag = last && options.controls === "scripted" ? writeControl(request, context.brief) : "";
-          const text = sentence(i ? 60 : 45);
+          const text = sentence(Math.min(i ? 60 : 45, short));
           linesWritten += 1;
           written += text.length + 8 + tag.length;
           const line = toUtterance(`${text} ${tag}`) as Utterance;

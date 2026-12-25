@@ -157,8 +157,8 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 export interface SpeakerHooks {
   /** A line takes the stage: show its caption and expression. */
   begin?(line: Line): void;
-  /** Its audio (or silent envelope) started and lasts `durationS`. */
-  started?(line: Line, durationS: number): void;
+  /** Its audio (or silent envelope) started. */
+  started?(line: Line, playback: PlaybackHandle): void;
   finished?(line: Line): void;
 }
 
@@ -226,7 +226,7 @@ export class Speaker {
       return;
     }
     cue.handle = handle;
-    this.hooks.started?.(line, handle.duration);
+    this.hooks.started?.(line, handle);
     this.report("started", line.id, Math.round(handle.duration * 1000));
     await handle.done;
     if (cue.cancelled || this.cue !== cue) return;
@@ -389,7 +389,7 @@ export class Engine implements StageEngine {
         this.text.caption.show(line.text);
         for (const effect of line.fx ?? []) this.play(effect, 1);
       },
-      started: (_line, durationS) => this.text.caption.start(this.time, durationS),
+      started: (_line, playback) => this.text.caption.start(this.time, playback),
       finished: () => {
         this.text.caption.finish(this.time);
         this.character.relax(this.time);

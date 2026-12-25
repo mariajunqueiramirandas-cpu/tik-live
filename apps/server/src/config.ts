@@ -40,7 +40,11 @@ const envSchema = z.object({
   MISTRAL_BASE_URL: z.string().url().default("https://api.mistral.ai"),
   /** Deployment override for every plan's host model (ADR-0012); unset = each plan's own. */
   HOST_MODEL: z.string().optional(),
-  HOST_EFFORT: z.enum(["low", "medium", "high"]).default("low"),
+  /**
+   * How long the host may think before it speaks. "low" is the least Mistral 5
+   * Nano is listed as taking; "none" is for models that can turn it off (ADR-0066).
+   */
+  HOST_EFFORT: z.enum(["none", "low", "medium", "high"]).default("low"),
   /**
    * How far behind real time viewers watch the stream (TikTok LIVE is
    * usually a few seconds). Game rounds keep taking answers this long after
@@ -48,7 +52,10 @@ const envSchema = z.object({
    * waits this much longer.
    */
   STREAM_DELAY_MS: z.coerce.number().int().min(0).max(30_000).default(5_000),
+  /** The LLM moderator: viewers' words for the stage (nicknames, messages shown) and written game rounds. Without it those nicknames and messages are refused. */
   MODERATION_ENABLED: bool.default(true),
+  /** Also has the moderator review every line the host says before it airs (ADR-0067). Needs MODERATION_ENABLED. */
+  MODERATION_SPEECH: bool.default(false),
   /** Deployment override for every plan's moderator model; unset = each plan's own. */
   MODERATION_MODEL: z.string().optional(),
   /** Concurrent ElevenLabs requests across all hosts in this process (protects rate limits). */

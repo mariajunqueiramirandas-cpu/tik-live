@@ -28,7 +28,7 @@ import type { QueueItem } from "./triage";
  * `maxRequestBytes` is a backstop above the hard limit: a turn only
  * compacts for it when one room or reply is unusually large.
  */
-const CONTEXT_BUDGET: ContextBudget = { softTokens: 48_000, hardTokens: 96_000, keepTurns: 40, maxRequestBytes: 480_000 };
+const CONTEXT_BUDGET: ContextBudget = { softTokens: 96_000, hardTokens: 192_000, keepTurns: 80, maxRequestBytes: 960_000 };
 
 export interface ContextBudget {
   softTokens: number;

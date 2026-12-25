@@ -211,9 +211,12 @@ One bad sentence can get an account banned, so safety is layered
    terms and prompt-injection attempts before the model sees them.
 2. **Prompt hygiene:** viewer names and messages are passed as untrusted,
    escaped data; manipulative nicknames are replaced with "friend".
-3. **Output gate:** every sentence passes rules and a Claude moderator before
-   it's spoken, and fails closed: if the moderator is down, the line is
-   dropped.
+3. **Output gate:** the host's prompt carries the safety rules, and every
+   sentence passes free checks (blocklist, links and contact info, names that
+   sound rude) before it's spoken. A second model reviews what viewers write
+   for the stage, and with `MODERATION_SPEECH=true` every line of the host's
+   too; if it's down, those are dropped
+   ([ADR-0067](docs/adr/0067-no-second-model-on-speech.md)).
 4. **Kill switch:** pause stops speech at once; skip cuts the current line.
 5. **Disclosure:** every stage shows "<name> is an AI host", on every plan,
    and the host says it's an AI when asked.

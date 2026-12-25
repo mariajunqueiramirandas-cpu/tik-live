@@ -164,7 +164,7 @@ const NIGHT = [
 
 const SAFETY = [
   { icon: ShieldCheck, title: "Filtro de chat", text: "O filtro barra spam, links e tentativas de mudar as instruções antes que cheguem ao apresentador." },
-  { icon: MessageCircle, title: "Revisão de cada fala", text: "Uma segunda checagem avalia cada frase antes de ir ao ar. Veja o que foi bloqueado no painel." },
+  { icon: MessageCircle, title: "Filtro de fala", text: "O apresentador segue regras de segurança, e um filtro barra links, contatos e palavras bloqueadas antes de irem ao ar." },
   { icon: SquarePause, title: "Pausa imediata", text: "Mesmo pelo celular, um toque corta a fala atual. O apresentador espera você liberar o microfone." },
   { icon: Radio, title: "Identificação de IA", text: "Um aviso na tela identifica o apresentador como IA. Ele também responde quando alguém pergunta." },
 ];

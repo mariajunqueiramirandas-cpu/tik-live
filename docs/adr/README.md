@@ -17,7 +17,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0009](0009-stage-engine.md) | WebGL2 stage engine | Proposed (the character's place amended by 0049) |
 | [0010](0010-frontend-stack.md) | Frontend stack | Proposed |
 | [0011](0011-design-direction.md) | Design direction | Proposed (palette, UI type and studio monitor amended by 0042) |
-| [0012](0012-ai-and-voice-pipeline.md) | AI and voice pipeline | Proposed (voice amended by 0021 and 0030, pacing by 0022 and 0031, prompt by 0025, 0040 and 0065, models and context by 0026) |
+| [0012](0012-ai-and-voice-pipeline.md) | AI and voice pipeline | Proposed (voice amended by 0021 and 0030, pacing by 0022 and 0031, prompt by 0025, 0040 and 0065, models and context by 0026, the output gate by 0067) |
 | [0013](0013-billing-and-plans.md) | Billing and plans | Proposed |
 | [0014](0014-cloud-broadcast.md) | Cloud broadcast | Proposed (pipeline amended by 0020) |
 | [0015](0015-deployment.md) | Deployment on a VPS | Proposed (amended by 0019) |
@@ -31,12 +31,12 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0023](0023-chat-minigames.md) | Chat minigames, game scenes and stage reactions | Proposed (gift reactions amended by 0046, board placement by 0050) |
 | [0024](0024-music-as-code.md) | Music as code | Superseded by 0055 (its sound effects stay) |
 | [0025](0025-host-context-and-memory.md) | What the host knows each turn | Proposed (amended by 0026 and 0033) |
-| [0026](0026-turn-engine-and-context-cache.md) | A turn engine over one cached conversation, on Claude Haiku 5.5 | Proposed (head and folding amended by 0033, turn order and past briefs by 0051) |
+| [0026](0026-turn-engine-and-context-cache.md) | A turn engine over one cached conversation, on Claude Haiku 5.5 | Proposed (head and folding amended by 0033, turn order and past briefs by 0051, effort and context budget by 0066) |
 | [0027](0027-brazilian-portuguese-product.md) | The product is in Brazilian Portuguese | Accepted |
 | [0028](0028-up-next-likes-and-loop-ranking.md) | Up next, a 15-minute like ranking, and a loop ranking with a podium | Proposed (stage panels amended by 0049) |
 | [0029](0029-gifts-power-ups-and-final-vote.md) | A gift ranking, gift combos and power-ups, and chat's vote on the last segment | Proposed |
 | [0030](0030-fish-audio-default-voice.md) | Fish Audio Drama 3, through OpenRouter, is the default voice | Proposed |
-| [0031](0031-not-every-message-needs-an-answer.md) | Not every message needs an answer, and chat can't hold the show | Proposed (expired questions amended by 0051) |
+| [0031](0031-not-every-message-needs-an-answer.md) | Not every message needs an answer, and chat can't hold the show | Proposed (expired questions amended by 0051, the show's beat by 0066) |
 | [0032](0032-gifts-and-supporting-the-show.md) | Bigger gift moments, and how viewers can support the show | Proposed (on-screen support amended by 0041 and 0049, gift moments by 0046) |
 | [0033](0033-host-memory.md) | Host memory that's cheap, fast and accurate | Proposed (the chronicler also returns ideas since 0051) |
 | [0034](0034-names-that-sound-rude.md) | Names that sound rude out loud | Proposed |
@@ -56,7 +56,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0048](0048-live-studio-bridge-reliability.md) | One TikTok LIVE Studio client, one socket, no lost stops | Proposed (the stage-source write is removed by 0064) |
 | [0049](0049-stage-hud-redesign.md) | A stage HUD built to keep people watching | Proposed (the safe frame's numbers amended by 0050) |
 | [0050](0050-safe-frame-measured-on-a-phone.md) | The stage's safe frame, measured on a phone | Proposed |
-| [0051](0051-a-host-that-lives-in-the-moment.md) | A host that lives in the moment: worth instead of a queue, short beats, letting go | Proposed |
+| [0051](0051-a-host-that-lives-in-the-moment.md) | A host that lives in the moment: worth instead of a queue, short beats, letting go | Proposed (people per beat amended by 0066) |
 | [0052](0052-the-paredao.md) | The paredão: a street-party stage, printed games and gift stickers | Proposed |
 | [0053](0053-the-robot-plays-and-chat-sabotages.md) | The robot plays by itself, and gifts wreck it or help it | Proposed |
 | [0054](0054-the-gift-ladder.md) | The gift ladder: fifteen steps, each changing the show with a name on it | Proposed |
@@ -70,7 +70,9 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0062](0062-public-studio-demo.md) | Public studio demo and shared visual identity | Proposed |
 | [0063](0063-simulated-hardware-input.md) | Simulated hardware input while live | Proposed |
 | [0064](0064-no-scene-writes.md) | The agent does not write TikTok LIVE Studio scenes | Proposed |
-| [0065](0065-lenient-sem-filtro-moderation.md) | Extremely lenient Sem filtro moderation | Proposed |
+| [0065](0065-lenient-sem-filtro-moderation.md) | Extremely lenient Sem filtro moderation | Proposed (reviews speech only with `MODERATION_SPEECH`, 0067) |
+| [0066](0066-least-thinking-more-people.md) | The least thinking, more of the show, more people answered | Proposed |
+| [0067](0067-no-second-model-on-speech.md) | No second model on what the host says | Proposed |
 
 ## Evidence used
 

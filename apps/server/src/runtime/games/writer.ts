@@ -1,4 +1,4 @@
-import type { MistralClient } from "../mistral";
+import { messageText, type MistralClient } from "../mistral";
 import { wellFormedDeep } from "@tik-live/shared";
 import { z } from "zod";
 import type { Logger } from "../../log";
@@ -151,7 +151,7 @@ export class MistralGameWriter implements GameWriter {
       outputTokens: response.usage?.completionTokens ?? 0,
     });
     const choice = response.choices?.[0];
-    const text = typeof choice?.message?.content === "string" ? choice.message.content : "";
+    const text = messageText(choice?.message?.content);
     if (!text) throw new Error("the model declined to write these rounds");
     const parsed = JSON.parse(text) as { rounds?: unknown[] };
     const rounds: RoundContent[] = [];

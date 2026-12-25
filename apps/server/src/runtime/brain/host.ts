@@ -1,4 +1,4 @@
-import type { MistralClient } from "../mistral";
+import { messageText, withEffort, type MistralClient, type ReasoningEffort } from "../mistral";
 import { hostPicksMusic, wellFormedDeep, type DjMood, type Effect, type Persona, type SafetySettings } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import type { UsageReport } from "../usage";
@@ -62,7 +62,8 @@ export interface MistralHostOptions {
   /** The only language the voice speaks, if it has one (BCP 47). */
   speechLanguage?: string;
   model: string;
-  effort: "low" | "medium" | "high";
+  /** How long it may think before the first word: every bit of it is silence on stream. */
+  effort: ReasoningEffort;
   /** Stable per-conversation key for Mistral prompt caching (cached input bills at 10%). */
   cacheKey?: string;
   onUsage?: (usage: UsageReport) => void;
@@ -166,15 +167,18 @@ export class MistralHost implements HostBrain {
     };
     alive();
 
-    const stream = await client.chat.stream(
-      wellFormedDeep({
-        model,
-        messages: this.messages(turn),
-        ...(music ? { tools: [PLAY_MUSIC_TOOL], tool_choice: "auto" as const } : {}),
-        maxTokens: 4000,
-        ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
-      }),
-      { signal: local.signal },
+    const stream = await withEffort(model, this.options.effort, (reasoning) =>
+      client.chat.stream(
+        wellFormedDeep({
+          model,
+          messages: this.messages(turn),
+          ...(music ? { tools: [PLAY_MUSIC_TOOL], tool_choice: "auto" as const } : {}),
+          maxTokens: 4000,
+          ...reasoning,
+          ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
+        }),
+        { signal: local.signal },
+      ),
     );
 
     const splitter = new SentenceSplitter();
@@ -243,9 +247,11 @@ export class MistralHost implements HostBrain {
         const choice = data.choices?.[0];
         if (!choice) continue;
         const delta = choice.delta;
-        if (delta?.content && typeof delta.content === "string") {
-          streamed += delta.content.length;
-          yield* take(splitter.push(delta.content));
+        // The chunk that ends the thinking also carries the first letters of the answer.
+        const words = messageText(delta?.content);
+        if (words) {
+          streamed += words.length;
+          yield* take(splitter.push(words));
           if (produced >= maxUtterances) {
             local.abort();
             return;
