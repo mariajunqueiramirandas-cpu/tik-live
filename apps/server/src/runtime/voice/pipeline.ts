@@ -260,9 +260,16 @@ export class SpeechPipeline {
   private async prepare(utterance: Utterance, trusted: boolean, meta: CueMeta | undefined, context: string | undefined, onScreen: string | undefined, signal: AbortSignal): Promise<SpeechCue | null> {
     const id = randomUUID();
     const tts = this.tts;
+    // Progressive providers resolve with the first chunk in hand and keep
+    // streaming; batch providers resolve with the whole clip, as before.
+    const synthesize = tts.synthesizeStream
+      ? (text: string, emotion: Emotion, signal?: AbortSignal) => tts.synthesizeStream!(text, emotion, signal)
+      : (text: string, emotion: Emotion, signal?: AbortSignal) => tts.synthesize(text, emotion, signal);
     const [verdict, audio] = await Promise.all([
-      trusted ? Promise.resolve({ safe: true as const }) : this.safety.check(onScreen ? `${utterance.text} (${onScreen})` : utterance.text, context),
-      tts.synthesize(utterance.text, utterance.emotion, signal).catch((err: unknown) => {
+      trusted
+        ? Promise.resolve({ safe: true as const })
+        : this.safety.check(onScreen ? `${utterance.text} (${onScreen})` : utterance.text, context),
+      synthesize(utterance.text, utterance.emotion, signal).catch((err: unknown) => {
         if (!signal.aborted) {
           this.events.log?.warn("TTS failed; falling back to captions", err);
           this.events.onTtsFailed?.(err);

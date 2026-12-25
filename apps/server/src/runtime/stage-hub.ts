@@ -428,9 +428,46 @@ export class StageHub implements SpeechOutput, StageNotifier {
   }
 
   private audioUrlFor(cue: SpeechCue): string | null {
-    if (!cue.audio) return null;
-    this.options.audio.put(this.options.channelId, cue.id, cue.audio);
-    return `/api/stage/${this.options.stageKey}/audio/${cue.id}`;
+    const audio = cue.audio;
+    if (!audio) return null;
+    const base = `/api/stage/${this.options.stageKey}/audio/${cue.id}`;
+    if (audio.stream) {
+      // Progressive clip: register once (prefetch and play share it), then pump
+      // chunks into the store as synthesis delivers them. The stage fetches the
+      // URL right away and plays each chunk as it lands.
+      if (!this.options.audio.has(this.options.channelId, cue.id)) {
+        this.options.audio.openStream(this.options.channelId, cue.id, audio.mime, audio.stream.sampleRate);
+        this.pump(cue);
+      }
+      return `${base}?stream=1`;
+    }
+    this.options.audio.put(this.options.channelId, cue.id, audio);
+    return base;
+  }
+
+  /** Streams a cue's audio into the store and corrects the watchdog once the real duration is known. */
+  private pump(cue: SpeechCue): void {
+    const stream = cue.audio?.stream;
+    if (!stream) return;
+    void (async () => {
+      try {
+        for await (const chunk of stream.chunks) {
+          this.options.audio.writeChunk(cue.id, chunk);
+        }
+        this.options.audio.closeStream(cue.id);
+      } catch (err) {
+        // Mid-line failure: readers drain what arrived and the show moves on.
+        this.options.audio.closeStream(cue.id, err);
+        this.options.log?.warn("streaming TTS broke mid-line; the stage plays what arrived", err);
+      }
+    })();
+    void stream.done.then(
+      (ms) => {
+        cue.durationMs = ms;
+        this.playing.get(cue.id)?.rearm(ms + END_GRACE_MS);
+      },
+      () => {},
+    );
   }
 
   // ---- StageNotifier ------------------------------------------------------

@@ -17,7 +17,31 @@ export function stageApiRoutes(deps: AppDeps) {
     .get("/:stageKey/audio/:cueId", async (c) => {
       const channel = await channelForStageKey(deps, c.req.param("stageKey"));
       if (!channel) return c.body(null, 404);
-      const clip = deps.audio.get(channel.id, c.req.param("cueId"));
+      const cueId = c.req.param("cueId");
+      // Progressive clip: chunks stream out as synthesis delivers them, so the
+      // stage can start playing before the line is fully synthesized.
+      const reader = deps.audio.createStreamReader(channel.id, cueId);
+      if (reader) {
+        const body = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            const chunk = await reader.read();
+            if (chunk === null) {
+              controller.close();
+              return;
+            }
+            controller.enqueue(new Uint8Array(chunk));
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: {
+            "content-type": "audio/pcm",
+            "x-audio-sample-rate": String(reader.sampleRate),
+            "cache-control": "no-store",
+          },
+        });
+      }
+      const clip = deps.audio.get(channel.id, cueId);
       if (!clip) return c.body(null, 404);
       return c.body(new Uint8Array(clip.data), 200, { "content-type": clip.mime, "cache-control": "private, max-age=120, immutable" });
     })
