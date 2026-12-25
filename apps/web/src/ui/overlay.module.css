@@ -2,7 +2,7 @@
   .overlay {
     position: fixed;
     inset: 0;
-    background: rgb(4 3 9 / 0.72);
+    background: rgb(0 0 0 / 0.72);
     z-index: 40;
   }
   .overlay[data-state="open"] {
@@ -153,7 +153,7 @@
     color: var(--alarm);
   }
   .toastTitle {
-    font-weight: 700;
+    font-weight: 580;
   }
   .toastDescription {
     color: var(--haze);

@@ -49,6 +49,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, lazy: lazy(modules.home, () => ensure(queries.channels())) },
       { path: "new", lazy: lazy(modules.newHost) },
+      { path: "templates", lazy: lazy(modules.templates) },
       {
         path: "hosts/:id",
         ErrorBoundary: RouteError,

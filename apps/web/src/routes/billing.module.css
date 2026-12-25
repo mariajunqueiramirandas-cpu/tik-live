@@ -17,7 +17,7 @@
   .planTitle {
     font-family: var(--font-display);
     font-size: var(--t-37);
-    font-weight: 760;
+    font-weight: 580;
     line-height: 1.05;
   }
   .subLine {
@@ -35,7 +35,7 @@
   .usageValue {
     font-family: var(--font-display);
     font-size: var(--t-23);
-    font-weight: 700;
+    font-weight: 580;
   }
   .meter {
     height: 6px;
@@ -47,9 +47,7 @@
   .meter span {
     display: block;
     height: 100%;
-    min-width: 6px;
     background: var(--glow);
-    box-shadow: 0 0 12px var(--glow);
     border-radius: inherit;
   }
   .meter span[data-high] {
@@ -96,13 +94,13 @@
     grid-area: highlights;
   }
   .current {
-    background: linear-gradient(90deg, var(--glow-soft), transparent 50%), var(--shelf);
+    background: var(--shelf);
     box-shadow: inset 3px 0 0 var(--glow);
   }
   .planName h3 {
     font-family: var(--font-display);
     font-size: var(--t-23);
-    font-weight: 720;
+    font-weight: 580;
     letter-spacing: -0.01em;
   }
   .highlights {
@@ -130,12 +128,12 @@
   .price :global(.money) {
     font-family: var(--font-display);
     font-size: var(--t-23);
-    font-weight: 720;
+    font-weight: 580;
   }
   .free {
     font-family: var(--font-display);
     font-size: var(--t-23);
-    font-weight: 720;
+    font-weight: 580;
   }
   .per {
     color: var(--haze);
@@ -147,7 +145,7 @@
   }
   .currentLabel {
     color: var(--glow);
-    font-weight: 700;
+    font-weight: 580;
   }
   .fine {
     color: var(--haze);

@@ -1,6 +1,7 @@
 import { PRESETS, tiktokHandleSchema } from "@tik-live/shared";
+import { Check, RotateCcw } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { CharacterPreview, type PreviewLine } from "../components/CharacterPreview";
 import { HostSwatch } from "../components/Brand";
 import { ApiError } from "../lib/api";
@@ -22,13 +23,14 @@ function introFor(index: number): PreviewLine {
 export default function NewHost() {
   const navigate = useNavigate();
   const create = useCreateChannel();
-  const [presetIndex, setPresetIndex] = useState(0);
+  const [params] = useSearchParams();
+  const [presetIndex, setPresetIndex] = useState(() => Math.max(0, PRESETS.findIndex((item) => item.id === params.get("preset"))));
   const preset = PRESETS[presetIndex] ?? PRESETS[0]!;
   const [name, setName] = useState(preset.persona.name);
   const [nameEdited, setNameEdited] = useState(false);
   const [where, setWhere] = useState<"practice" | "tiktok">("practice");
   const [handle, setHandle] = useState("");
-  const [line, setLine] = useState<PreviewLine | null>(() => introFor(0));
+  const [line, setLine] = useState<PreviewLine | null>(() => introFor(presetIndex));
   const [error, setError] = useState<{ field: "name" | "handle" | "form"; message: string } | null>(null);
 
   const pick = (index: number) => {
@@ -63,7 +65,7 @@ export default function NewHost() {
       <header className={p.header}>
         <div>
           <h1>Criar apresentador</h1>
-          <p className={p.lede}>Comece com um personagem e deixe do seu jeito depois. Nada vai ao ar até você apertar Entrar ao vivo.</p>
+          <p className={p.lede}>Personalize o personagem e escolha onde ele vai ouvir o chat.</p>
         </div>
       </header>
 
@@ -81,7 +83,6 @@ export default function NewHost() {
                   role="radio"
                   aria-checked={i === presetIndex}
                   className={s.preset}
-                  style={{ "--host-a": option.persona.look.primary } as React.CSSProperties}
                   onClick={() => pick(i)}
                   onKeyDown={(e) => {
                     if (e.key === "ArrowDown" || e.key === "ArrowRight") {
@@ -96,14 +97,13 @@ export default function NewHost() {
                   }}
                   tabIndex={i === presetIndex ? 0 : -1}
                 >
-                  <HostSwatch look={option.persona.look} size={44} />
-                  <span className={s.presetText}>
-                    <span className={s.presetName}>{option.persona.name}</span>
-                    <span className={s.presetPitch}>{option.pitch}</span>
-                  </span>
+                  <HostSwatch look={option.persona.look} size={26} />
+                  {option.persona.name}
+                  {i === presetIndex && <Check size={15} className={s.check} aria-hidden />}
                 </button>
               ))}
             </div>
+            <p aria-live="polite" className={s.note}>{preset.pitch}</p>
           </fieldset>
 
           <fieldset className={s.step}>
@@ -128,7 +128,7 @@ export default function NewHost() {
 
           <fieldset className={s.step}>
             <legend className={s.legend}>
-              <span className={s.stepNumber}>3</span> Escolha onde ele escuta
+              <span className={s.stepNumber}>3</span> Fonte do chat
             </legend>
             <Segmented
               label="Onde o apresentador escuta"
@@ -140,7 +140,7 @@ export default function NewHost() {
               ]}
             />
             {where === "practice" ? (
-              <p className={s.note}>O modo de treino enche a sala com uma plateia simulada para você ver o apresentador em ação. Mude para o TikTok quando quiser.</p>
+              <p className={s.note}>Treine com uma plateia simulada. Nada vai ao ar no TikTok.</p>
             ) : (
               <Field label="Usuário do TikTok" hint="A conta que faz a live. O apresentador lê o chat, os presentes e os novos seguidores dela." error={error?.field === "handle" ? error.message : null}>
                 {(props) => <PrefixedInput {...props} prefix="@" value={handle} onChange={(e) => setHandle(e.target.value)} autoComplete="off" spellCheck={false} placeholder="seuusuario" />}
@@ -155,16 +155,17 @@ export default function NewHost() {
           )}
 
           <div className={s.submit}>
-            <Button type="submit" variant="primary" size="lg" busy={create.isPending}>
+            <Button type="submit" variant="primary" busy={create.isPending}>
               Criar apresentador
             </Button>
+            <ButtonLink to="/app" variant="ghost">Cancelar</ButtonLink>
           </div>
         </form>
 
         <aside className={s.preview} aria-label="Prévia">
           <CharacterPreview name={name || preset.persona.name} look={preset.persona.look} line={line} />
-          <Button size="sm" variant="ghost" onClick={() => setLine(introFor(presetIndex))}>
-            Ouvir a apresentação de novo
+          <Button size="sm" icon={<RotateCcw aria-hidden />} variant="ghost" onClick={() => setLine(introFor(presetIndex))}>
+            Repetir apresentação
           </Button>
         </aside>
       </div>

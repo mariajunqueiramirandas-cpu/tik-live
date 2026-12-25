@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, ApiError, call, errorMessage } from "../lib/api";
-import { dateTime, duration, money, usd } from "../lib/format";
+import { dateTime, liveDuration, money, usd } from "../lib/format";
 import { keys, queries, queryClient } from "../lib/query";
 import type { BillingStatus } from "../lib/types";
 import { Button, ButtonLink } from "../ui/Button";
@@ -177,7 +177,7 @@ export default function Billing() {
         <div className={s.usage}>
           <p className={s.dim}>Ao vivo neste mês</p>
           <p className={s.usageValue}>
-            {duration(billing.usage.liveSeconds * 1000)}
+            {liveDuration(billing.usage.liveSeconds)}
             {limit !== null && <span className={s.dim}> de {limit} h</span>}
           </p>
           {limit !== null && (

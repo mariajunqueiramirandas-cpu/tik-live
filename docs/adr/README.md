@@ -66,6 +66,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0058](0058-what-the-room-unlocks.md) | What the room unlocks together: goals as events, with a free vote on the next | Proposed |
 | [0059](0059-the-host-runs-its-own-show.md) | The host has a hand on its own show: openings, votes, games, pace and ideas | Proposed |
 | [0060](0060-the-robot-visits-the-show.md) | The normal show with visits from the robot, called by the host | Proposed |
+| [0061](0061-dashboard-workspace.md) | Dashboard workspace and character templates | Proposed (supersedes 0042 for the dashboard) |
 
 ## Evidence used
 

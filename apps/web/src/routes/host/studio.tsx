@@ -1,7 +1,6 @@
-import { Play, RefreshCw } from "lucide-react";
+import { CheckCircle2, ChevronRight, Circle, Mic, RefreshCw, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { useRunChannel } from "../../lib/query";
 import { useStudio } from "../../lib/studio";
 import { Button } from "../../ui/Button";
 import { Banner } from "../../ui/Display";
@@ -15,12 +14,13 @@ import s from "./studio.module.css";
 
 function OffAir() {
   const { channel, store } = useHost();
-  const run = useRunChannel(channel.id);
   const snapshot = useStudio(store, (st) => st.snapshot);
-  const obs = (snapshot?.health.stages.program ?? 0) + (snapshot?.health.stages.broadcast ?? 0) > 0;
+  const obs = (snapshot?.health.stages.program ?? 0) > 0;
+  const broadcast = (snapshot?.health.stages.broadcast ?? 0) > 0;
   const tiktok = channel.source === "tiktok";
+  const sourceReady = !tiktok || Boolean(channel.tiktokUsername);
   return (
-    <aside className={s.controls} aria-label="Entrar ao vivo">
+    <aside className={s.controls} aria-label="Preparação">
       <div className={s.offAir}>
         <h2>{channel.name} está fora do ar</h2>
         <p className={s.dim}>
@@ -29,18 +29,23 @@ function OffAir() {
             : `No modo de treino, ${channel.name} apresenta para uma plateia simulada. Nada vai para o TikTok.`}
         </p>
         <ul role="list" className={s.checklist}>
-          <li data-done={tiktok ? Boolean(channel.tiktokUsername) : true}>{tiktok ? `Escutando @${channel.tiktokUsername}` : "Modo de treino, sem precisar do TikTok"}</li>
-          <li data-done={obs}>
-            {obs ? "O palco está aberto no OBS" : (
-              <>
-                Palco ainda fora do OBS. <Link to={`/app/hosts/${channel.id}/setup`}>Configurar</Link>
-              </>
-            )}
+          <li data-ready={sourceReady}>
+            {sourceReady ? <CheckCircle2 aria-hidden /> : <Circle aria-hidden />}
+            {tiktok ? (sourceReady ? `TikTok @${channel.tiktokUsername}` : "Configure o TikTok") : "Plateia simulada"}
+          </li>
+          <li data-ready={obs || broadcast}>
+            {obs || broadcast ? <CheckCircle2 aria-hidden /> : <Circle aria-hidden />}
+            {broadcast ? "Transmissão pela nuvem" : obs ? "Palco conectado ao OBS" : "OBS desconectado"}
           </li>
         </ul>
-        <Button variant="primary" size="lg" icon={<Play aria-hidden />} busy={run.isPending} onClick={() => run.mutate("start")}>
-          Entrar ao vivo
-        </Button>
+        <nav className={s.quickLinks} aria-label="Preparar live">
+          <Link to={`/app/hosts/${channel.id}/character?tab=voice`}>
+            <Mic aria-hidden /> Ajustar voz <ChevronRight aria-hidden />
+          </Link>
+          <Link to={`/app/hosts/${channel.id}/setup`}>
+            <Settings2 aria-hidden /> Configurar transmissão <ChevronRight aria-hidden />
+          </Link>
+        </nav>
       </div>
     </aside>
   );
@@ -84,7 +89,7 @@ export default function Studio() {
   const onAir = status !== "stopped" && status !== "failed" && status !== "stopping";
 
   return (
-    <div className={s.studio} data-on-air={status === "live" || undefined}>
+    <div className={s.studio} data-on-air={onAir || undefined}>
       {(connection === "reconnecting" || notices.length > 0 || status === "failed") && (
         <div className={s.banners}>
           {connection === "reconnecting" && (

@@ -28,12 +28,12 @@
   }
   .tab {
     min-height: 34px;
-    padding: 0 var(--s-4);
+    padding: 0 var(--s-3);
     border: 0;
     border-radius: 7px;
     background: transparent;
     color: var(--haze);
-    font-weight: 650;
+    font-weight: 580;
   }
   .tab:hover {
     color: var(--ink);
@@ -63,7 +63,7 @@
     max-width: 62ch;
   }
   .subhead {
-    font-weight: 650;
+    font-weight: 580;
     margin-bottom: var(--s-2);
   }
   .djStyles {
@@ -180,7 +180,7 @@
     border-radius: 50%;
     background: var(--shelf);
     color: var(--haze);
-    font-weight: 700;
+    font-weight: 580;
     font-size: var(--t-13);
   }
   .grow {
@@ -247,11 +247,11 @@
     background: transparent;
     color: var(--ink);
     font-size: var(--t-13);
-    font-weight: 650;
+    font-weight: 580;
   }
   .emotion:hover {
     background: var(--bloom-soft);
-    border-color: rgb(255 95 210 / 0.5);
+    border-color: var(--hairline-strong);
   }
   .emotion:focus-visible {
     outline: none;
@@ -265,7 +265,7 @@
     .preview {
       position: static;
       order: -1;
-      grid-template-columns: 160px 1fr;
+      grid-template-columns: minmax(100px, 30%) minmax(0, 1fr);
       align-items: start;
     }
   }

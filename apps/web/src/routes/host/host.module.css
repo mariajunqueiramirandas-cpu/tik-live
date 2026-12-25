@@ -1,120 +1,89 @@
 @layer components {
   .host {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    min-height: 100dvh;
-    padding: var(--s-6) clamp(var(--s-4), 3vw, var(--s-10)) var(--s-12);
-    gap: var(--s-5);
-    /* The host's own light falls across the top of its pages. */
-    background: radial-gradient(70% 280px at 12% -60px, color-mix(in srgb, var(--host-a) 9%, transparent), transparent 70%) no-repeat;
+    margin: auto;
+    max-width: 1500px;
+    padding: var(--s-8) clamp(24px, 3vw, 56px) var(--s-12);
+    gap: var(--s-6);
   }
-  .header {
+  .header, .identity, .meta, .tabs, .tab, .actions {
     display: flex;
     align-items: center;
+  }
+  .header {
     justify-content: space-between;
     gap: var(--s-4);
     flex-wrap: wrap;
   }
   .identity {
-    display: flex;
-    align-items: center;
-    gap: var(--s-4);
+    gap: var(--s-3);
     min-width: 0;
   }
   .avatar {
-    display: grid;
     flex: none;
     border-radius: 50%;
-    filter: drop-shadow(0 0 18px color-mix(in srgb, var(--host-a) 40%, transparent));
   }
   .avatar[data-square] {
     border-radius: 30%;
   }
-  /* On air, the avatar wears a tally ring. */
   .avatar[data-live] {
-    box-shadow:
-      0 0 0 3px var(--abyss),
-      0 0 0 5px var(--glow);
+    box-shadow: 0 0 0 1px var(--live);
   }
   .titles {
-    display: grid;
-    gap: 6px;
     min-width: 0;
   }
   .name {
-    font-size: var(--t-37);
-    font-weight: 760;
-    letter-spacing: -0.035em;
-    line-height: 1;
+    font-size: var(--t-29);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .meta {
-    display: flex;
-    align-items: center;
     flex-wrap: wrap;
-    gap: 6px var(--s-4);
+    gap: 6px 14px;
+    font-size: var(--t-13);
     color: var(--haze);
   }
   .uptime {
-    padding: 1px 8px;
-    border-radius: 6px;
-    background: var(--shelf);
-    box-shadow: inset 0 0 0 1px var(--hairline);
-    color: var(--ink);
-    font-weight: 650;
+    color: var(--live);
+    font-variant-numeric: tabular-nums;
   }
-  .stat {
-    color: var(--ink);
-    font-weight: 700;
-  }
+  .stat { color: var(--ink); }
   .detail {
     color: var(--mist);
+    overflow-wrap: anywhere;
   }
-  .actions {
-    display: flex;
-    gap: var(--s-2);
-  }
+  .actions { gap: var(--s-2); }
   .tabs {
-    display: flex;
-    gap: var(--s-1);
+    gap: clamp(16px, 2vw, 32px);
     border-bottom: 1px solid var(--hairline);
     overflow-x: auto;
     scrollbar-width: none;
   }
   .tab {
-    position: relative;
-    padding: var(--s-2) var(--s-3) var(--s-3);
-    color: var(--mist);
+    gap: 7px;
+    padding: 6px 1px 13px;
+    color: var(--haze);
     text-decoration: none;
-    font-weight: 600;
     white-space: nowrap;
-    border-radius: var(--r-control) var(--r-control) 0 0;
-    transition: color var(--dur-fast) var(--ease-out);
+    font-weight: 460;
+    border-bottom: 2px solid transparent;
+    outline-offset: -2px;
   }
-  .tab:hover {
-    color: var(--ink);
-  }
-  .tabActive {
-    color: var(--ink);
-  }
-  .tabActive::after {
-    content: "";
-    position: absolute;
-    left: var(--s-3);
-    right: var(--s-3);
-    bottom: -1px;
-    height: 2px;
-    border-radius: 2px;
-    background: linear-gradient(90deg, var(--host-a), var(--host-b));
-  }
+  .tab:hover, .tabActive { color: var(--ink); }
+  .tabActive { border-color: currentColor; }
   @media (max-width: 860px) {
     .host {
-      padding-top: var(--s-4);
+      padding: 20px var(--gutter) 40px;
+      gap: var(--s-5);
     }
-    .name {
-      font-size: var(--t-29);
-    }
+    .name { font-size: var(--t-23); }
+  }
+  @media (max-width: 560px) {
+    .actions { width: 100%; }
+    .actions > button:first-child { flex: 1; }
+    .tab svg { display: none; }
   }
 }
