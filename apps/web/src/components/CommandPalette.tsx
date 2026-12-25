@@ -1,6 +1,6 @@
-import { BarChart3, CreditCard, Home, Mic2, Plus, Radio, Settings2, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { BarChart3, CreditCard, Home, Layers, Mic2, Plus, Radio, Search, Settings2, ShieldCheck, UserRound } from "lucide-react";
 import { Dialog as RadixDialog } from "radix-ui";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { prefetch } from "../lib/prefetch";
 import { useChannels } from "../lib/query";
@@ -24,13 +24,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 
   const commands = useMemo<Command[]>(() => {
     const list: Command[] = [
-      { id: "home", label: "Seus apresentadores", icon: <Home aria-hidden />, to: "/app" },
+      { id: "home", label: "Visão geral", icon: <Home aria-hidden />, to: "/app" },
+      { id: "templates", label: "Modelos de apresentador", icon: <Layers aria-hidden />, to: "/app/templates" },
       { id: "new", label: "Criar um novo apresentador", icon: <Plus aria-hidden />, to: "/app/new" },
     ];
     for (const c of channels ?? []) {
       list.push(
         { id: `${c.id}-studio`, label: `${c.name}: estúdio`, hint: "Comandar a live", icon: <Radio aria-hidden />, to: `/app/hosts/${c.id}` },
-        { id: `${c.id}-character`, label: `${c.name}: personagem`, hint: "Personalidade, voz e visual", icon: <Sparkles aria-hidden />, to: `/app/hosts/${c.id}/character` },
+        { id: `${c.id}-character`, label: `${c.name}: personagem`, hint: "Personalidade, voz e visual", icon: <UserRound aria-hidden />, to: `/app/hosts/${c.id}/character` },
         { id: `${c.id}-safety`, label: `${c.name}: segurança`, icon: <ShieldCheck aria-hidden />, to: `/app/hosts/${c.id}/safety` },
         { id: `${c.id}-setup`, label: `${c.name}: configuração`, hint: "TikTok, OBS e link do palco", icon: <Settings2 aria-hidden />, to: `/app/hosts/${c.id}/setup` },
         { id: `${c.id}-analytics`, label: `${c.name}: desempenho`, icon: <BarChart3 aria-hidden />, to: `/app/hosts/${c.id}/analytics` },
@@ -54,51 +55,58 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const go = (command: Command | undefined) => {
     if (!command) return;
     onOpenChange(false);
-    setQuery("");
     void navigate(command.to, { viewTransition: true });
   };
 
   const current = Math.min(active, Math.max(0, results.length - 1));
 
+  const selected = results[current]?.id;
+  useEffect(() => {
+    if (open && selected) document.getElementById(`cmd-${selected}`)?.scrollIntoView({ block: "nearest" });
+    if (!open) {
+      setActive(0);
+      setQuery("");
+    }
+  }, [open, selected]);
+
   return (
-    <RadixDialog.Root
-      open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next);
-        if (!next) setQuery("");
-      }}
-    >
+    <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className={s.overlay} />
         <RadixDialog.Content className={s.palette} aria-describedby={undefined}>
           <RadixDialog.Title className="visually-hidden">Ir para</RadixDialog.Title>
-          <input
-            className={s.input}
-            autoFocus
-            placeholder="Digite um apresentador ou uma página"
-            value={query}
-            role="combobox"
-            aria-expanded
-            aria-controls="palette-results"
-            aria-activedescendant={results[current] ? `cmd-${results[current].id}` : undefined}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setActive((current + 1) % Math.max(1, results.length));
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setActive((current - 1 + results.length) % Math.max(1, results.length));
-              } else if (e.key === "Enter") {
-                e.preventDefault();
-                go(results[current]);
-              }
-            }}
-          />
-          <ul id="palette-results" role="listbox" className={s.results}>
+          <div className={s.searchBar}>
+            <Search size={17} aria-hidden />
+            <input
+              className={s.input}
+              autoFocus
+              aria-label="Buscar páginas e apresentadores"
+              placeholder="Buscar páginas e apresentadores"
+              value={query}
+              role="combobox"
+              aria-expanded
+              aria-controls="palette-results"
+              aria-activedescendant={selected ? `cmd-${selected}` : undefined}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActive(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setActive((current + 1) % Math.max(1, results.length));
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setActive((current - 1 + results.length) % Math.max(1, results.length));
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  go(results[current]);
+                }
+              }}
+            />
+            <RadixDialog.Close className={s.close} aria-label="Fechar busca"><kbd>Esc</kbd></RadixDialog.Close>
+          </div>
+          <ul id="palette-results" role="listbox" aria-label="Resultados" className={s.results}>
             {results.length === 0 && <li className={s.empty}>Nada encontrado para “{query}”.</li>}
             {results.map((command, i) => (
               <li

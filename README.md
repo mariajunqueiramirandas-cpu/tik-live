@@ -7,12 +7,27 @@ answers questions, thanks gifts and follows, remembers regulars, runs show
 segments and chat minigames, composes little beats on request, and fills
 quiet moments. Nobody needs to be at the keyboard.
 
+![Lantern dashboard inviting a new creator to build a host from the Blip, Nova or Pip templates](docs/screenshots/first-host.png)
+
 "Lantern" is a working name ([decisions needed](docs/decisions-needed.md)).
 
 The product is in Brazilian Portuguese: the dashboard, the stage, the host's
 voice and every message a creator sees
 ([ADR-0027](docs/adr/0027-brazilian-portuguese-product.md), terms in
 [docs/glossario.md](docs/glossario.md)). Code and developer docs are in English.
+
+## Dashboard screenshots
+
+Pick a template, edit the character and try a show in practice mode.
+The live views below use a simulated audience.
+
+| Character templates | Character editor |
+| --- | --- |
+| [![Nine host templates with illustrated covers](docs/screenshots/templates.png)](docs/screenshots/templates.png) | [![Blip’s personality and speaking style beside the stage preview](docs/screenshots/character.png)](docs/screenshots/character.png) |
+| **Host overview** | **Live studio** |
+| [![Three hosts with Blip live for 12 simulated viewers](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Stage monitor, chat, speech controls and upcoming segments](docs/screenshots/studio.png)](docs/screenshots/studio.png) |
+
+## How it works
 
 ```
 TikTok LIVE ──(chat, gifts, likes, follows, joins)──► Triage

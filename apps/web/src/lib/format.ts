@@ -38,6 +38,12 @@ export function duration(ms: number): string {
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
+/** Compact monthly plan usage, including an unused plan. */
+export function liveDuration(seconds: number): string {
+  if (seconds < 60) return seconds > 0 ? "< 1 min" : "0 min";
+  return duration(seconds * 1000);
+}
+
 const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto", style: "short" });
 /** "há 2 min", "há 3 h", "ontem" (ICU adds a period after some abbreviations). */
 const relative = (value: number, unit: Intl.RelativeTimeFormatUnit) => rtf.format(value, unit).replace(/\.$/, "");

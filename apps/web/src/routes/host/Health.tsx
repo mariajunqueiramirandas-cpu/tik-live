@@ -63,18 +63,20 @@ export function Health({ snapshot, onAir }: { snapshot: RuntimeSnapshot | null; 
   const { health } = snapshot;
   const onStage = health.stages.program + health.stages.broadcast;
   const engine = health.engine;
+  // Before going live, the setup checklist already shows the source and stage.
+  if (!onAir && !engine && !health.latency && !health.liveStudio && !health.broadcast && health.budget.limitTokensPerHour === null) return null;
   return (
     <ul role="list" className={s.health} aria-label="Sa\u00fade da live">
-      <Item
-        tone={!onAir ? "off" : health.source.connected ? "ok" : "warn"}
+      {onAir && <Item
+        tone={health.source.connected ? "ok" : "warn"}
         label={health.source.name === "simulator" ? "Plateia simulada" : "TikTok"}
-        value={!onAir ? "Desligado" : health.source.connected ? "Conectado" : health.source.detail || "Conectando"}
-      />
-      <Item
-        tone={onStage > 0 ? "ok" : onAir ? "warn" : "off"}
+        value={health.source.connected ? "Conectado" : health.source.detail || "Conectando"}
+      />}
+      {onAir && <Item
+        tone={onStage > 0 ? "ok" : "warn"}
         label="Na live"
         value={health.stages.broadcast > 0 ? "Transmiss\u00e3o pela nuvem" : onStage > 0 ? (onStage === 1 ? "OBS conectado" : `${onStage} fontes no OBS`) : "OBS n\u00e3o conectado"}
-      />
+      />}
       {engine && <Item tone={engine.error ? "bad" : engine.fps >= 24 ? "ok" : "warn"} label="Palco" value={engine.error ? "Erro ao desenhar" : `${Math.round(engine.fps)} fps`} />}
       {health.latency && (
         <Item

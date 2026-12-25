@@ -187,9 +187,23 @@ export default function Analytics() {
 
   return (
     <div className={s.layout}>
-      <div className={s.main}>
-        {selected && <SessionDetail channelId={channel.id} session={selected} />}
+      {selected && <SessionDetail channelId={channel.id} session={selected} />}
 
+      <Panel as="aside" className={s.audience} aria-labelledby="audience-heading">
+        <div className={p.sectionHead}>
+          <h2 id="audience-heading">Público</h2>
+          {audience.data && <p>{channel.name} lembra o nome de {count(audience.data.remembered)} espectadores.</p>}
+        </div>
+        {audience.isPending ? (
+          <Skeleton height={160} />
+        ) : audience.data ? (
+          <>
+            <People title="Quem mais apoia" people={audience.data.supporters} metric="diamonds" />
+            <People title="Frequentes" people={audience.data.regulars} metric="visits" />
+          </>
+        ) : null}
+      </Panel>
+      <div className={s.main}>
         <section aria-labelledby="streams-heading" className={p.section}>
           <h2 id="streams-heading">Lives</h2>
           <div className={s.tableWrap}>
@@ -226,21 +240,6 @@ export default function Analytics() {
 
         <Segments channelId={channel.id} name={channel.persona.name} />
       </div>
-
-      <Panel as="aside" className={s.audience} aria-labelledby="audience-heading">
-        <div className={p.sectionHead}>
-          <h2 id="audience-heading">Público</h2>
-          {audience.data && <p>{channel.name} lembra o nome de {count(audience.data.remembered)} espectadores.</p>}
-        </div>
-        {audience.isPending ? (
-          <Skeleton height={160} />
-        ) : audience.data ? (
-          <>
-            <People title="Quem mais apoia" people={audience.data.supporters} metric="diamonds" />
-            <People title="Frequentes" people={audience.data.regulars} metric="visits" />
-          </>
-        ) : null}
-      </Panel>
     </div>
   );
 }

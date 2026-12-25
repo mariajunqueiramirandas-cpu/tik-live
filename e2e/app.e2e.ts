@@ -42,7 +42,15 @@ test("create a host, go live in practice mode, pause, resume and stop", async ({
 
   await page.getByRole("button", { name: "Entrar ao vivo" }).first().click();
   await expect(page.getByText("Ao vivo", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Jogos" })).toBeVisible();
+  // Desktop tools share a row across the studio, then stack on a phone.
+  const segments = page.getByRole("heading", { name: "Quadro", exact: true });
+  const games = page.getByRole("heading", { name: "Jogos", exact: true });
+  await expect(games).toBeVisible();
+  await expect(segments).toBeVisible();
+  const desktopSegments = (await segments.boundingBox())!;
+  const desktopGames = (await games.boundingBox())!;
+  expect(desktopGames.x).toBeGreaterThan(desktopSegments.x + desktopSegments.width);
+  expect(Math.abs(desktopGames.y - desktopSegments.y)).toBeLessThan(5);
   // The scripted host speaks; its lines show up in the room.
   const room = page.getByRole("log");
   await expect(room.getByText("E2E Pip", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
@@ -50,6 +58,8 @@ test("create a host, go live in practice mode, pause, resume and stop", async ({
   // On a phone the studio never scrolls sideways (the health row scrolls on its own).
   await page.setViewportSize({ width: 360, height: 800 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect((await games.boundingBox())!.y).toBeGreaterThan((await segments.boundingBox())!.y);
+  await expect(page.getByRole("button", { name: "Pausar o apresentador" })).toBeInViewport();
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // Kill switch: the button flips at once and the host confirms.
@@ -194,4 +204,29 @@ test("unknown stage links explain themselves", async ({ request }) => {
   const res = await request.get("/s/not-a-real-key");
   expect(res.status()).toBe(404);
   expect(await res.text()).toContain("Copie o link atual no painel");
+});
+
+test("browse templates and start a host with the selected character on mobile", async ({ page }) => {
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Recolher menu" }).click();
+  await page.getByRole("button", { name: "Expandir menu" }).click();
+  await page.getByRole("button", { name: "Atalhos de teclado" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Pular fala");
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole("button", { name: "Abrir menu" }).click();
+  await page.getByRole("link", { name: "Modelos", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Modelos");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("main img")).toHaveCount(9);
+  await expect.poll(() => page.locator("main img").evaluateAll((images) =>
+    images.every((img) => (img as HTMLImageElement).naturalWidth > 0),
+  )).toBe(true);
+  await page.getByRole("link", { name: /^Lumi / }).click();
+  await expect(page.getByRole("radio", { name: "Lumi" })).toBeChecked();
+  await expect(page.getByLabel("Nome")).toHaveValue("Lumi");
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole("link", { name: "Cancelar" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Visão geral");
 });

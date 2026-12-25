@@ -6,9 +6,7 @@
     border-radius: var(--r-stage);
     overflow: hidden;
     background: var(--abyss);
-    box-shadow:
-      0 0 0 1px var(--hairline-strong),
-      0 24px 60px -24px color-mix(in srgb, var(--host-a) 22%, transparent);
+    box-shadow: 0 0 0 1px var(--hairline-strong);
     isolation: isolate;
   }
   .canvas {

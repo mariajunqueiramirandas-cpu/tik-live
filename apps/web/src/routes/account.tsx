@@ -72,7 +72,7 @@ export default function Account() {
   if (!me) return <div className={p.page}><Skeleton height={200} /></div>;
 
   return (
-    <div className={cx(p.page, p.narrow)}>
+    <div className={p.page}>
       <header className={p.header}>
         <h1>Conta</h1>
       </header>
@@ -83,47 +83,49 @@ export default function Account() {
         </Banner>
       )}
 
-      <Panel as="section" className={p.form} aria-labelledby="profile-heading">
-        <h2 id="profile-heading">Perfil</h2>
-        <dl className={s.facts}>
-          <div>
-            <dt>Nome</dt>
-            <dd>{me.user.name ?? "Não informado"}</dd>
-          </div>
-          <div>
-            <dt>E-mail</dt>
-            <dd>{me.user.email ?? "Não informado"}</dd>
-          </div>
-          <div>
-            <dt>Plano</dt>
-            <dd>{me.plan.name}</dd>
-          </div>
-          <div>
-            <dt>Membro desde</dt>
-            <dd>{dateTime(me.user.createdAt)}</dd>
-          </div>
-        </dl>
-        {me.authMode !== "dev" && (
-          <div className={s.inline}>
-            <p className={s.dim}>Seu nome, e-mail e senha são gerenciados pelo serviço de login.</p>
-            <SignOut mode={me.authMode} />
-          </div>
-        )}
-      </Panel>
+      <div className={s.columns}>
+        <Panel as="section" className={p.form} aria-labelledby="profile-heading">
+          <h2 id="profile-heading">Perfil</h2>
+          <dl className={s.facts}>
+            <div>
+              <dt>Nome</dt>
+              <dd>{me.user.name ?? "Não informado"}</dd>
+            </div>
+            <div>
+              <dt>E-mail</dt>
+              <dd>{me.user.email ?? "Não informado"}</dd>
+            </div>
+            <div>
+              <dt>Plano</dt>
+              <dd>{me.plan.name}</dd>
+            </div>
+            <div>
+              <dt>Membro desde</dt>
+              <dd>{dateTime(me.user.createdAt)}</dd>
+            </div>
+          </dl>
+          {me.authMode !== "dev" && (
+            <div className={s.inline}>
+              <p className={s.dim}>Seu nome, e-mail e senha são gerenciados pelo serviço de login.</p>
+              <SignOut mode={me.authMode} />
+            </div>
+          )}
+        </Panel>
 
-      {me.devUser && <DevUserSwitcher current={me.devUser} />}
+        {me.devUser && <DevUserSwitcher current={me.devUser} />}
 
-      <Panel as="section" className={cx(p.form, s.danger)} aria-labelledby="delete-heading">
-        <div className={p.sectionHead}>
-          <h2 id="delete-heading">Excluir sua conta</h2>
-          <p>Para e exclui todos os seus apresentadores, com memórias, transcrições e histórico de lives. Antes, cancele qualquer plano pago em Plano e assinatura.</p>
-        </div>
-        <div>
-          <Button variant="quietDanger" onClick={() => setConfirm(true)}>
-            Excluir conta
-          </Button>
-        </div>
-      </Panel>
+        <Panel as="section" className={cx(p.form, s.danger)} aria-labelledby="delete-heading">
+          <div className={p.sectionHead}>
+            <h2 id="delete-heading">Excluir sua conta</h2>
+            <p>Para e exclui todos os seus apresentadores, com memórias, transcrições e histórico de lives. Antes, cancele qualquer plano pago em Plano e assinatura.</p>
+          </div>
+          <div>
+            <Button variant="quietDanger" onClick={() => setConfirm(true)}>
+              Excluir conta
+            </Button>
+          </div>
+        </Panel>
+      </div>
 
       <Confirm
         open={confirm}

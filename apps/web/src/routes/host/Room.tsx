@@ -1,5 +1,5 @@
 import type { LiveEventSummary, TranscriptLine } from "@tik-live/shared";
-import { ArrowDown, Ban, Gamepad2, Gift, Heart, Share2, UserPlus } from "lucide-react";
+import { ArrowDown, Ban, Gamepad2, Gift, Heart, MessagesSquare, Share2, UserPlus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { count, time } from "../../lib/format";
 import { blockReason, skipReason } from "../../lib/reasons";
@@ -131,12 +131,16 @@ export function Room({ store, host }: { store: StudioStore; host: string }) {
   return (
     <section className={s.room} aria-labelledby="room-heading">
       <div className={s.paneHead}>
-        <h2 id="room-heading">A sala</h2>
-        <span className={s.paneHint}>Espectadores e apresentador, em tempo real</span>
+        <h2 id="room-heading">Sala da live</h2>
+        <span className={s.paneHint}>Tempo real</span>
       </div>
       <div className={s.roomScroll} ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-relevant="additions" tabIndex={0}>
         {room.length === 0 ? (
-          <p className={s.roomEmpty}>Nada por enquanto. Chat, presentes e tudo o que o apresentador falar aparecem aqui.</p>
+          <div className={s.roomEmpty}>
+            <MessagesSquare size={24} aria-hidden />
+            <h3>Aguardando atividade</h3>
+            <p>Mensagens, presentes e falas de {host} vão aparecer aqui.</p>
+          </div>
         ) : (
           <ol className={s.roomList}>
             {room.map((item: RoomItem, i) => {

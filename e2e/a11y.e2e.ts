@@ -18,7 +18,7 @@ test("landing page", async ({ page }) => {
   await audit(page, "landing");
 });
 
-test("dashboard screens", async ({ page }) => {
+test("host creation and studio screens", async ({ page }) => {
   await page.goto("/app/new");
   await audit(page, "criar apresentador");
   await page.getByLabel("Nome").fill("Apresentador A11y");
@@ -32,7 +32,10 @@ test("dashboard screens", async ({ page }) => {
     await page.waitForLoadState("networkidle");
     await audit(page, tab);
   }
-  for (const path of ["/app", "/app/billing", "/app/account"]) {
+});
+
+test("overview, templates and account screens", async ({ page }) => {
+  for (const path of ["/app", "/app/templates", "/app/billing", "/app/account"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     await audit(page, path);

@@ -1,15 +1,16 @@
 @layer components {
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr);
-    gap: var(--s-10);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-6) var(--s-8);
     align-items: start;
   }
   .settings {
     display: grid;
     gap: var(--s-6);
-    max-width: 680px;
+    grid-template-columns: minmax(0, 1fr);
   }
+  .head, .blocked { grid-column: 1 / -1; }
   .head {
     display: flex;
     justify-content: space-between;
@@ -30,6 +31,8 @@
     padding: 0;
     display: grid;
     gap: var(--s-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+    overflow-wrap: anywhere;
   }
   .blockedList li {
     display: grid;
@@ -50,9 +53,9 @@
     font-size: var(--t-13);
     font-weight: 650;
   }
-  @media (max-width: 1000px) {
+  @container workspace (width < 860px) {
     .layout {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }

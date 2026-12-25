@@ -9,14 +9,14 @@
     justify-content: center;
     gap: var(--s-2);
     --shine: var(--edge);
-    min-height: 40px;
+    min-height: 36px;
     padding: 0 var(--s-4);
     border: 1px solid var(--border);
     border-radius: var(--r-control);
     background: var(--bg);
     box-shadow: var(--shine);
     color: var(--fg);
-    font-weight: 650;
+    font-weight: 530;
     font-size: var(--t-15);
     letter-spacing: -0.005em;
     line-height: 1;
@@ -49,43 +49,36 @@
   .danger:disabled {
     --bg: var(--reef);
     --fg: var(--mist);
-    --shine: none;
+    --shine: inset 0 0 transparent;
     opacity: 1;
   }
   .button svg {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     flex: none;
   }
 
-  /* Lit from inside: the one cyan thing that says "do this". */
   .primary {
-    --bg: var(--glow);
+    --bg: var(--ink);
     --fg: var(--glow-ink);
     --border: transparent;
-    --shine: inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 -2px 0 rgb(6 42 48 / 0.18), 0 0 0 0 rgb(124 245 255 / 0);
-    font-weight: 700;
   }
   .primary:hover:not(:disabled) {
-    --bg: var(--glow-strong);
-    --shine: inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 -2px 0 rgb(6 42 48 / 0.18), 0 6px 24px -6px rgb(124 245 255 / 0.55);
+    --bg: #dcdcdc;
   }
   .danger {
     --bg: var(--alarm);
     --fg: var(--alarm-ink);
     --border: transparent;
-    --shine: inset 0 1px 0 rgb(255 255 255 / 0.4), inset 0 -2px 0 rgb(43 6 6 / 0.18);
-    font-weight: 700;
   }
   .danger:hover:not(:disabled) {
     --bg: var(--alarm-strong);
-    --shine: inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 -2px 0 rgb(43 6 6 / 0.18), 0 6px 24px -6px rgb(255 107 107 / 0.55);
   }
   .quietDanger {
     --bg: transparent;
     --fg: var(--alarm);
     --border: rgb(255 107 107 / 0.35);
-    --shine: none;
+    --shine: inset 0 0 transparent;
   }
   .quietDanger:hover:not(:disabled) {
     --bg: var(--alarm-soft);
@@ -94,7 +87,7 @@
     --bg: transparent;
     --border: transparent;
     --fg: var(--haze);
-    --shine: none;
+    --shine: inset 0 0 transparent;
   }
   .ghost:hover:not(:disabled) {
     --bg: var(--reef);
@@ -103,7 +96,7 @@
   .sm {
     min-height: 32px;
     padding: 0 var(--s-3);
-    border-radius: 8px;
+    border-radius: 6px;
     font-size: var(--t-13);
     gap: 6px;
   }
@@ -112,10 +105,10 @@
     height: 15px;
   }
   .lg {
-    min-height: 52px;
-    padding: 0 var(--s-6);
+    min-height: 40px;
+    padding: 0 var(--s-4);
     font-size: var(--t-17);
-    border-radius: 14px;
+    border-radius: var(--r-control);
   }
   .lg svg {
     width: 20px;
@@ -123,7 +116,7 @@
   }
   .icon {
     padding: 0;
-    width: 40px;
+    width: 36px;
   }
   .icon.sm {
     width: 32px;
@@ -152,7 +145,7 @@
     min-width: 0;
   }
   .label {
-    font-weight: 600;
+    font-weight: 520;
     color: var(--ink);
   }
   .labelRow {
@@ -175,7 +168,7 @@
   .error {
     color: var(--alarm);
     font-size: var(--t-13);
-    font-weight: 600;
+    font-weight: 520;
   }
   .counter {
     color: var(--mist);
@@ -184,8 +177,8 @@
 
   .input {
     width: 100%;
-    min-height: 42px;
-    padding: 10px var(--s-3);
+    min-height: 38px;
+    padding: 8px var(--s-3);
     border: 1px solid var(--hairline-strong);
     border-radius: var(--r-control);
     background: var(--abyss);
@@ -200,7 +193,7 @@
     color: var(--mist);
   }
   .input:hover {
-    border-color: rgb(196 186 255 / 0.26);
+    border-color: #505050;
   }
   .input:focus {
     outline: none;
@@ -222,7 +215,7 @@
   select.input {
     appearance: none;
     padding-right: 36px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23ADA8C6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23ADADAD' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 12px center;
   }
@@ -254,6 +247,7 @@
   .switch {
     position: relative;
     flex: none;
+    padding: 0;
     width: 44px;
     height: 26px;
     border: 1px solid var(--hairline-strong);
@@ -276,7 +270,7 @@
     border-radius: 50%;
     background: var(--ink);
     translate: 2px 0;
-    transition: translate var(--dur) var(--ease-spring);
+    transition: translate var(--dur) var(--ease-out);
   }
   .switch[data-state="checked"] .thumb {
     translate: 20px 0;
@@ -288,23 +282,29 @@
     display: inline-flex;
     padding: 3px;
     gap: 2px;
-    border-radius: 12px;
+    border-radius: 9px;
     background: var(--abyss);
     border: 1px solid var(--hairline-strong);
     flex-wrap: wrap;
     justify-self: start;
   }
   .segment {
-    min-height: 34px;
+    min-height: 30px;
     padding: 0 var(--s-4);
     border: 0;
-    border-radius: 9px;
+    border-radius: 6px;
     background: transparent;
     color: var(--haze);
-    font-weight: 600;
+    font-weight: 520;
     transition:
       background var(--dur-fast) var(--ease-out),
       color var(--dur-fast) var(--ease-out);
+  }
+  @media (max-width: 520px) {
+    .segment {
+      padding-inline: 9px;
+      font-size: var(--t-13);
+    }
   }
   .segment:hover {
     color: var(--ink);
@@ -433,8 +433,8 @@
   .swatch {
     position: relative;
     flex: none;
-    width: 40px;
-    height: 40px;
+    width: 36px;
+    height: 36px;
     border-radius: var(--r-control);
     border: 1px solid var(--hairline-strong);
     overflow: hidden;
