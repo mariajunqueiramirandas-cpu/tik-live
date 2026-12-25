@@ -26,9 +26,9 @@ const ATTEMPT_TIMEOUT_MS = 8_000;
 const RETRY_DELAY_MS = 400;
 /** Waiting longer than this for a rate limit means the line would air too late: caption it instead. */
 const MAX_RETRY_AFTER_MS = 2_000;
-/** Streamed audio is raw PCM: 24 kHz mono 16-bit little-endian, 2 bytes per sample. */
+/** Streamed audio is raw PCM: 24 kHz mono float32 little-endian, 4 bytes per sample. */
 export const VOXTRAL_PCM_SAMPLE_RATE = 24_000;
-const PCM_BYTES_PER_SECOND = VOXTRAL_PCM_SAMPLE_RATE * 2;
+const PCM_BYTES_PER_SECOND = VOXTRAL_PCM_SAMPLE_RATE * 4;
 
 /** Voxtral 3 emotion tags, mapped from the show's emotions. Neutral lines get none. */
 export const VOXTRAL_DIRECTIONS: Record<Emotion, string | null> = {
