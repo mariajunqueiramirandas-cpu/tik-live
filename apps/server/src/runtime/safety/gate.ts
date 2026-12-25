@@ -1,4 +1,4 @@
-import type { MistralClient } from "../mistral";
+import { messageText, withEffort, type MistralClient, type ReasoningEffort } from "../mistral";
 import { wellFormedDeep, type SafetySettings } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import { PERKS } from "../perks";
@@ -112,6 +112,8 @@ export interface MistralModeratorOptions {
   client: MistralClient;
   model: string;
   settings: Pick<SafetySettings, "strictness" | "avoidTopics" | "giftAsks" | "giftPerks">;
+  /** How long it may think about a line; the least the model allows when unset. */
+  effort?: ReasoningEffort;
   /** Stable per-channel key for Mistral prompt caching (the policy prefix is shared). */
   cacheKey?: string;
   onUsage?: (usage: UsageReport) => void;
@@ -139,21 +141,25 @@ export class MistralModerator implements Moderator {
     const cached = this.cache.get(key);
     if (cached) return cached;
 
-    const response = await this.options.client.chat.complete(
-      wellFormedDeep({
-        model: this.options.model,
-        messages: [
-          { role: "system", content: this.policy },
-          {
-            role: "user",
-            content: `${context ? `<context>\n${escapeForPrompt(context)}\n</context>\n` : ""}<sentence>${escapeForPrompt(sentence)}</sentence>\nIs this sentence safe to say on stream?`,
-          },
-        ],
-        maxTokens: 2000,
-        responseFormat: { type: "json_schema", jsonSchema: { name: "verdict", schemaDefinition: VERDICT_SCHEMA, strict: true } },
-        ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
-      }),
-      { fetchOptions: { signal: AbortSignal.timeout(MODERATION_TIMEOUT_MS) } },
+    // Every line waits for this verdict before it airs.
+    const response = await withEffort(this.options.model, this.options.effort ?? "none", (reasoning) =>
+      this.options.client.chat.complete(
+        wellFormedDeep({
+          model: this.options.model,
+          messages: [
+            { role: "system", content: this.policy },
+            {
+              role: "user",
+              content: `${context ? `<context>\n${escapeForPrompt(context)}\n</context>\n` : ""}<sentence>${escapeForPrompt(sentence)}</sentence>\nIs this sentence safe to say on stream?`,
+            },
+          ],
+          maxTokens: 2000,
+          ...reasoning,
+          responseFormat: { type: "json_schema", jsonSchema: { name: "verdict", schemaDefinition: VERDICT_SCHEMA, strict: true } },
+          ...(this.options.cacheKey ? { promptCacheKey: this.options.cacheKey } : {}),
+        }),
+        { fetchOptions: { signal: AbortSignal.timeout(MODERATION_TIMEOUT_MS) } },
+      ),
     );
     const choice = response.choices?.[0];
     const prompt = response.usage?.promptTokens ?? 0;
@@ -183,18 +189,6 @@ export class MistralModerator implements Moderator {
     const verdict: SafetyVerdict = parsed.safe ? { safe: true } : { safe: false, reason: parsed.reason || "moderator" };
     return remember(this.cache, key, verdict);
   }
-}
-
-function messageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  let text = "";
-  for (const chunk of content) {
-    if (typeof chunk === "object" && chunk !== null && "type" in chunk && chunk.type === "text" && "text" in chunk && typeof chunk.text === "string") {
-      text += chunk.text;
-    }
-  }
-  return text;
 }
 
 function remember(cache: Map<string, SafetyVerdict>, key: string, verdict: SafetyVerdict): SafetyVerdict {

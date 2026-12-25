@@ -309,6 +309,8 @@ export function beatSentences(turn: Pick<TurnPlan, "kind" | "items" | "brief">, 
     case "react": {
       const chat = turn.items.filter((item) => item.event.kind === "chat" || item.event.kind === "question").length;
       const support = turn.items.length > chat ? 1 : 0;
+      // Several people waiting: everyone gets their line, even past the persona's limit (ADR-0066).
+      if (chat > 2) return chat + support;
       // One per message, one for the thank-yous; a single message gets a line of the host's own flavor too.
       return Math.min(turn.brief ? beat : maxSentences, Math.max(BEAT_SENTENCES, chat + support));
     }
@@ -322,8 +324,12 @@ function length(plan: Omit<TurnPlan, "originAt" | "stillTrue">, maxSentences: nu
   const most = beatSentences(plan, maxSentences);
   const count = most === 1 ? "1 short sentence" : most === 2 ? "1 or 2 short sentences" : `1 to ${most} short sentences`;
   if (plan.kind === "thanks") return `${count}, under ${most * 15} words.`;
+  const chat = plan.items.filter((item) => item.event.kind === "chat" || item.event.kind === "question").length;
+  if (plan.kind === "react" && (chat > 2 || (plan.brief && chat > 1))) {
+    return `${count}, one per person and under 6 words each: say who, answer, next. If several said the same thing, answer them together in one.`;
+  }
   if (plan.brief) return `${count}. Chat is busy, so keep up.`;
-  if (plan.kind === "react" && plan.items.some((item) => item.event.kind === "chat" || item.event.kind === "question")) {
+  if (plan.kind === "react" && chat > 0) {
     return `${count}, under ${Math.min(45, most * 15)} words. Answer right away, no warm-up.`;
   }
   const more = plan.kind === "filler" || plan.kind === "show" || plan.kind === "thread" ? " If it's a story or an argument worth finishing, stop at a good point and end with [more]." : "";

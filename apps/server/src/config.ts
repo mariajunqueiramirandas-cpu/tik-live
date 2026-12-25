@@ -40,7 +40,11 @@ const envSchema = z.object({
   MISTRAL_BASE_URL: z.string().url().default("https://api.mistral.ai"),
   /** Deployment override for every plan's host model (ADR-0012); unset = each plan's own. */
   HOST_MODEL: z.string().optional(),
-  HOST_EFFORT: z.enum(["low", "medium", "high"]).default("low"),
+  /**
+   * How long the host may think before it speaks. "none" turns it off where
+   * the model allows that, and falls back to the least it does (ADR-0066).
+   */
+  HOST_EFFORT: z.enum(["none", "low", "medium", "high"]).default("none"),
   /**
    * How far behind real time viewers watch the stream (TikTok LIVE is
    * usually a few seconds). Game rounds keep taking answers this long after

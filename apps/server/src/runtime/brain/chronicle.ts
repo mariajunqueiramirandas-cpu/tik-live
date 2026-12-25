@@ -1,4 +1,4 @@
-import type { MistralClient } from "../mistral";
+import { messageText, type MistralClient } from "../mistral";
 import { clip, wellFormedDeep } from "@tik-live/shared";
 import type { Logger } from "../../log";
 import { escapeForPrompt } from "../safety/gate";
@@ -160,7 +160,7 @@ export class MistralChronicler implements Chronicler {
       outputTokens: response.usage?.completionTokens ?? 0,
     });
     const choice = response.choices?.[0];
-    const text = typeof choice?.message?.content === "string" ? choice.message.content : "";
+    const text = messageText(choice?.message?.content);
     if (!text) throw new Error("the chronicler declined");
     const parsed = JSON.parse(text) as {
       summary: string;

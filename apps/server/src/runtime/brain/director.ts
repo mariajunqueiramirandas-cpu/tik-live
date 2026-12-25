@@ -236,8 +236,12 @@ const SEGMENT_GAME_DELAY_MS = 4_000;
 const GAME_BREAK_MS = 40_000;
 /** Don't start a segment game with less than this left in the segment. */
 const MIN_GAME_WINDOW_MS = 90_000;
-/** Viewer events one reaction covers: a message or two, plus the follows waiting. */
-const REACT_CHAT = 2;
+/**
+ * Viewer events one reaction covers: up to three messages, plus the follows
+ * waiting. More than that answers fewer people, not more: airtime is the
+ * limit, and the last answers come out old (ADR-0066).
+ */
+const REACT_CHAT = 3;
 const REACT_SUPPORT = 6;
 /** Gifts one thank-you covers: a rain of roses is one moment, not one after another. */
 const THANKS_GIFTS = 12;
@@ -246,7 +250,7 @@ const THANKS_GIFTS = 12;
  * forward instead: a busy chat can't keep the host answering one person after
  * another forever.
  */
-const CHAT_STREAK_TURNS = 4;
+const CHAT_STREAK_TURNS = 6;
 /**
  * Live focus (ADR-0044): a segment doing this much better than the rest of
  * the stream (log2 lift: about +50%) runs longer; an automatic one doing
@@ -1846,7 +1850,7 @@ export class Director {
 
   /**
    * The people a reaction covers: the follows and returning viewers waiting,
-   * then the message or two worth most right now, oldest first. Plain
+   * then the few messages worth most right now, oldest first. Plain
    * messages older than the newest one picked are let go (they're still in
    * the room the host saw); questions stay, fading, unless the host already
    * got to them: it sees everyone's messages and often answers one it wasn't

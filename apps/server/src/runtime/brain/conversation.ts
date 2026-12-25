@@ -61,8 +61,8 @@ export interface Draft {
 }
 
 /** The most room entries one turn shows; the rest are counted as scrolled by. */
-const ROOM_MAX_CHAT = 16;
-const ROOM_MAX_SUPPORT = 10;
+const ROOM_MAX_CHAT = 32;
+const ROOM_MAX_SUPPORT = 16;
 /** Entries kept waiting for a turn, at most (the oldest chat goes first). */
 const MAX_PENDING = 200;
 /** Rough characters per token, for budgeting the conversation (mixed languages, Mistral tokenizer). */

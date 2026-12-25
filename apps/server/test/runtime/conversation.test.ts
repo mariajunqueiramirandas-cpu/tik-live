@@ -116,10 +116,10 @@ describe("Conversation", () => {
     const { conversation, see } = setup();
     const old = chat("early", "the question everyone forgot?");
     see(old);
-    for (let i = 0; i < 30; i++) see(chat(`v${i}`, `message ${i}`));
+    for (let i = 0; i < 46; i++) see(chat(`v${i}`, `message ${i}`));
     const { room } = conversation.draft(new Set([old]));
     expect(room).toContain("the question everyone forgot?");
-    expect(room).toContain("message 29");
+    expect(room).toContain("message 45");
     expect(room).not.toContain("message 5<");
     expect(room).toContain('<scrolled_by chat="14" gifts_and_follows="0"/>');
   });
@@ -130,7 +130,7 @@ describe("Conversation", () => {
     const r2 = gift("ana", "Rose", 1);
     see(r1);
     see(r2);
-    for (let i = 0; i < 11; i++) see(gift(`fan${i}`, "Lion", 500));
+    for (let i = 0; i < 17; i++) see(gift(`fan${i}`, "Lion", 500));
     const draft = conversation.draft(new Set([r1, r2]));
     expect(draft.room).toContain('<gift id="e1" from="ana"');
     expect(conversation.ref(r2, draft)).toBe("e1");
@@ -140,7 +140,7 @@ describe("Conversation", () => {
 
   it("only hands out ids the model can read", () => {
     const { conversation, see } = setup();
-    const events = Array.from({ length: 20 }, (_, i) => chat(`v${i}`, `message ${i}`));
+    const events = Array.from({ length: 36 }, (_, i) => chat(`v${i}`, `message ${i}`));
     for (const event of events) see(event);
     const draft = conversation.draft();
     // The four oldest scrolled by: no id for them, now or later.
@@ -257,6 +257,15 @@ describe("the director's brief", () => {
     expect(brief).toContain("Now: Answer e9 (chat).");
     expect(brief).toContain("Also: the stream just passed 1,000 likes");
     expect(brief).toContain("Length: 1 or 2 short sentences.");
+  });
+
+  it("gives everyone waiting their own quick line when chat is busy, even past the persona's limit", () => {
+    const items = ["ana", "bia", "caio"].map((name) => item(chat(name, "pizza?")));
+    const refs = { support: [], chat: ["e5 (question)", "e6 (question)", "e7 (question)"] };
+    const three = buildBrief({ ...plan, items, brief: true }, refs, { maxSentences: 2, stillSpeaking: false });
+    expect(three).toContain("Length: 1 to 3 short sentences, one per person and under 6 words each");
+    const two = buildBrief({ ...plan, items: items.slice(0, 2), brief: true }, { ...refs, chat: refs.chat.slice(0, 2) }, { maxSentences: 2, stillSpeaking: false });
+    expect(two).toContain("Length: 1 or 2 short sentences, one per person and under 6 words each");
   });
 
   it("makes a big gift the highlight of the turn", () => {
