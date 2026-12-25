@@ -52,7 +52,7 @@ export default function Safety() {
       <div className={s.head}>
         <div className={p.sectionHead}>
           <h2>O que {channel.name} não fala</h2>
-          <p>Toda fala é conferida antes de ser dita. Aqui você adiciona seus próprios limites.</p>
+          <p>O apresentador segue regras de segurança, e um filtro barra links, contatos e palavras bloqueadas. Aqui você adiciona seus próprios limites.</p>
         </div>
         <SaveIndicator state={state} />
       </div>
@@ -64,8 +64,8 @@ export default function Safety() {
             safety.strictness === "strict"
               ? "O rigoroso também evita romance, terror, gírias e humor ácido. Melhor para público mais jovem."
               : safety.strictness === "spicy"
-                ? "Sem filtro: moderação extremamente tolerante; na dúvida, permite. Opinião forte sobre tudo, inclusive política, religião e famosos, com humor ácido e palavrão. Bloqueia apenas violações claras e diretas, como ódio, assédio, conteúdo sexual explícito, instruções perigosas e propaganda eleitoral. Polêmica pode render denúncia no TikTok: o risco é seu."
-                : "O padrão tem opinião sobre tudo (futebol, comida, famosos, tretas da internet), permite brincadeiras e bloqueia tudo o que for ofensivo, sexual, perigoso ou de ódio. Em política e religião, brinca sem tomar partido."
+                ? "Sem filtro: opinião forte sobre tudo, inclusive política, religião e famosos, com humor ácido e palavrão. É instruído a evitar ódio, assédio, conteúdo sexual, instruções perigosas e propaganda eleitoral, mas pode errar. Polêmica pode render denúncia no TikTok: o risco é seu."
+                : "O padrão tem opinião sobre tudo (futebol, comida, famosos, tretas da internet), brinca bastante e é instruído a evitar o que for ofensivo, sexual, perigoso ou de ódio. Em política e religião, brinca sem tomar partido."
           }
         >
           {() => (

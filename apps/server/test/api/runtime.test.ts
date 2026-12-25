@@ -6,6 +6,7 @@ import { loadHostFacts, saveHostFacts } from "../../src/repos/host-memory";
 import { createSession, listSessions, listUtterances } from "../../src/repos/streams";
 import { usageSince } from "../../src/repos/usage";
 import { INACTIVITY_TIMEOUT_REASON } from "../../src/runtime/inactivity";
+import type { MistralClient } from "../../src/runtime/mistral";
 import { eventually, startTestServer, stageKeyFrom, wait, type TestServer, type TestSocket } from "../harness";
 
 const MIGRATIONS = path.resolve(import.meta.dir, "../../drizzle");
@@ -24,8 +25,8 @@ async function newChannel(user = "streamer"): Promise<ChannelDto> {
 }
 
 /** A program stage (like OBS) that immediately reports each line as spoken. */
-async function programStage(channel: ChannelDto): Promise<TestSocket> {
-  const stage = await server.socket(`/ws/stage/${stageKeyFrom(channel.stageUrl)}?role=program`);
+async function programStage(channel: ChannelDto, on: TestServer = server): Promise<TestSocket> {
+  const stage = await on.socket(`/ws/stage/${stageKeyFrom(channel.stageUrl)}?role=program`);
   stage.ws.addEventListener("message", (event) => {
     const message = JSON.parse(String(event.data));
     if (message.t === "speak") stage.send({ v: 1, t: "spoken", id: message.id });
@@ -376,5 +377,42 @@ describe("retention", () => {
     expect(result.lines).toBeGreaterThanOrEqual(1);
     const left = (await listUtterances(server.deps.db, sessionId)).map((u) => u.text);
     expect(left).toEqual(["new line"]);
+  });
+});
+
+describe("who checks what the host says (ADR-0067)", () => {
+  /** A moderator that refuses everything. */
+  function refusingMistral() {
+    const reviewed: string[] = [];
+    const client = {
+      chat: {
+        complete: async (request: { messages: Array<{ content: string }> }) => {
+          reviewed.push(request.messages.at(-1)!.content);
+          return { choices: [{ message: { content: JSON.stringify({ safe: false, reason: "não" }) } }] };
+        },
+      },
+    } as unknown as MistralClient;
+    return { client, reviewed };
+  }
+
+  async function firstLine(env: Record<string, string>) {
+    const { client, reviewed } = refusingMistral();
+    const app = await startTestServer({ env, mistral: client });
+    try {
+      const { channel } = (await app.json<{ channel: ChannelDto }>("/api/channels", { method: "POST", user: "mod", json: { name: "Live test" } })).body;
+      await programStage(channel, app);
+      const studio = await app.socket(`/ws/studio/${channel.id}`, "mod");
+      await app.json(`/api/channels/${channel.id}/start`, { method: "POST", user: "mod" });
+      const { line } = await studio.next<{ line: { text: string; status: string } }>((m) => m.t === "transcript");
+      return { status: line.status, reviewed: reviewed.some((text) => text.includes(line.text)) };
+    } finally {
+      await app.close();
+    }
+  }
+
+  it("airs the host's lines without asking the moderator, unless the server says to", async () => {
+    const [plain, reviewed] = await Promise.all([firstLine({}), firstLine({ MODERATION_SPEECH: "true" })]);
+    expect(plain).toEqual({ status: "spoken", reviewed: false });
+    expect(reviewed).toEqual({ status: "blocked", reviewed: true });
   });
 });

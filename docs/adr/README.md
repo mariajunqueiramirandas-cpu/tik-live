@@ -17,7 +17,7 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0009](0009-stage-engine.md) | WebGL2 stage engine | Proposed (the character's place amended by 0049) |
 | [0010](0010-frontend-stack.md) | Frontend stack | Proposed |
 | [0011](0011-design-direction.md) | Design direction | Proposed (palette, UI type and studio monitor amended by 0042) |
-| [0012](0012-ai-and-voice-pipeline.md) | AI and voice pipeline | Proposed (voice amended by 0021 and 0030, pacing by 0022 and 0031, prompt by 0025, 0040 and 0065, models and context by 0026) |
+| [0012](0012-ai-and-voice-pipeline.md) | AI and voice pipeline | Proposed (voice amended by 0021 and 0030, pacing by 0022 and 0031, prompt by 0025, 0040 and 0065, models and context by 0026, the output gate by 0067) |
 | [0013](0013-billing-and-plans.md) | Billing and plans | Proposed |
 | [0014](0014-cloud-broadcast.md) | Cloud broadcast | Proposed (pipeline amended by 0020) |
 | [0015](0015-deployment.md) | Deployment on a VPS | Proposed (amended by 0019) |
@@ -70,8 +70,9 @@ weighed, what we chose and what it costs us. Format and process are set by
 | [0062](0062-public-studio-demo.md) | Public studio demo and shared visual identity | Proposed |
 | [0063](0063-simulated-hardware-input.md) | Simulated hardware input while live | Proposed |
 | [0064](0064-no-scene-writes.md) | The agent does not write TikTok LIVE Studio scenes | Proposed |
-| [0065](0065-lenient-sem-filtro-moderation.md) | Extremely lenient Sem filtro moderation | Proposed |
+| [0065](0065-lenient-sem-filtro-moderation.md) | Extremely lenient Sem filtro moderation | Proposed (reviews speech only with `MODERATION_SPEECH`, 0067) |
 | [0066](0066-least-thinking-more-people.md) | The least thinking, more of the show, more people answered | Proposed |
+| [0067](0067-no-second-model-on-speech.md) | No second model on what the host says | Proposed |
 
 ## Evidence used
 

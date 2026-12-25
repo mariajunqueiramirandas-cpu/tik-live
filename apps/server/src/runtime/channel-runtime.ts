@@ -113,7 +113,10 @@ export class ChannelRuntime {
   private hostFacts!: HostFacts;
   private segmentScores!: SegmentScores;
   private triage!: Triage;
+  /** What viewers wrote for the stage, and written game rounds. */
   private gate!: SafetyGate;
+  /** What the host says and puts on screen. */
+  private speechGate!: SafetyGate;
   private moderator: MistralModerator | null = null;
   private host!: HostBrain;
   private speech!: SpeechPipeline;
@@ -195,12 +198,14 @@ export class ChannelRuntime {
       log: this.log,
       ...(this.moderator ? { moderator: this.moderator } : {}),
     });
+    // The host's own words: its prompt carries the rules, so by default only the free checks run on them (ADR-0067).
+    this.speechGate = ctx.config.MODERATION_SPEECH ? this.gate : new SafetyGate({ blocklist: channel.safety.blocklist, log: this.log });
     const tts = this.options.makeTts?.(channel) ?? this.defaultTts(channel);
     this.host = this.options.makeHost?.(channel) ?? this.defaultHost(channel, tts.language);
 
     this.speech = new SpeechPipeline(
       tts,
-      this.gate,
+      this.speechGate,
       stage,
       {
         onSpoken: (cue) => this.onSpoken(cue),
@@ -296,7 +301,7 @@ export class ChannelRuntime {
       giftPerks: () => this.channel.safety.giftPerks !== false,
       reviewNick: (nick) => this.gate.checkNickname(nick),
       reviewMessage: (text) => this.gate.checkViewerMessage(text),
-      reviewOnScreen: async (text) => (await this.gate.check(text, "Words the host puts on screen: a quick vote, or the word of a challenge.")).safe,
+      reviewOnScreen: async (text) => (await this.speechGate.check(text, "Words the host puts on screen: a quick vote, or the word of a challenge.")).safe,
       giftsFirst: () => (this.channel.safety.giftFloor ?? "first") === "first",
       log: this.log,
       now: this.now,
@@ -377,6 +382,7 @@ export class ChannelRuntime {
     if (this.status === "stopped" || this.status === "stopping" || !this.director) return;
     this.triage.reconfigure({ blocklist: channel.safety.blocklist, hostName: channel.persona.name });
     this.gate.setBlocklist(channel.safety.blocklist);
+    this.speechGate.setBlocklist(channel.safety.blocklist);
     this.moderator?.updateSettings(channel.safety);
     let speechLanguage: string | null | undefined;
     if (JSON.stringify(previous.voice) !== JSON.stringify(channel.voice)) {
@@ -626,7 +632,7 @@ export class ChannelRuntime {
           : null,
         brain: {
           host: this.host?.name ?? "",
-          moderator: this.gate?.moderatorModel ?? null,
+          moderator: this.speechGate?.moderatorModel ?? null,
           tts: this.speech?.ttsName ?? "none",
           context: this.host?.contextStats?.() ?? null,
         },
